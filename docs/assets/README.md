@@ -1,27 +1,17 @@
 # README 图像来源
 
-中文和英文 README 使用安装后的 **岚笺 Windows x64 0.1.0** 实际截图，拍摄日期为 **2026-10-12**。
+中文和英文 README 使用 **岚笺 Windows x64 0.2.0（V3 单窗口 `.md` 工作台）** 实际运行界面截图，拍摄日期为 **2026-12-31**。
 
-截图来自已验证的 Release 安装程序，使用独立的应用配置、模型配置和示例书库，通过 Electron 原生窗口捕获保存为 PNG。未修改页面 DOM、拼接控件或绘制不存在的界面。图中的《雾港来信 · 示例》《长街日常 · 示例》《山海拾遗 · 示例》、人物、资料及事件均为演示数据；编辑器中是说明文字，不是作者小说正文。
+截图全部在隔离的用户配置目录、隔离模型凭据目录与合成演示书库（`G:\岚笺示例书库`）中由真实 Electron 渲染窗口原生捕获生成 PNG，未手工拼接控件、修改页面 DOM 或绘制不存在的功能。图中展示的《潮声灯塔》（仓库 `examples/潮声灯塔` 内置原创示例小说）、《北城烟火录》《太虚剑阁纪》及服务商列表均为演示数据，不含任何真实 API 密钥、账户或私人书稿。
 
 | 文件 | 实际拍摄内容 |
 | --- | --- |
-| desktop-library.png | 本地书库、继续创作、作品卡片与封面 |
-| desktop-editor.png | 章节编辑器、保存状态与智能助笔初始面板 |
-| desktop-definition.png | 作品核心设想、题材与篇幅计划 |
-| desktop-materials.png | 手工录入的资料卡及作者备注 |
-| desktop-worldbook.png | 人物、地点目录与人物世界书条目 |
-| desktop-outlines.png | 尚未确认的总纲、卷与章节目录 |
-| desktop-events.png | 手工保存的示例事件及关联信息 |
-| desktop-map.png | 默认网格上的三个示例地点及地点档案 |
-| desktop-team.png | 尚未配置模型的七位预设团队成员 |
-| desktop-plugins.png | 随应用提供的本地插件库 |
-| desktop-companion.png | 写作伙伴设置及真实动作预览 |
+| `v3-workbench-split.png` | V3 单窗口 `.md` 创作工作台：左侧分卷 `.md` 资源管理器、中央正文与详细章纲双栏分屏对照、右侧 `.md` 创作 Agent |
+| `v3-bookshelf.png` | 本地作品书架：继续创作焦点卡片（《潮声灯塔》）与多题材本地书库列表 |
+| `v3-genre-definition.png` | 作品定义工作台：起点中文网男频 15 大类 / 女频 10 大类（267 细分流派）切换与篇幅规划 |
+| `v3-magpie-providers.png` | Magpie 风格 API 服务商池（浅色主题）：左侧已接入服务商状态轨与右侧 15 组常用厂商一键预设 |
+| `v3-dark-routing.png` | Astryx 深色主题模型路由：统一四级无衬线排版标尺与按「总纲 / 章纲 / 正文 / 审校」水平绑定路由 |
+| `logo.svg` | 岚笺品牌三折标志矢量轮廓（与 `BrandMark.vue` 同源） |
+| `fastaitoken.png` | 赞助商 FastAIToken 标识（仅用于 README 赞助栏展示） |
 
-没有接入真实模型、调用 AI 生图或执行大纲确认，没有录入密钥、真实账户或私人书稿。截图展示界面当时的实际状态，不代表所有模型、硬件与可选能力均已验证。地图使用默认网格和演示坐标；群聊没有伪造回复。
-
-logo.svg 复用 desktop/src/renderer/ui/BrandMark.vue 的三折标志轮廓，是项目标志。Mermaid 是流程与架构示意。
-
-历史文件 product-library.webp / product-editor.webp 保留：它们来自 web/src/portal/assets，内容为 2026-10-11 在线版游客公开参考书界面，已不用于当前 README 展示。
-
-图片使用相对路径。截图内角色及其他非代码资源仍遵守 [资源许可边界](../../ASSETS.md)，不因截入 README 而改变原有许可。
+历史文件 `product-library.webp` / `product-editor.webp` 保留以兼容旧外链。所有图片均采用仓库内相对路径引用，非代码资源许可边界见根目录 [ASSETS.md](../../ASSETS.md)。

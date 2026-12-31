@@ -9,7 +9,7 @@
 <a href="https://github.com/jianghaisi/lanjian/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/jianghaisi/lanjian/ci.yml?branch=main&style=flat-square"></a>
 <a href="https://lanjian.jiangai.space/"><img alt="在线试用" src="https://img.shields.io/badge/在线试用-立即打开-d89b38?style=flat-square"></a>
 </p>
-<p align="center"><a href="https://github.com/jianghaisi/lanjian/releases"><strong>下载 Windows 安装包 ↗</strong></a> · <a href="examples/README.md"><strong>内置示例小说《潮声灯塔》 ↗</strong></a> · <a href="https://lanjian.jiangai.space/"><strong>在线试用 ↗</strong></a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/jianghaisi/lanjian/releases/latest"><strong>下载 Windows 安装包 (v0.2.0) ↗</strong></a> · <a href="examples/README.md"><strong>内置示例小说《潮声灯塔》 ↗</strong></a> · <a href="https://lanjian.jiangai.space/"><strong>在线试用 ↗</strong></a> · <a href="README.en.md">English</a></p>
 
 岚笺（Lanjian）是一款**本地优先（Local-First）**的长篇小说创作工作台。它将作品定义、人物与世界设定、灵感素材、总纲、分卷卷纲、详细章纲（含章节纪事计划）与章节正文统一组织在单窗口 VS Code × Astryx 风格的 `.md` 资源管理器与双轨 SQLite 版本库中：既可以完全离线、零密钥纯粹手写，也可以接入云端或本机大模型与 `.md` 创作 Agent 协同推敲，所有 AI 候选与审校建议均由作者最终拍板。
 
@@ -17,9 +17,25 @@
 
 | 合作伙伴 | 介绍 |
 | --- | --- |
-| [<img src="desktop/src/renderer/assets/sponsors/fastaitoken.png" width="48" height="48" alt="FastAIToken Logo">](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)<br>**[FastAIToken](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)**<br>AI API 聚合平台 | 感谢 FastAIToken 对岚笺的支持！FastAIToken 面向开发者提供 AI API 聚合服务，可用于接入 OpenAI、Claude、Gemini 等模型（已在岚笺 API 服务商预设中内置一键接入）。**[通过岚笺邀请链接注册 ↗](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)** |
+| [<img src="docs/assets/fastaitoken.png" width="48" height="48" alt="FastAIToken Logo">](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)<br>**[FastAIToken](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)**<br>AI API 聚合平台 | 感谢 FastAIToken 对岚笺的支持！FastAIToken 面向开发者提供 AI API 聚合服务，可用于接入 OpenAI、Claude、Gemini 等模型（已在岚笺 API 服务商预设中内置一键接入）。**[通过岚笺邀请链接注册 ↗](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)** |
 
 *赞助推广 · 模型、渠道与价格以平台说明为准；第三方充值不计入岚笺站内积分。*
+
+## 实际界面预览
+
+<p align="center">
+  <img src="docs/assets/v3-workbench-split.png" alt="岚笺 V3 单窗口 .md 创作工作台：左侧分卷资源管理器、中央正文与详细章纲双栏分屏对照、右侧 .md 创作 Agent" width="100%">
+  <br>
+  <sub>V3 单窗口 <code>.md</code> 创作工作台（示例作品《潮声灯塔》：左侧分卷目录树 + 中央正文/章纲双栏对照 + 右侧 <code>.md</code> 创作 Agent）</sub>
+</p>
+
+| 本地作品书架与继续创作 | 起点 25 大类 · 267 流派作品定义 |
+| --- | --- |
+| ![本地作品书架](docs/assets/v3-bookshelf.png) | ![起点 25 大类作品定义](docs/assets/v3-genre-definition.png) |
+| **Magpie 风格 API 服务商池与一键预设** | **Astryx 深色主题与分环节模型路由** |
+| ![Magpie API 服务商池](docs/assets/v3-magpie-providers.png) | ![Astryx 深色主题模型路由](docs/assets/v3-dark-routing.png) |
+
+<sub>全部截图均为岚笺 <code>0.2.0</code> 真实桌面端运行画面（隔离配置与示例书库），详见 <a href="docs/assets/README.md">截图说明</a>。</sub>
 
 ## 核心特性（V3 单窗口 `.md` 工作台）
 
@@ -96,14 +112,14 @@ flowchart TB
 
 ### 1. 下载安装（普通创作者）
 
-1. 前往 [GitHub Releases](https://github.com/jianghaisi/lanjian/releases) 下载最新 Windows x64 安装包（如 `Lanjian-*-Setup-x64.exe`）。
+1. 前往 [GitHub Releases](https://github.com/jianghaisi/lanjian/releases/latest) 下载最新 Windows x64 安装包（`Lanjian-0.2.0-Setup-x64.exe`）。
 2. 安装并启动后，可直接新建作品，或导入本仓库的 [`examples/潮声灯塔`](examples/README.md) 体验。
 3. 无需配置 API Key 即可完整使用本地 `.md` 编辑、分屏对照、历史版本与备份；需要 AI 辅助时，打开 **「设置 → API 接口」** 点选厂商预设粘贴密钥即可。
 
 可通过 PowerShell 校验安装包 SHA-256 并与 Release 中的 `SHA256SUMS.txt` 核对：
 
 ~~~powershell
-Get-FileHash .\Lanjian-0.1.6-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\Lanjian-0.2.0-Setup-x64.exe -Algorithm SHA256
 ~~~
 
 ### 2. 从源码运行（开发者）
