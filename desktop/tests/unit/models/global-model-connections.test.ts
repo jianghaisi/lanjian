@@ -305,13 +305,13 @@ test('external edit during staging is preserved and staging is cleaned', async t
   assert.deepEqual(await readdir(f.root), [GLOBAL_CONNECTIONS_FILE])
 })
 
-test('store refuses endpoint mutation and revision forgery even through private port', async t => {
+test('store refuses revision forgery even through private port', async t => {
   const f = await fixture(t)
   await f.service.create(createInput())
   const before = await f.store.read(), bytes = await readFile(f.file)
   const attempts: GlobalConnectionDocument[] = [
-    { ...before.document, revision: 2, connections: [{ ...before.document.connections[0], baseUrl: 'https://other.example.test/v1', revision: 2 }] },
-    { ...before.document, revision: 2, connections: [{ ...before.document.connections[0], protocol: 'gemini-native', revision: 2 }] },
+    { ...before.document, revision: 2, connections: [{ ...before.document.connections[0], baseUrl: 'https://other.example.test/v1' }] },
+    { ...before.document, revision: 2, connections: [{ ...before.document.connections[0], protocol: 'gemini-native' }] },
     { ...before.document, revision: 2, connections: [{ ...before.document.connections[0], name: 'changed-without-revision' }] }
   ]
   for (const next of attempts) {
@@ -438,9 +438,21 @@ test('input decoders reject endpoint mutation, ambiguous key actions and nonfini
     { ...createInput(), encryptedApiKey: 'forged' }
   ]) assert.throws(() => decodeConnectionCreate(input), errorCode('VALIDATION_ERROR'))
   const update = { expectedRevision: 1, connectionRevision: 1, id: 'global-one' }
-  for (const input of [update, { ...update, baseUrl: endpoint }, { ...update, apiKey: key, clearApiKey: true }, { ...update, enabled: 1 }, { ...update, id: 'local:llama-cpp', name: 'bad' }]) {
+  for (const input of [
+    update,
+    { ...update, baseUrl: 'file:///bad' },
+    { ...update, protocol: 'unknown' },
+    { ...update, apiKey: key, clearApiKey: true },
+    { ...update, enabled: 1 },
+    { ...update, id: 'local:llama-cpp', name: 'bad' }
+  ]) {
     assert.throws(() => decodeConnectionUpdate(input), errorCode('VALIDATION_ERROR'))
   }
+  assert.deepEqual(decodeConnectionUpdate({ ...update, baseUrl: 'https://next.example.test/v1/', protocol: 'gemini-native' }), {
+    ...update,
+    baseUrl: 'https://next.example.test/v1',
+    protocol: 'gemini-native'
+  })
 })
 
 test('strict authority decoder rejects duplicates, secrets, sparse arrays and non-normalized endpoints', () => {
@@ -477,7 +489,9 @@ for (const [label, patch, code] of [
   ['invalid revision', { expectedRevision: -1 }, 'VALIDATION_ERROR']
 ] as const) test(`remove rejects ${label} without changing stored bytes`, async t => {
   const f = await fixture(t); await f.service.create(createInput()); const before = await readFile(f.file)
-  await assert.rejects(f.service.remove({ expectedRevision: 1, id: 'global-fixture-1', connectionRevision: 1, ...patch }), errorCode(code))
+  // patch 故意覆盖基准的版本字段，所以先合并再传，避免重复键告警。
+  const base = { expectedRevision: 1, id: 'global-fixture-1', connectionRevision: 1 }
+  await assert.rejects(f.service.remove({ ...base, ...patch }), errorCode(code))
   assert.deepEqual(await readFile(f.file), before); assert.equal(f.state.decrypts, 0)
 })
 
@@ -508,4 +522,46 @@ test('storage accepts only one isolated removal and rejects collateral edits', a
     await assert.rejects(f.store.commit(before, { ...before.document, revision: 3, connections }), errorCode('STORAGE_ERROR'))
     assert.deepEqual(await readFile(f.file), bytes)
   }
+})
+
+test('updating baseUrl and protocol persists cleanly, preserves encrypted key, advances revision, and revokes old prepared handles', async t => {
+  const f = await fixture(t)
+  await f.service.create(createInput())
+  const priorCipher = (await f.store.read()).document.connections[0].encryptedApiKey
+  const prepared = await f.service.prepareCredential('global-fixture-1', 1)
+
+  const updated = await f.service.update({
+    expectedRevision: 1,
+    connectionRevision: 1,
+    id: 'global-fixture-1',
+    baseUrl: 'https://gemini.example.test/',
+    protocol: 'gemini-native'
+  })
+  assert.equal(updated.revision, 2)
+  assert.equal(updated.connections[0].revision, 2)
+  assert.equal(updated.connections[0].baseUrl, 'https://gemini.example.test')
+  assert.equal(updated.connections[0].protocol, 'gemini-native')
+  assert.equal(updated.connections[0].credentialState, 'stored')
+  assert.equal((await f.store.read()).document.connections[0].encryptedApiKey, priorCipher)
+  assert.equal(f.state.encrypts, 1)
+
+  // Stale prepared handle sees changed endpoint/protocol/revision and aborts safely
+  await assert.rejects(prepared.use(async () => assert.fail('stale endpoint send')), errorCode('CONFLICT'))
+
+  // No-op repeat with identical endpoint and protocol does not rewrite or advance revisions
+  const fileBytesBeforeNoop = await readFile(f.file)
+  const noopView = await f.service.update({
+    expectedRevision: 2,
+    connectionRevision: 2,
+    id: 'global-fixture-1',
+    baseUrl: 'https://gemini.example.test',
+    protocol: 'gemini-native'
+  })
+  assert.deepEqual(noopView, updated)
+  assert.deepEqual(await readFile(f.file), fileBytesBeforeNoop)
+
+  const freshPrepared = await f.service.prepareCredential('global-fixture-1', 2)
+  assert.equal(freshPrepared.baseUrl, 'https://gemini.example.test')
+  assert.equal(freshPrepared.protocol, 'gemini-native')
+  assert.equal(await freshPrepared.use(async k => k), key)
 })

@@ -65,7 +65,6 @@ export async function runGlobalFieldAssistantSmoke(window:BrowserWindow,captureP
     };
     await useField('definition.bookProfile.plannedVolumes');
     await useField('definition.bookProfile.subgenre');
-    await useField('definition.bookProfile.autosaveEnabled');
     const visit=async(parent,leaf)=>{document.title='field-smoke: page '+parent+'/'+(leaf||'');document.querySelector('[data-nav-parent="'+parent+'"]')?.click();await wait(180);if(leaf)document.querySelector('[data-nav-leaf="'+leaf+'"]')?.click();await wait(250)};
     await visit('foundation','realms');if(!field('Realm.name'))document.querySelector('[data-testid="add-realm-level"]').click();await useField('Realm.name','请完善所选境界的名称。');
     await visit('foundation','system-template');await useField('AppShell.systemTemplate','请完善所选模板。');
@@ -78,6 +77,10 @@ export async function runGlobalFieldAssistantSmoke(window:BrowserWindow,captureP
       for(const leaf of leaves){await visit(parent,leaf);assert(visible(document.querySelector('.titlebar .assistant-toggle')),'Missing assistant entry '+leaf);testedPages.push(leaf)}
     }
     await visit('settings');
+    document.querySelector('[data-window-tab="writing"]')?.click();await wait(250);
+    document.querySelector('[data-window-tab="writing"]')?.click();await wait(300);
+    if(!field('definition.bookProfile.autosaveEnabled')){document.querySelector('[data-floating-window=navigation] [data-window-tab="writing"]')?.click();await wait(300)}
+    await useField('definition.bookProfile.autosaveEnabled');
     for(const category of [...document.querySelectorAll('[data-testid^="settings-category-"]')]){category.click();await wait(120);assert(visible(document.querySelector('.titlebar .assistant-toggle')),'Missing assistant settings');testedPages.push(category.dataset.testid)}
     await visit('manuscript');
     assert(document.querySelector('[data-testid="writing-agent"]'),'Original prose assistant missing');

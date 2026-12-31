@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
-import { ShadowImportService } from '../../../src/main/modules/library/application/shadow-import-service'
+import { replaceDatabaseFiles, ShadowImportService } from '../../../src/main/modules/library/application/shadow-import-service'
 import { WORKSPACE_DATABASE_RELATIVE_PATH, WORKSPACE_DATABASE_SCHEMA_VERSION, type WorkspaceFactBatchCreateInput } from '../../../src/main/core/ports/workspace-database'
 import { SqliteWorkspaceDatabaseFactory, workspaceDatabaseMigrations } from '../../../src/main/platform/storage/workspace-database'
 import { DocumentService } from '../../../src/main/modules/manuscript/application/document-service'
@@ -115,6 +115,36 @@ test('previews without writes, imports exact chapters and keeps repeat/change im
   assert.equal((await documents.chapter(10)).content, '沈砚在雨夜收到一封信，信上只有旧城地址。')
 })
 
+test('rebuilds an empty formal database from legacy files before opening the workspace', async (context) => {
+  const fixtureData = await fixture(context, false)
+  const { project, service, databases, databasePath } = fixtureData
+  const statePath = join(project.path, '.webnovel', 'state.json')
+  const state = JSON.parse(await readFile(statePath, 'utf8'))
+  state.version = 1
+  state.schemaVersion = 1
+  await writeFile(statePath, `${JSON.stringify(state, null, 2)}\\n`, 'utf8')
+  const emptySnapshot = await fixtureData.source.snapshot()
+  let database = await databases.open(project.path)
+  database.importSnapshot(emptySnapshot)
+  database.verifySnapshot(emptySnapshot)
+  database.activateSqlite(emptySnapshot)
+  database.close()
+
+  await writeFile(join(project.path, '正文', '第1章-旧作正文.md'), '这是旧作品中必须保留的正文。', 'utf8')
+  await writeFile(join(project.path, '大纲', '总纲.md'), '# 旧作总纲\\n\\n旧作品的总纲内容。\\n', 'utf8')
+  const rebuildPreview = await service.preview()
+  await service.import({ ...rebuildPreview, rebuildRequired: true })
+
+  database = await databases.open(project.path)
+  const inspection = database.inspect()
+  database.close()
+  assert.equal(inspection.project.storageMode, 'sqlite')
+  assert.equal(inspection.chapters.length, 1)
+  assert.equal(inspection.chapters[0]?.currentContent, '这是旧作品中必须保留的正文。')
+  assert.equal(inspection.outlineCount, 1)
+  assert.equal(await readFile(databasePath, 'utf8').then(() => true), true)
+})
+
 test('rejects a stale preview before creating SQLite and leaves the changed source untouched', async (context) => {
   const { project, documents, service, databasePath } = await fixture(context)
   const preview = await service.preview()
@@ -172,6 +202,72 @@ test('preserves an existing damaged database and every Markdown or JSON source b
   assert.deepEqual(await projectFileHashes(project.path), before)
 })
 
+test('replaces all database sidecars and keeps a byte-for-byte rebuild backup', async (context) => {
+  const root = await mkdtemp(join(tmpdir(), 'lanjian-rebuild-replace-'))
+  context.after(async () => rm(root, { recursive: true, force: true }))
+  const metadataRoot = join(root, '.webnovel')
+  const stageRoot = join(root, 'stage')
+  const targetPath = join(metadataRoot, 'workspace.sqlite')
+  await mkdir(join(stageRoot, '.webnovel'), { recursive: true })
+  await mkdir(metadataRoot, { recursive: true })
+  const oldFiles = new Map([
+    ['', 'old-main'],
+    ['-wal', 'old-wal'],
+    ['-shm', 'old-shm']
+  ])
+  const newFiles = new Map([
+    ['', 'new-main'],
+    ['-wal', 'new-wal'],
+    ['-shm', 'new-shm']
+  ])
+  for (const [suffix, content] of oldFiles) await writeFile(`${targetPath}${suffix}`, content)
+  for (const [suffix, content] of newFiles) await writeFile(`${join(stageRoot, '.webnovel', 'workspace.sqlite')}${suffix}`, content)
+
+  await replaceDatabaseFiles(targetPath, metadataRoot, stageRoot)
+
+  for (const [suffix, content] of newFiles) assert.equal(await readFile(`${targetPath}${suffix}`, 'utf8'), content)
+  const backups = await readdir(join(metadataRoot, 'backups'))
+  assert.equal(backups.length, 1)
+  for (const [suffix, content] of oldFiles) {
+    assert.equal(await readFile(join(metadataRoot, 'backups', backups[0], `workspace.sqlite${suffix}`), 'utf8'), content)
+  }
+})
+
+test('restores every old database sidecar when installing a staged file fails', async (context) => {
+  const root = await mkdtemp(join(tmpdir(), 'lanjian-rebuild-rollback-'))
+  context.after(async () => rm(root, { recursive: true, force: true }))
+  const metadataRoot = join(root, '.webnovel')
+  const stageRoot = join(root, 'stage')
+  const targetPath = join(metadataRoot, 'workspace.sqlite')
+  await mkdir(join(stageRoot, '.webnovel'), { recursive: true })
+  await mkdir(metadataRoot, { recursive: true })
+  for (const [suffix, content] of [['', 'old-main'], ['-wal', 'old-wal'], ['-shm', 'old-shm']] as const) {
+    await writeFile(`${targetPath}${suffix}`, content)
+    await writeFile(`${join(stageRoot, '.webnovel', 'workspace.sqlite')}${suffix}`, `new${content}`)
+  }
+  let replacements = 0
+  const injectedFs = {
+    copyFile,
+    mkdir,
+    mkdtemp,
+    rename,
+    rm,
+    replace: async (source: string, target: string) => {
+      replacements += 1
+      if (replacements === 2) throw new Error('injected replacement failure')
+      await rename(source, target)
+    }
+  }
+
+  await assert.rejects(
+    replaceDatabaseFiles(targetPath, metadataRoot, stageRoot, injectedFs),
+    /injected replacement failure/
+  )
+  assert.equal(await readFile(targetPath, 'utf8'), 'old-main')
+  assert.equal(await readFile(`${targetPath}-wal`, 'utf8'), 'old-wal')
+  assert.equal(await readFile(`${targetPath}-shm`, 'utf8'), 'old-shm')
+})
+
 test('rejects a metadata junction that escapes the selected work item', async (context) => {
   const root = await mkdtemp(join(tmpdir(), 'lanjian-shadow-guard-root-'))
   const outside = await mkdtemp(join(tmpdir(), 'lanjian-shadow-guard-outside-'))
@@ -211,7 +307,7 @@ test('migrates v6 writing data losslessly and persists normalized config, stage 
     chapterTargetWords: null,
     autosaveEnabled: true,
     autosaveDelayMs: 1500,
-    autosaveMergeWindowMs: 30_000,
+    autosaveMergeWindowMs: 300_000,
     configJson: '{}'
   })
   assert.equal(database.chapterPlanning(1).lifecycleStatus, 'CONFIRMED')
@@ -271,18 +367,18 @@ test('migrates v6 writing data losslessly and persists normalized config, stage 
   assert.equal(planned.mirror.sourceType, 'chapter_card_json')
   assert.equal(planned.mirror.relativePath, '.webnovel/planning/chapter-cards/chapter-1.json')
 
-  const stage = database.writeFormalOutline({
-    legacyKey: 'stage-1',
+  const chapter = database.writeFormalOutline({
+    legacyKey: 'chapter-9',
     parentLegacyKey: 'volume-1',
-    nodeType: 'stage',
-    seq: 1,
+    nodeType: 'chapter',
+    seq: 9,
     title: '旧城追索',
     content: '主角沿旧城线索追查信使。',
     planning: { goalText: '确认幕后势力', turningPointText: '家族徽记出现' }
   })
-  assert.equal(stage.outline.nodeType, 'stage')
-  assert.equal(stage.outline.planning.goalText, '确认幕后势力')
-  assert.equal(stage.mirror.relativePath, '大纲/阶段纲/第1阶段-大纲.md')
+  assert.equal(chapter.outline.nodeType, 'chapter')
+  assert.equal(chapter.outline.planning.goalText, '确认幕后势力')
+  assert.equal(chapter.mirror.relativePath, '章纲/第01卷/第09章-旧城追索.md')
 
   const pending = database.pendingMirrorPlans()
   assert.deepEqual(new Set(pending.map((plan) => plan.sourceType)), new Set(['project_config_json', 'chapter_card_json', 'outline_markdown']))

@@ -68,8 +68,9 @@ try {
   assert.ok(!await input.isVisible(),'no-book library has no detached group')
   await app.evaluate(({dialog},books)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[books]})},books)
   await page.getByRole('button',{name:/新建空白作品/}).click()
-  await page.getByPlaceholder('例如：灯火照长安').fill('雨夜修复师')
-  await page.getByTestId('create-book-genre').fill('都市奇幻')
+  await page.getByPlaceholder('作品名').fill('雨夜修复师')
+  await page.getByTestId('create-book-genre').selectOption('都市')
+  await page.getByTestId('create-book-subgenre').selectOption('都市异能')
   await page.locator('.create-book-modal').getByRole('button',{name:/选择/}).click()
   await page.getByRole('button',{name:'创建空白作品',exact:true}).click()
   await input.waitFor();await capture('01-book-welcome');assert.equal(await page.locator('[data-nav-parent=group]').getAttribute('aria-current'),'step');assert.equal(await page.locator('[data-book-tab][aria-current=page]').count(),1);await page.waitForFunction(()=>!document.querySelector('.group-composer textarea')?.disabled)
@@ -79,7 +80,7 @@ try {
     for(const memberId of ['editor','world']) { s=await api.groupChat.get({sessionId:s.id,limit:100}); try { s=await api.groupChat.saveMember({sessionId:s.id,expectedRevision:s.revision,memberId,profile:{connectionId,model:memberId==='editor'?'chief-model':'world-model',temperature:.7,topP:.95,maxTokens:4096}}) } catch(e) { throw new Error(JSON.stringify(e)) } }
     return s.id
   },connectionId)
-  assert.equal(await page.evaluate(async()=> (await window.novelDesktop.workspace.getBookProfile()).genre),'都市奇幻')
+  assert.deepEqual(await page.evaluate(async()=>{const profile=await window.novelDesktop.workspace.getBookProfile();return [profile.genre,profile.subgenre]}),['都市','都市异能'])
   await input.fill('我想写一本关于雨夜旧物和记忆代价的都市奇幻，请整理这本书的设定与故事方向。')
   await input.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})))
   await input.press('Control+Enter');assert.equal(calls.length,0,'IME cannot send')

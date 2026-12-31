@@ -1,0 +1,16 @@
+/* 两层字体：常用层（GB2312 + 拉丁/标点）默认加载；CJK 扩展与 GBK 独有汉字只在书名或正文真正
+   用到时才取。分层规则由 scripts/build-studio-home-fonts.py 生成，不要手改 faces.generated.css。 */
+@import './floating-studio/home-v2/fonts/faces.generated.css';
+/* Book-home colours live on the root so the chosen theme palette reaches the home page;
+   the fonts and the title scale stay scoped to the home itself. */
+:root {
+  --home-ink:#163e46;--home-muted:#547572;--home-coral:#ff526f;
+  --home-paper:#fff7e4;--home-surface:#fff8e9;--home-mint:#a2dbce;--home-edge:#d7bea0;
+}
+.island-home {
+  --home-serif:'Lanjian Studio Serif',serif;
+  --home-sans:'Lanjian Studio Sans',sans-serif;
+  /* 书名只占一行：随首页宽度缩放，上限 30px，再大只会把书名挤成省略号。 */
+  --home-book-size:clamp(20px,2.4cqi,30px);
+  font-family:var(--home-sans);font-weight:400;font-synthesis:none;color:var(--home-ink);
+}

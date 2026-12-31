@@ -1,0 +1,223 @@
+/* Shared quality layer for the spatial studio.
+   Readability floor, brand focus colour and theme-safe status colours.
+   Presentation only: no layout ownership, no business state, no data. */
+
+:root[data-ui-style=spatial] {
+  /* Every focus ring in the archive already takes its colour from `--focus`
+     (desktop-redesign forces `outline-color`). Pointing that at the jade spine
+     replaces the leftover brown with the current brand colour; `--jade-deep`
+     flips with the theme on its own. */
+  --focus: var(--jade-deep);
+  /* Motion tokens. The archive drifted onto eight durations; the spatial studio
+     now moves on five steps so state changes read as one system. */
+  --motion-fast: 140ms;
+  --motion-base: 160ms;
+  --motion-settle: 180ms;
+  --motion-panel: 200ms;
+  --motion-large: 240ms;
+  --fast: var(--motion-fast);
+  --standard: var(--motion-large);
+}
+
+/* ---- 1. Micro-type floor ---------------------------------------------------
+   Captions and meta rows drifted between 8px and 10.9px. The archive's smallest
+   step is 11px, so anything below it is lifted onto that step. */
+[data-ui-style=spatial] :is(
+  .archive-kicker,
+  .shadow-stage-mark,
+  .prompt-source-badge,
+  .writing-preference-status,
+  .writing-preference-options em,
+  .writing-preference-footer p,
+  .chronicle-dossier-heading span,
+  .chronicle-list-footer span,
+  .prompt-safety-note p,
+  .prompt-safety-note ul,
+  .prompt-context-ledger > summary small,
+  .prompt-context-ledger > summary em,
+  .prompt-context-ledger li > span b,
+  .prompt-context-ledger li > span small,
+  .prompt-context-ledger li > p,
+  .writing-preference-footer p b,
+  .prompt-context-ledger li > i,
+  .prompt-built-in > summary,
+  .prompt-built-in pre,
+  .prompt-workshop > footer div > span,
+  .auto-backup-card header span,
+  .auto-backup-path span,
+  .auto-backup-options label > span,
+  .auto-backup-retention i,
+  .auto-backup-card > footer p,
+  .migration-card span,
+  .about-scope-note span,
+  .about-lanjian-hero div > span,
+  .work-card-index,
+  .work-card-tags i,
+  .work-card > footer,
+  .work-card > footer time,
+  .archive-chapter-meta,
+  .assistant-composer-meta,
+  .model-family-mark,
+  .material-catalog p,
+  .foundation-note-card summary i,
+  .foundation-note-card label
+) {
+  font-size: 11px !important;
+}
+
+/* ---- 2. Status and meta colours that failed 4.5:1 on their own surface ----- */
+[data-ui-style=spatial] .home-chapters .home-chapter-number,
+[data-ui-style=spatial] .home-chapters button.is-recent > small {
+  color: var(--jade-deep);
+}
+
+[data-ui-style=spatial] .planning-start-guide > header > span {
+  color: var(--gold-deep);
+}
+
+[data-ui-style=spatial] .studio-speech .speech-content strong {
+  color: var(--studio-action);
+}
+
+[data-ui-style=spatial] .model-family-mark {
+  color: var(--jade-deep) !important;
+}
+
+[data-ui-style=spatial] .about-scope-note span {
+  color: var(--danger);
+}
+
+/* ---- 3. Night paper -------------------------------------------------------
+   The light-theme reds were never re-declared for the night surfaces. The resume
+   label no longer needs a moye override: studio-book-home.css derives it from
+   --home-ink / --home-mint, which the palette already tones per theme. */
+[data-ui-style=spatial][data-theme=moye] {
+  --danger: #f2a9a2;
+}
+[data-ui-style=spatial][data-theme=moye] .manuscript-more-actions .danger-link {
+  color: var(--danger);
+}
+
+/* ---- 4. Pointer target ----------------------------------------------------
+   The companion tools button is the only control narrower than 24px. */
+[data-ui-style=spatial] .archive-companion-controls > button[data-testid=desktop-pet-tools-toggle] {
+  min-inline-size: 24px;
+}
+
+/* ---- 5. Interaction states ------------------------------------------------
+   The header tool palette, window actions, gallery controls, paper navigation
+   and home reading buttons had no hover or pressed response at all. They now
+   share the wash the book tabs already used, so the whole chrome answers the
+   pointer the same way instead of only the parts that happened to be styled. */
+[data-ui-style=spatial] :is(
+  .book-tool-palette > button,
+  .book-quick-access button,
+  .book-tabs > button.book-library,
+  .book-tab > button,
+  .book-tab .close-book-tab,
+  .floating-window-actions > button,
+  .paper-navigation-card,
+  .all-works-controls button,
+  .display-switch button,
+  .studio-gallery-pages button,
+  .character-actions button,
+  .home-synopsis > header > button,
+  .home-chapters > header > button,
+  .home-chapters nav > button,
+  .chat-input button,
+  button[navigation-back]
+):hover {
+  background-color: var(--jade-wash);
+}
+
+/* A surface that already sits on the wash needs a deeper step to read as hover. */
+[data-ui-style=spatial] :is(
+  .book-tab.selected > button,
+  .paper-navigation-card[aria-current=page],
+  .display-switch button.selected
+):hover {
+  background-color: color-mix(in srgb, var(--jade) 16%, var(--jade-wash));
+}
+
+[data-ui-style=spatial] :is(
+  .book-tool-palette > button,
+  .book-quick-access button,
+  .book-tabs > button.book-library,
+  .book-tab > button,
+  .book-tab .close-book-tab,
+  .floating-window-actions > button,
+  .paper-navigation-card,
+  .all-works-controls button,
+  .display-switch button,
+  .studio-gallery-pages button,
+  .character-actions button,
+  .home-synopsis > header > button,
+  .home-chapters > header > button,
+  .home-chapters nav > button,
+  .chat-input button,
+  button[navigation-back]
+):active {
+  background-color: color-mix(in srgb, var(--jade) 22%, var(--surface-raised));
+}
+
+/* Fields answer the pointer at the edge instead of washing the paper. */
+[data-ui-style=spatial] :is(
+  .archive-form-field input,
+  .archive-form-field textarea,
+  .archive-form-field select,
+  .chat-input textarea,
+  .profile-duration-input input
+):hover {
+  border-color: color-mix(in srgb, var(--jade) 55%, var(--line));
+}
+/* ---- 6. Geometry scale -----------------------------------------------------
+   One radius scale for the spatial studio: 6 / 8 / 10 / 12 / 16 / 18 / 24 plus
+   the circle. Hand-cut paper corners stay asymmetric, but their first corner
+   joins the scale so the material reads as one family. */
+[data-ui-style=spatial] .is-paged .work-card {
+  border-radius: 6px;
+}
+/* Literal durations that bypassed the tokens now join the motion scale. */
+[data-ui-style=spatial] :is(
+  .evaluation-progress i,
+  .real-trial-progress span,
+  .auto-backup-switch input,
+  .manifest-file
+) {
+  transition-duration: var(--motion-base);
+}
+
+[data-ui-style=spatial] .auto-backup-switch input::after {
+  transition-duration: var(--motion-base);
+}
+
+[data-ui-style=spatial] :is(.book-tab, .work-card) {
+  transition-duration: var(--motion-base);
+}
+
+[data-ui-style=spatial] .motion-preview-card {
+  border-radius: 12px;
+}
+
+[data-ui-style=spatial] :is(.character-actions button, .source-views button) {
+  border-radius: 18px;
+}
+
+[data-ui-style=spatial] .companion-model-settings {
+  border-radius: 12px;
+}
+
+/* ---- 7. Catalog header on the solid jade panel -----------------------------
+   The source-list header sits on opaque jade; its translucent cream caption and
+   the white-on-jade action measured 3.9 and 4.3. Both lift onto the paper ink. */
+[data-ui-style=spatial] .material-catalog.source-list > header small {
+  color: #f6f2e4 !important;
+}
+
+/* Last-resort focus ring. Zero specificity: any component that already styles its
+   own focus state keeps it, and only a control with no focus affordance at all
+   picks up the ring. */
+:where([data-ui-style=spatial]) :where(button, a[href], input, select, textarea, summary, [role=button], [role=tab], [role=switch], [tabindex]:not([tabindex="-1"])):where(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

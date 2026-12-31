@@ -262,7 +262,7 @@ try {
   }
 
   const settings = page.getByRole('button', { name: '设置', exact: true })
-  await settings.click(); await page.getByTestId('library-settings-sound').click(); await settle()
+  await settings.click(); await page.getByTestId('library-settings-appearance').click(); await settle()
   const sounds = page.getByTestId('sound-preferences')
   assert.equal(await sounds.getByTestId('sound-enabled').isChecked(), true)
   assert.equal(await sounds.getByTestId('sound-volume').inputValue(), '60')
@@ -276,7 +276,7 @@ try {
   await page.getByTestId('library-settings-opening').click(); await silence()
   checks.push('explicit-preview-stop-and-v-show-page-leave-stop')
 
-  await page.getByTestId('library-settings-sound').click(); await settle()
+  await page.getByTestId('library-settings-appearance').click(); await settle()
   await sounds.locator('summary').click()
   await sounds.getByTestId('sound-waiting').check(); await settle()
   await page.getByTestId('library-settings-opening').click(); await settle()
@@ -287,7 +287,7 @@ try {
   assert.equal(await page.evaluate(() => window.__soundProbe.events.filter(e => e.loop && !e.ended).length), 0)
   checks.push('opt-in-wait-loop-ends-on-preview-close')
 
-  await page.getByTestId('library-settings-sound').click(); await settle()
+  await page.getByTestId('library-settings-appearance').click(); await settle()
   await sounds.getByTestId('sound-hover').check(); await settle()
   before = await count('U01')
   await page.getByTestId('library-settings-appearance').hover(); await waitCue('U01', before)
@@ -300,7 +300,7 @@ try {
   assert.equal(await count('U05'), before + 1)
   checks.push('opt-in-hover-and-single-native-keyboard-navigation-no-repeat-on-selected-tab')
 
-  await page.getByTestId('library-settings-sound').click(); await settle()
+  await page.getByTestId('library-settings-appearance').click(); await settle()
   await sounds.getByTestId('sound-hover').uncheck()
   await sounds.getByTestId('sound-enabled').uncheck(); await silence()
   before = await count()
@@ -310,7 +310,7 @@ try {
   assert.equal(await count(), 0, 'saved mute must precede startup')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
-  await settings.click(); await page.getByTestId('library-settings-sound').click()
+  await settings.click(); await page.getByTestId('library-settings-appearance').click()
   assert.equal(await sounds.getByTestId('sound-enabled').isChecked(), false)
   await sounds.getByTestId('sound-enabled').check()
   await page.emulateMedia({ reducedMotion: 'no-preference' })

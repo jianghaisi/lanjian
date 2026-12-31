@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
-import { SqliteWorkspaceDatabaseFactory } from '../../../src/main/platform/storage/workspace-database'
+import { SqliteWorkspaceDatabaseFactory, workspaceDatabaseMigrations, workspaceMigrationChecksumMatches } from '../../../src/main/platform/storage/workspace-database'
 import { WORKSPACE_DATABASE_SCHEMA_VERSION } from '../../../src/main/core/ports/workspace-database'
 import { assertManuscriptTextSchema } from '../../../src/main/modules/manuscript/adapters/manuscript-text-objects'
 import { assertEventMigrationReceiptSchema } from '../../../src/main/modules/timeline/adapters/event-migration-receipt-schema'
@@ -56,6 +56,27 @@ test('each writable and private readonly open reads one fresh catalog plus the i
   assert.deepEqual(await readFile(f.original), original)
 })
 
+test('reopening a WAL database with another connection does not renegotiate journal mode', async t => {
+  const f = await fixture(t)
+  const held = new DatabaseSync(f.path)
+  const exec = DatabaseSync.prototype.exec
+  const pragmas: string[] = []
+  DatabaseSync.prototype.exec = function(sql: string) {
+    if (/PRAGMA\\s+journal_mode\\s*=\\s*WAL/i.test(sql)) pragmas.push(sql)
+    return exec.call(this, sql)
+  }
+  try {
+    assert.equal(String(held.prepare('PRAGMA journal_mode').get()?.journal_mode).toLowerCase(), 'wal')
+    const reopened = await f.factory.openExisting(f.root)
+    assert.ok(reopened)
+    reopened.close()
+    assert.deepEqual(pragmas, [])
+  } finally {
+    DatabaseSync.prototype.exec = exec
+    held.close()
+  }
+})
+
 test('standalone guards still validate the database and an incomplete provided catalog cannot fall back', async t => {
   const f = await fixture(t)
   const raw = new DatabaseSync(f.path, { readOnly: true })
@@ -71,6 +92,12 @@ test('standalone guards still validate the database and an incomplete provided c
       assert.throws(() => check(new Map()), { code: 'DATABASE_INTEGRITY_FAILED' })
     }
   } finally { raw.close() }
+})
+
+test('v62 accepts the previously released idea-lifecycle migration checksum', () => {
+  const migration = workspaceDatabaseMigrations.find(item => item.version === 62)!
+  assert.equal(workspaceMigrationChecksumMatches(migration, '787a4ff47f12b57cf25e263a0e1cd0719e226d3ff525a5bdf7a6282e7c7a74cf'), true)
+  assert.equal(workspaceMigrationChecksumMatches(migration, 'not-a-known-checksum'), false)
 })
 
 for (const guard of [

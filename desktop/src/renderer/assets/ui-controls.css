@@ -1,0 +1,452 @@
+/* Copyright (c) 2026 左岚. All rights reserved. */
+/* ui-controls.css — 唯一按钮契约。
+ *
+ * 1) 这里定义按钮的全部数值（尺寸 / 形状 / 颜色 / 动效），其它文件不得再定义。
+ * 2) 只有 .ui-btn 一族类名生效；旧的 control-button / text-action / seal-action / ink-action /
+ *    archive-action / save-action / labeled-title-action / model-button / library-button 逐步退役。
+ * 3) hover 动效由 <html data-button-hover="lift|ink|seal|glow"> 选择，默认 lift。
+ * 4) 导入位置：app/main.js 末尾，保证压过所有旧皮肤层。
+ *
+ * 关于特异性：本文件的选择器是 `:root .ui-btn`（0,2,0）。
+ * 旧皮肤里 `.容器 button`（0,3,1 以上）会压过它，把按钮剥成纯文字。
+ * 因此凡是会给 button 设 border/background/padding/font 的旧规则，必须写成
+ * `button:not(.ui-btn)`，让旧规则显式让位给新组件。
+ */
+
+:root {
+  /* ---------- 尺寸：3 档 ---------- */
+  --btn-radius: 6px;
+  --btn-h-sm: 30px;
+  --btn-h-md: 36px;
+  --btn-h-lg: 44px;
+  --btn-px-sm: 12px;
+  --btn-px-md: 16px;
+  --btn-px-lg: 20px;
+  --btn-fs-sm: 13px;
+  --btn-fs-md: 14px;
+  --btn-fs-lg: 15px;
+  --btn-weight: 500;
+  /* 图标与文字的间距 */
+  --btn-gap: 8px;
+  /* 按钮与按钮之间的间距：按钮组统一用这个值，避免忽紧忽松。 */
+  --btn-gap-group: 8px;
+
+  /* ---------- 色：5 个语义槽 ---------- */
+  /* 主按钮：浅青底 + 深青字（作者选的配色），靠底色与字重区分主次，不靠深色块。 */
+  --btn-primary-bg: color-mix(in srgb, var(--jade) 16%, var(--surface-raised));
+  --btn-primary-ink: var(--jade-deep);
+  --btn-primary-edge: var(--jade);
+  --btn-primary-hover: color-mix(in srgb, var(--jade) 26%, var(--surface-raised));
+  --btn-primary-hover-strong: color-mix(in srgb, var(--jade) 34%, var(--surface-raised));
+  --btn-primary-hover-soft: color-mix(in srgb, var(--jade) 20%, var(--surface-raised));
+  --btn-secondary-bg: var(--surface-raised);
+  --btn-secondary-ink: var(--ink);
+  --btn-secondary-edge: var(--line-strong);
+  --btn-ghost-ink: var(--ink-2);
+  --btn-ghost-bg-hover: var(--surface-muted);
+  /* 危险操作：默认就是红底白字，不需要悬停才变红。 */
+  --btn-danger: var(--danger);
+  --btn-danger-ink: #fffdf7;
+  --btn-disabled-opacity: .5;
+
+  /* ---------- 动效：1 套 ---------- */
+  --btn-duration: 160ms;
+  --btn-ease: var(--ease, cubic-bezier(.2, .8, .2, 1));
+  --btn-transition:
+    background-color var(--btn-duration) var(--btn-ease),
+    border-color var(--btn-duration) var(--btn-ease),
+    box-shadow var(--btn-duration) var(--btn-ease),
+    color var(--btn-duration) var(--btn-ease),
+    translate var(--btn-duration) var(--btn-ease);
+  /* hover 时"抬起"或"渗开"的目标色，用 color-mix 保证三套主题（清昼/宣纸/墨夜）都成立。 */
+  --btn-danger-hover: color-mix(in srgb, var(--danger) 84%, #000);
+  --btn-lift-shadow: 0 2px 0 color-mix(in srgb, var(--color-ink) 22%, transparent);
+  --btn-glow-shadow: 0 4px 14px color-mix(in srgb, var(--color-ink) 22%, transparent);
+  --btn-focus-ring: 2px solid var(--color-jade);
+}
+
+/* 墨夜与其它深色皮肤：浅色文字不变，hover 底色只轻微提亮，确保可读。 */
+:root[data-theme=moye] {
+  --btn-primary-hover: color-mix(in srgb, var(--jade) 10%, var(--surface-raised));
+  --btn-primary-hover-strong: color-mix(in srgb, var(--jade) 15%, var(--surface-raised));
+  --btn-primary-hover-soft: color-mix(in srgb, var(--jade) 8%, var(--surface-raised));
+}
+
+/* AI 功能入口沿用“AI 生成总纲”的次要紧凑按钮规格。 */
+:root button:is(
+  :has(> svg path[d^="M12 2.5"]),
+  [data-testid^="ai-draft-"],
+  [data-testid^="draft-foundation-"],
+  [data-testid^="generate-total-outline-ai"],
+  [data-testid="generate-volume-plan-ai"],
+  [data-testid="generate-selected-volumes"],
+  [data-testid="material-ai-find"],
+  [data-testid="quick-draft-current-chapter"],
+  [data-testid="map-generation-settings-trigger"],
+  [data-testid="map-generate"],
+  [data-testid="generate-continuation-analysis"],
+  [data-testid="generate-annotation-targets"]
+) {
+  min-height: var(--btn-h-sm);
+  height: var(--btn-h-sm);
+  padding: 0 var(--btn-px-sm);
+  border: 1px solid color-mix(in srgb, var(--studio-coral, var(--jade)) 40%, var(--line));
+  border-radius: 0;
+  background: color-mix(in srgb, var(--studio-coral, var(--jade)) 10%, var(--surface-raised));
+  color: var(--ink);
+  font: var(--btn-weight) var(--btn-fs-sm)/1.2 var(--sans);
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+:root button:is(
+  :has(> svg path[d^="M12 2.5"]), [data-testid^="ai-draft-"], [data-testid^="draft-foundation-"],
+  [data-testid^="generate-total-outline-ai"], [data-testid="generate-volume-plan-ai"],
+  [data-testid="generate-selected-volumes"], [data-testid="material-ai-find"],
+  [data-testid="quick-draft-current-chapter"], [data-testid="map-generation-settings-trigger"],
+  [data-testid="map-generate"], [data-testid="generate-continuation-analysis"],
+  [data-testid="generate-annotation-targets"]
+):hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+/* ============================================================
+   按钮组：统一按钮之间的间距
+   ============================================================ */
+:root .ui-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--btn-gap-group);
+}
+
+:root .ui-btn-group--end {
+  margin-inline-start: auto;
+}
+
+/* ============================================================
+   基类
+   ============================================================ */
+:root .ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--btn-gap);
+  height: var(--btn-h-md);
+  padding: 0 var(--btn-px-md);
+  border: 1px solid var(--btn-secondary-edge);
+  border-radius: var(--btn-radius);
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-ink);
+  font: var(--btn-weight) var(--btn-fs-md)/1.2 var(--sans);
+  letter-spacing: 0;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: var(--btn-transition);
+}
+
+:root .ui-btn:focus-visible {
+  outline: var(--btn-focus-ring);
+  outline-offset: 2px;
+}
+
+:root .ui-btn:disabled {
+  opacity: var(--btn-disabled-opacity);
+  cursor: not-allowed;
+  box-shadow: none;
+  translate: none;
+}
+
+/* ---------- 尺寸 ---------- */
+:root .ui-btn--sm {
+  height: var(--btn-h-sm);
+  padding: 0 var(--btn-px-sm);
+  font-size: var(--btn-fs-sm);
+}
+
+:root .ui-btn--lg {
+  height: var(--btn-h-lg);
+  padding: 0 var(--btn-px-lg);
+  font-size: var(--btn-fs-lg);
+}
+
+/* ---------- 变体 ---------- */
+:root .ui-btn--primary {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  font-weight: 600;
+}
+
+:root .ui-btn--secondary:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+:root .ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--btn-ghost-ink);
+}
+
+:root .ui-btn--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--btn-ghost-bg-hover);
+  color: var(--ink);
+}
+
+/* 危险操作：红底白字，默认就突出 */
+:root .ui-btn--danger {
+  border-color: var(--btn-danger);
+  background: var(--btn-danger);
+  color: var(--btn-danger-ink);
+  font-weight: 600;
+}
+
+:root .ui-btn--danger:hover:not(:disabled) {
+  border-color: var(--btn-danger-hover);
+  background: var(--btn-danger-hover);
+  color: var(--btn-danger-ink);
+  translate: 0 -1px;
+  box-shadow: var(--btn-lift-shadow);
+}
+
+:root .ui-btn--danger:active:not(:disabled) {
+  translate: 0 1px;
+  box-shadow: none;
+}
+
+/* 行内文字按钮：不占按钮盒，用于「新建章节并写章纲」这类正文里的入口 */
+:root .ui-btn--link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--color-jade);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+:root .ui-btn--link:hover:not(:disabled) {
+  background: none;
+  color: var(--jade-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 图标按钮：宽度等于高度，必须配 aria-label */
+:root .ui-btn--icon {
+  width: var(--btn-h-md);
+  padding: 0;
+}
+
+:root .ui-btn--icon.ui-btn--sm { width: var(--btn-h-sm); }
+:root .ui-btn--icon.ui-btn--lg { width: var(--btn-h-lg); }
+
+/* ---------- 按下（所有变体一致） ---------- */
+:root .ui-btn:active:not(:disabled) {
+  translate: 0 1px;
+  box-shadow: none;
+}
+
+/* ---------- 选中态（切换型按钮：aria-pressed="true"） ----------
+   「全部 / 候选 / 已采用 / 已提升」这类筛选组、以及「采用」开关都用它：
+   选中项必须是整组里唯一带底色的那一个，用户才知道自己停在哪里。 */
+:root .ui-btn[aria-pressed="true"] {
+  border-color: var(--jade);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jade) 42%, transparent);
+}
+
+:root .ui-btn[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--jade);
+  background: var(--btn-primary-hover);
+  color: var(--btn-primary-ink);
+}
+
+:root .ui-btn[aria-pressed="true"]:active:not(:disabled) {
+  background: var(--btn-primary-hover-strong);
+}
+
+/* ============================================================
+   主按钮的 hover 动效：由 <html data-button-hover> 选择
+   ① lift  纸片抬起（默认）② ink 墨色渗开 ③ seal 朱印压痕 ④ glow 光晕扩散
+   ============================================================ */
+:root .ui-btn--primary:hover:not(:disabled) {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-hover);
+  color: var(--btn-primary-ink);
+}
+
+:root[data-button-hover=lift] .ui-btn--primary:hover:not(:disabled) {
+  translate: 0 -1px;
+  box-shadow: var(--btn-lift-shadow);
+}
+
+:root[data-button-hover=ink] .ui-btn--primary:hover:not(:disabled) {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-hover-strong);
+  translate: none;
+  box-shadow: none;
+}
+
+:root[data-button-hover=seal] .ui-btn--primary:hover:not(:disabled) {
+  translate: 0 1px;
+  box-shadow: inset 0 0 0 1px var(--cinnabar);
+}
+
+:root[data-button-hover=glow] .ui-btn--primary:hover:not(:disabled) {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-hover-soft);
+  translate: 0 -1px;
+  box-shadow: var(--btn-glow-shadow);
+}
+
+/* ============================================================
+   加载态
+   ============================================================ */
+:root .ui-btn.is-loading {
+  cursor: progress;
+}
+
+:root .ui-btn__spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: ui-btn-spin 700ms linear infinite;
+}
+
+@keyframes ui-btn-spin {
+  to { rotate: 360deg; }
+}
+
+/* 设置页旧的动作按钮逐步迁移期间共用同一按钮规格。
+   只命中操作类名；分类导航、标签页、单选卡片和 UiButton 预览保持原样。 */
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action) {
+  box-sizing: border-box;
+  height: var(--btn-h-md);
+  min-height: var(--btn-h-md);
+  padding: 0 var(--btn-px-md);
+  border: 1px solid var(--btn-secondary-edge);
+  border-radius: var(--btn-radius);
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-ink);
+  font: var(--btn-weight) var(--btn-fs-md)/1.2 var(--sans);
+  letter-spacing: 0;
+  box-shadow: none;
+  transition: var(--btn-transition);
+}
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action).compact {
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+  padding-inline: var(--btn-px-sm);
+  font-size: var(--btn-fs-sm);
+}
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio .settings-editor.settings-page :is(button.control-button,button.archive-action).primary {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio .settings-editor.settings-page :is(button.control-button,button.archive-action).primary:hover:not(:disabled) {
+  border-color: var(--btn-primary-edge);
+  background: var(--btn-primary-hover);
+  color: var(--btn-primary-ink);
+}
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action):not(.primary):hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+:root[data-motion=reduced] .studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action),
+:root[data-motion=off] .studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .studio .settings-editor.settings-page :is(button.control-button,button.text-action,button.archive-action) { transition: none; }
+}
+
+/* ============================================================
+   尊重「动效强度」偏好与系统的减少动效设置
+   ============================================================ */
+:root[data-motion=reduced] .ui-btn,
+:root[data-motion=off] .ui-btn {
+  transition: none;
+}
+
+:root[data-motion=reduced] .ui-btn:hover:not(:disabled),
+:root[data-motion=off] .ui-btn:hover:not(:disabled) {
+  translate: none;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .ui-btn {
+    transition: none;
+  }
+  :root .ui-btn:hover:not(:disabled) {
+    translate: none;
+    box-shadow: none;
+  }
+  :root .ui-btn__spinner {
+    animation-duration: 1.4s;
+  }
+}
+
+/* AI 功能入口：显式类优先于各页面对 toolbar / map / primary 的旧皮肤覆盖。 */
+:is(
+  :root button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .app-frame .studio.floating-studio .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map button.ai-function-button,
+  :root[data-ui-style=spatial] .map-generation-settings button.ai-function-button
+) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--btn-h-sm);
+  height: var(--btn-h-sm);
+  padding: 4px var(--btn-px-sm);
+  border: 1px solid color-mix(in srgb, var(--studio-coral, var(--jade)) 40%, var(--line));
+  border-radius: 0;
+  background: color-mix(in srgb, var(--studio-coral, var(--jade)) 10%, var(--surface-raised));
+  color: var(--ink);
+  font: var(--btn-weight) var(--btn-fs-sm)/1.4 var(--sans);
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+:is(
+  :root button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .app-frame .studio.floating-studio .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map button.ai-function-button,
+  :root[data-ui-style=spatial] .map-generation-settings button.ai-function-button
+):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--studio-coral, var(--jade)) 40%, var(--line));
+  background: var(--jade-wash);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--studio-mint, transparent);
+}
+
+:is(
+  :root button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .app-frame .studio.floating-studio .workbench button.ai-function-button,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map button.ai-function-button,
+  :root[data-ui-style=spatial] .map-generation-settings button.ai-function-button
+)[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--studio-coral, var(--jade)) 18%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--studio-coral, var(--jade)) 40%, var(--line));
+}

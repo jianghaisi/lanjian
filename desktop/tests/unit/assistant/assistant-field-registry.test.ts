@@ -3,13 +3,14 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { reactive, createRenderer } from 'vue'
+import { reactive, createRenderer, nextTick } from 'vue'
 import { useFieldAssistant } from '../../../src/renderer/features/assistant/composables/use-field-assistant'
 import type { FieldAssistantApi } from '../../../src/contracts/assistant/field-assistant-contracts'
 import type { AssistantConversationRequest, AssistantConversationResult } from '../../../src/contracts/assistant/assistant-conversation-contracts'
 import { registerAssistantField, updateFieldScope, fieldRegistry, fieldIsCurrent, applyFieldDraft, undoFieldDraft, markFieldSource, fieldSourceIds, clearSavedFieldSources } from '../../../src/renderer/features/assistant/services/assistant-field-registry'
 import type { FieldCandidate } from '../../../src/contracts/assistant/field-assistant-contracts'
 import { assistantFieldCatalog } from '../../../src/contracts/assistant/assistant-field-catalog'
+import { decodeAssistantConversationRequest } from '../../../src/contracts/assistant/assistant-conversation-contracts'
 
 async function vueFiles(root: string): Promise<string[]> {
   const files: string[] = []
@@ -57,9 +58,9 @@ test('explicit field transaction changes one draft, supports undo, and preserves
 
 test('a preference adapter that refused a write cannot report a successful application',async()=>{
   updateFieldScope(null,'library','我的作品')
-  const reg=registerAssistantField({id:'LibraryAppearance.scale',read:()=>1,write:()=>{}})
+  const reg=registerAssistantField({id:'Appearance.brightness',read:()=>0,write:()=>{}})
   const target={...fieldRegistry.get(reg.key)!.target}
-  try{await assert.rejects(()=>applyFieldDraft(reg.key,{id:'failed',operationId:'op',target,before:1,after:1.5,dependencyFingerprint:'hash',model:'fixture',connectionId:'fixture',createdAt:'2026-09-11',status:'candidate'}),/未能回填/)}finally{reg.dispose()}
+  try{await assert.rejects(()=>applyFieldDraft(reg.key,{id:'failed',operationId:'op',target,before:0,after:4,dependencyFingerprint:'hash',model:'fixture',connectionId:'fixture',createdAt:'2026-09-11',status:'candidate'}),/未能回填/)}finally{reg.dispose()}
 })
 test('composition, deletion, object replacement and book switches invalidate the original snapshot',()=>{
   updateFieldScope('book-a','realms','境界');const draft=reactive({row:{name:'初境'}})
@@ -87,6 +88,46 @@ test('the single composer sends natural dialogue and refuses a prose handoff aft
     assert.equal(prose.length,0);assert.match(assistant.error.value,/已变化/);assert.equal(assistant.instruction.value,'把选中的这段改得简洁些')
     const next=assistant.send();release({kind:'prose',message:'处理正文',instruction:'润色选段',tools:['交给正文助笔']});await next;assert.deepEqual(prose,['润色选段'])
   }finally{app.unmount()}
+})
+
+test('book conversations send only fields owned by the active book',async()=>{
+  updateFieldScope('book-a','profile','作品定义')
+  const book=reactive({coreIdea:'作品设想'}),application=reactive({theme:'paper'})
+  const bookField=registerAssistantField({id:'definition.bookProfile.coreIdea',read:()=>book.coreIdea,write:value=>{book.coreIdea=String(value)},identity:()=>book})
+  const applicationField=registerAssistantField({id:'ThemeSelector.theme',read:()=>application.theme,write:value=>{application.theme=String(value)},identity:()=>application})
+  await nextTick()
+  const sent:AssistantConversationRequest[]=[]
+  const api={async conversation(input:AssistantConversationRequest){sent.push(input);return {kind:'message',message:'收到',tools:[]}},async recent(){return []}} as unknown as FieldAssistantApi
+  const renderer=createRenderer({createComment:()=>({}),insert(){},remove(){},parentNode:()=>null,nextSibling:()=>null} as any)
+  let assistant!:ReturnType<typeof useFieldAssistant>
+  const app=renderer.createApp({setup(){assistant=useFieldAssistant(api,{page:()=> 'profile',chapterId:()=>null,selectedCharacters:()=>0,proseSnapshot:()=>'',requiresPreview:()=>false,async prose(){}});return ()=>null}})
+  app.mount({})
+  try{
+    assistant.instruction.value='修改设想';await assistant.send()
+    assert.deepEqual(sent[0]!.targets.map(target=>[target.fieldId,target.workItemId]),[['definition.bookProfile.coreIdea','book-a']])
+    assert.doesNotThrow(()=>decodeAssistantConversationRequest(sent[0]))
+  }finally{app.unmount();bookField.dispose();applicationField.dispose()}
+})
+
+test('application conversations send application fields without unrelated book fields',async()=>{
+  updateFieldScope(null,'library','我的作品')
+  const application=reactive({theme:'paper'}),draft=reactive({name:'作品境界'})
+  const applicationField=registerAssistantField({id:'ThemeSelector.theme',read:()=>application.theme,write:value=>{application.theme=String(value)},identity:()=>application})
+  updateFieldScope('book-a','profile','作品定义')
+  await nextTick()
+  const bookField=registerAssistantField({id:'Realm.name',read:()=>draft.name,write:value=>{draft.name=String(value)},identity:()=>draft})
+  updateFieldScope(null,'library','我的作品');await nextTick()
+  const sent:AssistantConversationRequest[]=[]
+  const api={async conversation(input:AssistantConversationRequest){sent.push(input);return {kind:'message',message:'收到',tools:[]}},async recent(){return []}} as unknown as FieldAssistantApi
+  const renderer=createRenderer({createComment:()=>({}),insert(){},remove(){},parentNode:()=>null,nextSibling:()=>null} as any)
+  let assistant!:ReturnType<typeof useFieldAssistant>
+  const app=renderer.createApp({setup(){assistant=useFieldAssistant(api,{page:()=> 'library',chapterId:()=>null,selectedCharacters:()=>0,proseSnapshot:()=>'',requiresPreview:()=>false,async prose(){}});return ()=>null}})
+  app.mount({})
+  try{
+    assistant.instruction.value='调整偏好';await assistant.send()
+    assert.deepEqual(sent[0]!.targets.map(target=>[target.fieldId,target.workItemId]),[['ThemeSelector.theme',null]])
+    assert.doesNotThrow(()=>decodeAssistantConversationRequest(sent[0]))
+  }finally{app.unmount();applicationField.dispose();bookField.dispose()}
 })
 
 test('one send automatically resumes the same goal after a model-selected workspace change',async()=>{

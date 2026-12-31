@@ -1,0 +1,78 @@
+[
+  {
+    "source": "C:/Windows/Fonts/NotoSerifSC-VF.ttf",
+    "sourceFamily": "Noto Serif SC",
+    "family": "Lanjian Studio Serif",
+    "copyright": "© 2017-2023 Adobe (http://www.adobe.com/).",
+    "axes": {
+      "wght": [
+        200.0,
+        900.0
+      ]
+    },
+    "layer": "common",
+    "output": "studio-serif.woff2",
+    "codepoints": 8547,
+    "glyphs": 9106,
+    "bytes": 2832556,
+    "sourceSha256": "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280",
+    "outputSha256": "63e4577761c513ed05b0f1d15ca8501c858e049a7c15c8493a4461bb30fa75ee"
+  },
+  {
+    "source": "C:/Windows/Fonts/NotoSerifSC-VF.ttf",
+    "sourceFamily": "Noto Serif SC",
+    "family": "Lanjian Studio Serif",
+    "copyright": "© 2017-2023 Adobe (http://www.adobe.com/).",
+    "axes": {
+      "wght": [
+        200.0,
+        900.0
+      ]
+    },
+    "layer": "rest",
+    "output": "studio-serif-rest.woff2",
+    "codepoints": 22381,
+    "glyphs": 22421,
+    "bytes": 8574872,
+    "sourceSha256": "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280",
+    "outputSha256": "b5258f44b82f06b562198e1ac78ea20c9d5f51010ca7a48b826eacdb710319fc"
+  },
+  {
+    "source": "C:/Windows/Fonts/NotoSansSC-VF.ttf",
+    "sourceFamily": "Noto Sans SC",
+    "family": "Lanjian Studio Sans",
+    "copyright": "© 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
+    "axes": {
+      "wght": [
+        100.0,
+        900.0
+      ]
+    },
+    "layer": "common",
+    "output": "studio-sans.woff2",
+    "codepoints": 8547,
+    "glyphs": 9117,
+    "bytes": 2106752,
+    "sourceSha256": "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a",
+    "outputSha256": "497bc7ecd22ed24ec97213a784f704240c48c9aea8a29195ecd3d9f6db2bb2ea"
+  },
+  {
+    "source": "C:/Windows/Fonts/NotoSansSC-VF.ttf",
+    "sourceFamily": "Noto Sans SC",
+    "family": "Lanjian Studio Sans",
+    "copyright": "© 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
+    "axes": {
+      "wght": [
+        100.0,
+        900.0
+      ]
+    },
+    "layer": "rest",
+    "output": "studio-sans-rest.woff2",
+    "codepoints": 22343,
+    "glyphs": 22383,
+    "bytes": 5972064,
+    "sourceSha256": "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a",
+    "outputSha256": "5bdeffd6f31e115beb77a2610fdd1cc372e1af817b11d81d3858b3ec2aaa3e13"
+  }
+]

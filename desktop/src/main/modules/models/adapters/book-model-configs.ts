@@ -1,5 +1,5 @@
 import { isReferencedBookSettings } from '../../../../contracts/models/book-model-settings'
-import { compileGeneration } from '../../../../contracts/models/generation-parameters'
+import { compileGeneration, CREATIVE_OUTPUT_BUDGETS } from '../../../../contracts/models/generation-parameters'
 import { AppError } from '../../../core/errors/app-error'
 import { BOOK_MODEL_TASKS, bookModelSource, decodeBookModelSettings } from '../domain/book-model-settings'
 import type { WorkspaceModelConfigInput } from '../../../core/ports/workspace-database'
@@ -14,7 +14,9 @@ export function bookModelConfigInputs(value: unknown): WorkspaceModelConfigInput
   return profiles.map(([scope, profile, isDefault]) => {
     const source = bookModelSource(settings, profile.connectionId)
     const local = source.kind === 'local' ? localModelCatalog.find(m => m.id === profile.model) : undefined
-    const outputTokens = profile.parameterPolicy ? (local ? compileGeneration(profile, scope === 'shared' ? 'prose' : scope, { protocol: 'local', model: profile.model, localLimits: local }).outputTokens : profile.parameterPolicy.mode === 'custom' ? profile.parameterPolicy.overrides.maxTokens ?? 8192 : 8192) : profile.maxTokens
+    const taskBudget = CREATIVE_OUTPUT_BUDGETS[scope === 'shared' ? 'prose' : scope]
+    // 型号没声明输出上限时，仍未自定义的任务按任务预算记，不再统一写 8192。
+    const outputTokens = profile.parameterPolicy ? (local ? compileGeneration(profile, scope === 'shared' ? 'prose' : scope, { protocol: 'local', model: profile.model, localLimits: local }).outputTokens : profile.parameterPolicy.mode === 'custom' ? profile.parameterPolicy.overrides.maxTokens ?? taskBudget : taskBudget) : profile.maxTokens
     if (local && outputTokens > local.maxOutputTokens) throw new AppError('VALIDATION_ERROR', '本地模型输出预算超过上限，原配置已保留。', { recoverable: true })
     const provider = source.kind === 'local' ? `${source.id}#${scope}`
       : source.kind === 'global' ? `global:${source.globalConnectionId}#${scope}`

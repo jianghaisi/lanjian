@@ -55,7 +55,7 @@ try {
     const list = await api.modelConnections.list(), made = await api.modelConnections.create({ expectedRevision: list.revision, name: '策略验证', baseUrl, protocol: 'openai-compatible', apiKey: 'synthetic-only' })
     const connection = made.connections.find(c => c.name === '策略验证'), edit = await api.modelConnections.book()
     await api.modelConnections.saveBook({ token: edit.token, patch: { routingMode: 'shared', globalReferences: [{ id: 'policy-model', globalConnectionId: connection.id }], globalRevisions: [{ id: connection.id, revision: connection.revision }], shared: { connectionId: 'policy-model', model: 'policy-test', temperature: .6, topP: 1, maxTokens: 8192 } } })
-    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials', sourceNotes: '围绕人物选择与代价设计一个城市故事。' })
+    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials' })
     await api.workspace.saveBookProfile({ ...await api.workspace.getBookProfile(), plannedVolumes: 1, chaptersPerVolume: 2 })
     await api.workspace.savePromptOverride({ task: 'outline', content: '作者独立要求标记：保持人物选择与代价。' })
     return { project, foundation: await api.workspace.getFoundation(), outlines: await api.outlines.get('total'), chapters: await api.chapters.list() }
@@ -134,3 +134,4 @@ try {
   await new Promise(r => server.close(r))
   const canonical = await realpath(root); assert.equal(canonical, root); assert.ok(root.startsWith(parent + '\\')); await rm(root, { recursive: true, force: true })
 }
+

@@ -81,7 +81,8 @@ try {
     const profile = await api.workspace.getBookProfile()
     await api.workspace.saveBookProfile({ ...profile, plannedVolumes: 1, chaptersPerVolume: 18, targetWordsPerChapter: 2000 })
     step = 'foundation'
-    await api.workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '林舟核对旧信，发现不同后寻找管理员，误会解除。', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.workspace.saveFoundation({ creationPath: 'materials', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.research.createSource({ title: '故事大纲作者资料', sourceType: 'manual', excerpt: '林舟核对旧信，发现不同后寻找管理员，误会解除。', userNotes: '' })
     step = 'create chapter'
     await api.chapters.create()
     const wait = async (job, read) => {

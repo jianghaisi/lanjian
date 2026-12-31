@@ -99,7 +99,7 @@ test('unknown word counts remain unknown rather than claiming zero', async () =>
 test('different continuation titles keep their own metadata and full-text hints with the same four actions', async () => {
   for (const [title, wordCount, chapterCount] of [
     ['星城少年们的日常录', 591789, 440],
-    ['三千盏星灯，他们都叫我主公', 52561, 17],
+    ['3000个宗师，他们都叫我主公', 52561, 17],
     ['超长书名'.repeat(20), null, 0],
   ] as const) {
     const chapter = '这是一条需要完整提示而不能挤出卡片的章节标题'.repeat(5)
@@ -122,7 +122,8 @@ test('manuscript import is explicitly bound inside the open-book writing flow, n
   assert.match(source, /v-if="active === 'desk' && !chapterTrashOpen"[\s\S]*?class="chapter-explorer-tools"[\s\S]*?popover="auto"[\s\S]*?data-testid="import-manuscript-in-book"/)
   assert.match(entrance, /:disabled="busy"/)
   assert.match(entrance, /@click="transfer\('inside-work-item'\)"/)
-  assert.match(source, /data-testid="continue-manuscript-files"[^>]*@click="transfer\('create-from-files'\)"/)
+  // 从旧稿新建作品已下线：书稿导入只保留在本册书内，不再从作品库重建作品。
+  assert.doesNotMatch(source, /continue-manuscript-files|create-from-files/)
   assert.doesNotMatch(source, /@import-files=/)
 })
 

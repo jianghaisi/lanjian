@@ -5,7 +5,18 @@ import { pluginLimits } from '../domain/limits'
 import type { CapabilityTool, ToolHostContext } from '../domain/types'
 import type { AiFunctionTool } from '../../../../contracts/assistant/assistant-conversation-contracts'
 
-export const builtinToolAliases = new Set(['list_editable_fields', 'read_field', 'edit_field', 'open_workspace', 'manuscript_assistant', 'write_sample'])
+export const builtinToolAliases = new Set([
+  'list_editable_fields',
+  'read_field',
+  'edit_field',
+  'open_workspace',
+  'manuscript_assistant',
+  'write_sample',
+  'list_book_markdown',
+  'read_book_markdown',
+  'search_book_markdown',
+  'write_book_markdown'
+])
 export type RegisteredTool = { readonly name: string; readonly builtin: boolean; readonly tool: CapabilityTool }
 const invalid = (): never => { throw new AppError('VALIDATION_ERROR', '插件工具登记无效或名称冲突。', { recoverable: true }) }
 

@@ -28,6 +28,15 @@ export function eventRow(version, lifecycle) {
     location: content.location,
     event: content.event,
     result: content.result || '',
+    // 有稳定 ID 身份的行带上 subjectIds：编辑时按 ID 提交，姓名只用于显示。
+    ...(content.subjectIds
+      ? { subjectIds: {
+        characters: [...content.subjectIds.characters],
+        location: content.subjectIds.location,
+        items: [...content.subjectIds.items],
+        organizations: [...content.subjectIds.organizations]
+      } }
+      : {}),
     evidenceRefs: content.evidenceRefs.map((item) => ({ ...item })),
     confidence: content.confidence,
     versionId: version.versionId,
@@ -45,16 +54,27 @@ export function eventContentFromRow(row) {
   const characters = Array.isArray(row.characters)
     ? row.characters.map((item) => String(item).trim()).filter(Boolean)
     : String(row.characters || '').split(/[、,，]/).map((item) => item.trim()).filter(Boolean)
+  const subjectIds = row.subjectIds
+  const identity = subjectIds
+    ? {
+      subjectIds: {
+        characters: [...subjectIds.characters],
+        location: subjectIds.location ?? null,
+        items: [...subjectIds.items],
+        organizations: [...subjectIds.organizations]
+      }
+    }
+    : { characters, location: String(row.location || '').trim() }
   return {
     time: String(row.time || '').trim(),
-    characters,
-    location: String(row.location || '').trim(),
+    ...identity,
+    // subjectIds 身份下不写姓名文本：事件版本只保留稳定 ID（PRD R8）。
+    ...(subjectIds ? {} : { rawCharacters: characters.join('、') }),
     event: String(row.event || '').trim(),
     result: String(row.result || '').trim(),
     evidenceRefs: Array.isArray(row.evidenceRefs) ? row.evidenceRefs.map((item) => ({ ...item })) : [],
     confidence: typeof row.confidence === 'number' ? row.confidence : 1,
     title: String(row.title || '').trim(),
-    rawCharacters: characters.join('、')
   }
 }
 

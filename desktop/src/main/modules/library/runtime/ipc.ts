@@ -1,21 +1,24 @@
 import { dialog, ipcMain, shell } from 'electron'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { ProjectService } from '../application/project-service'
-import { LibraryOutlinePreviewService } from '../application/library-outline-preview-service'
-import { decodeLibraryOutlineArgs } from '../../../../contracts/library/library-outline-preview'
 import { registerModelConnections } from '../../models/runtime/model-connections-runtime'
 import { SettingsStore } from '../../../platform/settings/settings-store'
 import { WorkspaceService } from '../application/workspace-service'
 import { WorkspaceBootstrapService } from '../application/workspace-bootstrap-service'
-import { decodeWorkspaceLoadCheckArgs } from '../../../../contracts/library/ipc'
+import {
+  decodeMirrorLayoutPreviewDigestArgs,
+  decodeOptionalProjectRelativePathArgs,
+  decodeWorkspaceLoadCheckArgs
+} from '../../../../contracts/library/ipc'
 import { ShadowMigrationSessionService } from '../application/shadow-migration-session-service'
 import { SqliteManuscriptService } from '../../manuscript/application/sqlite-manuscript-service'
+import type { MirrorLayoutMigrationService } from '../../manuscript/application/mirror-layout-migration-service'
 import { SqliteCutoverSessionService } from '../application/sqlite-cutover-session-service'
 import { WorkspaceBackupService } from '../application/workspace-backup-service'
 import { AppError } from '../../../core/errors/app-error'
 import type { AutoBackupStatus } from '../../../../contracts/index'
-import { projectDirectory } from '../../../platform/storage/project-path'
+import { projectDirectory, projectTargetPath } from '../../../platform/storage/project-path'
 import {
   decodeAutoBackupPreferencesArgs,
   decodeAutoBackupRunArgs,
@@ -23,16 +26,18 @@ import {
   decodeOptionalChapterIdArgs,
   decodeProjectCreateArgs,
   decodeProjectPathArgs,
+  decodeProjectRenameArgs,
   decodeWorkspaceBootstrapIssueIdArgs,
-  decodeSqliteShadowMigrationTokenArgs
+  decodeSqliteShadowMigrationTokenArgs,
+  decodeAutomationLevelArgs,
+  decodeAutomationRunArgs
 } from '../../../../contracts/ipc'
 import { registerValidatedIpc } from '../../../platform/ipc/validated-ipc'
-import { registerCompanionVoice } from '../../companion/runtime/companion-voice-runtime'
+import { ProjectAutomationService } from '../../planning/application/project-automation-service'
 import type { BookModelsService } from '../../models/application/book-models-service'
 
 interface Dependencies {
   projects: ProjectService
-  companionVoice: ReturnType<typeof registerCompanionVoice> | undefined
   settings: SettingsStore
   modelConnectionsRuntime: ReturnType<typeof registerModelConnections> | undefined
   changeWorkItem: <T>(operation: () => Promise<T>, preserveCreation?: boolean) => Promise<T>
@@ -40,18 +45,19 @@ interface Dependencies {
   shadowMigrations: ShadowMigrationSessionService
   sqliteCutovers: SqliteCutoverSessionService
   sqliteManuscripts: SqliteManuscriptService
+  mirrorLayoutMigrations?: MirrorLayoutMigrationService
   projectAi: BookModelsService
   workspaceBackups: WorkspaceBackupService
   autoBackupStatus: (state?: AutoBackupStatus['state']) => Promise<AutoBackupStatus>
   runAutomaticBackup: (force?: boolean) => Promise<AutoBackupStatus>
   workspaceBootstrap: WorkspaceBootstrapService
   workspace: WorkspaceService
+  automation: ProjectAutomationService
 }
 
 export function registerLibraryIpc(dependencies: Dependencies): void {
   const {
     projects,
-    companionVoice,
     settings,
     modelConnectionsRuntime,
     changeWorkItem,
@@ -59,29 +65,32 @@ export function registerLibraryIpc(dependencies: Dependencies): void {
     shadowMigrations,
     sqliteCutovers,
     sqliteManuscripts,
+    mirrorLayoutMigrations,
     projectAi,
     workspaceBackups,
     autoBackupStatus,
     runAutomaticBackup,
     workspaceBootstrap,
-    workspace
+    workspace,
+    automation
   } = dependencies
   let smokeWorkspaceBackupPath = ''
   registerValidatedIpc(ipcMain, 'workspace:recheck-load-issues', decodeWorkspaceLoadCheckArgs, input => workspaceBootstrap.recheck(input))
   registerValidatedIpc(ipcMain, 'projects:list', decodeNoArgs, async () => {
-    const result = await projects.list()
-    companionVoice?.updateLibrary(result.projects, result.continueProjectId)
-    return result
+    try {
+      return await projects.list()
+    } catch (error) {
+      console.error('[projects:list] failed', error)
+      throw error
+    }
   })
-  registerValidatedIpc(ipcMain, 'projects:library-outline-preview', decodeLibraryOutlineArgs, (input) =>
-    new LibraryOutlinePreviewService(settings).preview(input)
-  )
   registerValidatedIpc(ipcMain, 'projects:create', decodeProjectCreateArgs, (input) =>
     modelConnectionsRuntime!.create(input)
   )
   registerValidatedIpc(ipcMain, 'projects:import', decodeProjectPathArgs, (path) =>
     changeWorkItem(() => projects.importProject(path))
   )
+  registerValidatedIpc(ipcMain, 'projects:rename', decodeProjectRenameArgs, input => projects.renameProject(input.path, input.title))
   registerValidatedIpc(
     ipcMain,
     'projects:choose-directory',
@@ -131,6 +140,36 @@ export function registerLibraryIpc(dependencies: Dependencies): void {
   registerValidatedIpc(ipcMain, 'projects:readable-mirrors-rebuild', decodeNoArgs, async () =>
     sqliteManuscripts.rebuildReadableMirrors(await projects.currentPath())
   )
+  registerValidatedIpc(ipcMain, 'projects:mirror-layout-preview', decodeNoArgs, async () => {
+    if (!mirrorLayoutMigrations) throw new AppError('FEATURE_UNAVAILABLE', '分卷镜像迁移服务未启用。', { recoverable: true })
+    return mirrorLayoutMigrations.preview(await projects.currentPath())
+  })
+  registerValidatedIpc(ipcMain, 'projects:mirror-layout-execute', decodeMirrorLayoutPreviewDigestArgs, async (digest) => {
+    if (!mirrorLayoutMigrations) throw new AppError('FEATURE_UNAVAILABLE', '分卷镜像迁移服务未启用。', { recoverable: true })
+    return mirrorLayoutMigrations.execute(await projects.currentPath(), digest)
+  })
+  registerValidatedIpc(ipcMain, 'projects:reveal-path', decodeOptionalProjectRelativePathArgs, async (relativePath) => {
+    const root = await projects.currentPath()
+    const normalized = relativePath ? relativePath.replace(/\//g, '\\') : ''
+    let target = normalized ? await projectTargetPath(root, join(root, normalized)) : root
+    while (target.length >= root.length) {
+      try {
+        await stat(target)
+        break
+      } catch {
+        const parent = dirname(target)
+        if (parent === target || parent.length < root.length) {
+          target = root
+          break
+        }
+        target = parent
+      }
+    }
+    const smokeRevealLog = process.env.LANJIAN_SMOKE_REVEAL_LOG
+    if (smokeRevealLog) await writeFile(smokeRevealLog, target, 'utf8')
+    else shell.showItemInFolder(target)
+    return { success: true as const, targetPath: target }
+  })
   registerValidatedIpc(ipcMain, 'projects:sqlite-storage-rollback', decodeNoArgs, async () =>
     sqliteManuscripts.rollback(await projects.currentPath())
   )
@@ -223,6 +262,11 @@ export function registerLibraryIpc(dependencies: Dependencies): void {
   registerValidatedIpc(ipcMain, 'workspace:get-workflow-status', decodeOptionalChapterIdArgs, (chapterId) =>
     workspace.workflowStatus(chapterId)
   )
+  registerValidatedIpc(ipcMain, 'workspace:get-automation-settings', decodeNoArgs, () => workspace.automationSettings())
+  registerValidatedIpc(ipcMain, 'workspace:save-automation-settings', decodeAutomationLevelArgs, (level) =>
+    workspace.saveAutomationSettings(level)
+  )
+  registerValidatedIpc(ipcMain, 'workspace:run-chapter-automation', decodeAutomationRunArgs, (input) => automation.run(input))
   registerValidatedIpc(
     ipcMain,
     'workspace:reveal-bootstrap-issue',

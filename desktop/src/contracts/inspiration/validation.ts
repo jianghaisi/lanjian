@@ -1,7 +1,7 @@
 import { AppError } from '../core/app-error'
 import { decodeGroupProfile } from '../group-chat/group-chat'
 import { validatePolicyRecords, type CreativePolicyRecord } from '@lanjian/writing-plugin-contracts'
-import type { InspirationCard, InspirationSource, InspirationSegment, InspirationJob, InspirationExtractionRequest, InspirationSearch } from './types'
+import type { InspirationCard, InspirationSource, InspirationSegment, InspirationJob, InspirationExtractionRequest, InspirationSearch, InspirationFindRequest } from './types'
 import type { SourceClassification, ClassificationRequest, ImportClassification } from './types'
 import { NOVEL_GENRE_IDS } from './genres'
 
@@ -55,6 +55,10 @@ export function decodeInspirationJob(v: unknown): InspirationJob {
 export function decodeInspirationExtraction(v: unknown): InspirationExtractionRequest {
   const o=inspirationObject(v,['sourceId','sourceVersion','operationId','profile','maxCalls','includeAuxiliary']);return {sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),operationId:inspirationId(o.operationId),profile:decodeGroupProfile(o.profile),maxCalls:inspirationInt(o.maxCalls,48,1),includeAuxiliary:o.includeAuxiliary===undefined?false:bool(o.includeAuxiliary)}
 }
+export function decodeInspirationFind(v: unknown): InspirationFindRequest {
+  const o=inspirationObject(v,['query','profile','cardKind','limit','operationId'])
+  return {query:inspirationText(o.query,500),profile:decodeGroupProfile(o.profile),...(o.cardKind===undefined?{}:{cardKind:oneOf(o.cardKind,['scene','arc'])}),...(o.limit===undefined?{}:{limit:inspirationInt(o.limit,20,1)}),operationId:inspirationId(o.operationId)}
+}
 export function decodeInspirationSearch(v: unknown): InspirationSearch {
   const o=inspirationObject(v,['query','kind','cardKind','sourceId','tag','offset','limit']);return {query:inspirationText(o.query,500),...(o.kind===undefined?{}:{kind:oneOf(o.kind,['novel','video'])}),...(o.cardKind===undefined?{}:{cardKind:oneOf(o.cardKind,['scene','arc'])}),...(o.sourceId===undefined?{}:{sourceId:inspirationId(o.sourceId)}),...(o.tag===undefined?{}:{tag:inspirationText(o.tag,50)}),offset:inspirationInt(o.offset??0,100000),limit:inspirationInt(o.limit??30,50,1)}
 }
@@ -63,14 +67,14 @@ export function decodeSourceClassification(v: unknown): SourceClassification {
   const revision=inspirationInt(o.revision,1e9)
   const updatedAt=o.updatedAt===null?null:inspirationText(o.updatedAt,40,1)
   if((revision===0)!==(updatedAt===null))return invalid()
-  return {sourceId:inspirationId(o.sourceId),genreId:oneOf(o.genreId,NOVEL_GENRE_IDS),revision,updatedAt}
+  return {sourceId:inspirationId(o.sourceId),genreId:oneOf(o.genreId,[...NOVEL_GENRE_IDS,'other']),revision,updatedAt}
 }
 export function decodeClassificationRequest(v: unknown): ClassificationRequest {
   const o=inspirationObject(v,['sourceId','sourceVersion','genreId','expectedRevision'])
-  return {sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),genreId:oneOf(o.genreId,NOVEL_GENRE_IDS),expectedRevision:inspirationInt(o.expectedRevision,1e9)}
+  return {sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),genreId:oneOf(o.genreId,[...NOVEL_GENRE_IDS,'other']),expectedRevision:inspirationInt(o.expectedRevision,1e9)}
 }
 export function decodeImportClassifications(v: unknown): ImportClassification[] {
-  const values=array(v,value=>{const o=inspirationObject(value,['sourceId','genreId','expectedRevision']);return {sourceId:inspirationId(o.sourceId),genreId:oneOf(o.genreId,NOVEL_GENRE_IDS),expectedRevision:inspirationInt(o.expectedRevision,1e9)}},20)
+  const values=array(v,value=>{const o=inspirationObject(value,['sourceId','genreId','expectedRevision']);return {sourceId:inspirationId(o.sourceId),genreId:oneOf(o.genreId,[...NOVEL_GENRE_IDS,'other']),expectedRevision:inspirationInt(o.expectedRevision,1e9)}},20)
   if(new Set(values.map(value=>value.sourceId)).size!==values.length)return invalid()
   return values
 }

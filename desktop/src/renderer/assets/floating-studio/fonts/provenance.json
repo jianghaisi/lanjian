@@ -1,0 +1,14 @@
+{
+  "source": "C:\\Windows\\Fonts\\NotoSerifSC-VF.ttf",
+  "sourceSha256": "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280",
+  "sourceVersion": "Version 2.02;241114204558;non-release",
+  "sourceCopyright": "© 2017-2023 Adobe (http://www.adobe.com/).",
+  "sourceFamily": "Noto Serif SC",
+  "license": "SIL OFL 1.1",
+  "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/OFL.txt",
+  "weight": 900,
+  "characters": "谋篇",
+  "output": "planning-title-900.woff2",
+  "outputSha256": "465d091af24272ffe28c10d14467e737a85eb1b6d68d2dcc8c60123b9dd2e40a",
+  "bytes": 3668
+}

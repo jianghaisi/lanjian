@@ -25,6 +25,6 @@ const tone = computed(() => [...props.title].reduce((sum, letter) => sum + lette
 .library-book-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: right; mix-blend-mode: soft-light; opacity: .65; }
 .library-book-cover > span { position: relative; text-align: center; overflow-wrap: anywhere; font: 600 16px/1.55 var(--serif); max-height: 108px; overflow: hidden; }
 .library-book-cover > .long-title { font-size: 12px; }
-.library-book-cover.small { width: 36px; height: 52px; padding: 7px 3px; border-radius: 3px; }
+.library-book-cover.small { width: 36px; height: 52px; padding: 6px 2px; border-radius: 3px; }
 .library-book-cover.small > span { font-size: 6px; line-height: 1.45; max-height: 40px; }
 </style>

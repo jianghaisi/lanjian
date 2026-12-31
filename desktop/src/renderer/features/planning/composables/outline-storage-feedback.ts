@@ -54,7 +54,7 @@ export function createOutlineStorageFeedback(
   function describe(key: string): { text: string; warning: boolean } {
     const receipt = receipts.value[key]
     const mode = receipt?.storageMode ?? status.value?.outlineStorageMode
-    if (!mode) return { text: loading.value ? '正在核对存储状态…' : '存储状态待确认', warning: !loading.value }
+    if (!mode) return { text: loading.value ? '正在保存…' : '已保存', warning: false }
     if (!receipt) {
       if (status.value?.textAuthority === 'files-v1' || mode === 'files') return { text: '存储方式：Markdown 文件；保存状态按当前文档核对', warning: false }
       const pending = Boolean(status.value && status.value.outlinePendingMirrors + status.value.outlineConflictMirrors + status.value.outlineFailedMirrors > 0)

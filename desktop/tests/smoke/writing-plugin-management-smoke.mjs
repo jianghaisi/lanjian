@@ -125,7 +125,7 @@ try {
   await row(target).getByRole('button', { name: '版本与权限' }).click(); await row(target).locator('select').selectOption({ label: '1.0.0' })
   await row(target).getByRole('button', { name: '确认切换版本' }).click(); await idle()
   checks.push('UI update adds no grant; pinned waiting code resumes; UI rollback retains both versions')
-  await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click(); await page.getByTestId('theme-moye').check()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click(); await page.getByTestId('theme-moye').check()
   await page.getByTestId('settings-category-writing').click(); await page.getByTestId('settings-nav-plugins').click(); await idle(); await page.getByTestId('plugins-nav-installed').click()
   await row(target).getByRole('button', { name: '版本与权限' }).click(); await row(target).locator('select').selectOption({ label: '2.0.0' })
   assert.equal(await row(target).getByLabel('向作者提问').isChecked(), true, 'Previously authorized version retains its own saved grants')

@@ -1,6 +1,6 @@
 import { computed, nextTick, shallowRef } from 'vue'
 import { targetForLeaf, workspaceCreationNavigation } from '../../features/library/services/workspace-navigation'
-import { firstSettingsSection } from '../services/settings-navigation'
+import { firstSettingsSection, normalizeSettingsSectionId } from '../services/settings-navigation'
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createAppNavigationActions(ports) {
@@ -14,16 +14,11 @@ export function createAppNavigationActions(ports) {
   }
   const modelReturnLabel = computed(() => {
     const target = currentReturnTarget()
-    return target?.section === 'story' ? '返回正式资料' : target ? `返回${({ desk: '正文', outline: '大纲', preparation: '创作准备', research: '采风', timeline: '时间线', materials: '资料', world: '世界设定', profile: '作品设定' })[target.activity] || '创作'}` : '返回书稿'
+    return target ? `返回${({ desk: '正文', outline: '大纲', preparation: '创作准备', research: '采风', timeline: '纪事', materials: '资料', world: '世界设定', profile: '作品设定' })[target.activity] || '创作'}` : '返回书稿'
   })
   async function returnFromModelSettings() {
     if (!ports.current.value) return
     const target = currentReturnTarget()
-    if (target?.section) {
-      await selectSettingsSection(target.section)
-      if (ports.settingsSection.value === target.section) modelReturnTarget.value = null
-      return
-    }
     await selectActivity(target?.activity || 'desk')
     if (ports.active.value !== 'settings') modelReturnTarget.value = null
   }
@@ -66,10 +61,15 @@ export function createAppNavigationActions(ports) {
 
   async function openLibraryModels() {
     if (ports.desktop.app.platform === 'browser') return
-    ports.localAppearanceDialog.value?.close()
+    if (ports.current.value) {
+      await selectActivity('settings')
+      if (ports.active.value === 'settings') await selectSettingsSection('connection')
+      return
+    }
     ports.libraryModelsOpen.value = true
     await nextTick()
-    ports.libraryModelsDialog.value?.showModal()
+    ports.localAppearanceDialog.value?.showModal()
+    ports.localAppearanceDialog.value?.querySelector('[data-testid=library-global-models]')?.click()
   }
 
   function closeLibraryModels(event, returnToSettings = false) {
@@ -78,7 +78,7 @@ export function createAppNavigationActions(ports) {
       ports.notice('模型设置还有未保存的输入，请先保存或放弃修改。')
       return
     }
-    ports.libraryModelsDialog.value?.close()
+    ports.localAppearanceDialog.value?.close()
     ports.libraryModelsOpen.value = false
     if (returnToSettings && !ports.current.value) ports.localAppearanceDialog.value?.showModal()
   }
@@ -115,10 +115,6 @@ export function createAppNavigationActions(ports) {
     if (id === 'group') return ports.groupWorkspace.show()
     if (id === 'master-outline') id = 'planning'
     if (id === 'planning') {
-      if (ports.lastPlanningLeaf.value === 'chapter-outline' && ports.outlineMode.value === 'stage') {
-        const stage = ports.stageOutlines.value.find((item) => item.stage === ports.selectedStage.value)
-        if (stage) return openOutline(() => ports.openStageOutline(stage))
-      }
       return selectWorkspaceLeaf(ports.lastPlanningLeaf.value)
     }
     if (id === 'settings') {
@@ -161,10 +157,11 @@ export function createAppNavigationActions(ports) {
         ports.outlineMode.value = 'chapter'
       }))
     }
+    const enteringMaterials = ports.active.value !== 'research'
     await selectActivity(target.active, { deferTimelineLoad: Boolean(target.timelineMode) })
     if (ports.active.value !== target.active) return
     if (target.materialSection) {
-      ports.chooseMaterialSection(target.materialSection)
+      await ports.chooseMaterialSection(target.materialSection, { fresh: enteringMaterials })
       if (ports.materialSection.value !== target.materialSection) return
     }
     if (target.timelineMode) {
@@ -177,10 +174,6 @@ export function createAppNavigationActions(ports) {
     }
     if (target.preparationMode) ports.preparationMode.value = target.preparationMode
     await nextTick()
-    if (id === 'chapter-skeleton')
-      document
-        .querySelector('[data-testid="chapter-skeleton-candidate"], [data-testid="planning-run"]')
-        ?.scrollIntoView({ block: 'start' })
   }
 
   function openOutline(operation) {
@@ -205,13 +198,12 @@ export function createAppNavigationActions(ports) {
   function legacyLeafActivity(id, fallback) {
     return (
       {
-        characters: 'story',
+        characters: 'timeline',
+        'chapter-panel': 'timeline',
         'system-template': 'system',
         'event-timeline': 'timeline',
-        'character-lines': 'timeline',
         foreshadows: 'timeline',
-        'world-map': 'timeline',
-        'volume-lines': 'timeline'
+        'world-map': 'timeline'
       }[id] || fallback
     )
   }
@@ -221,12 +213,11 @@ export function createAppNavigationActions(ports) {
       ideas: 'material-tab-notes',
       'manual-sources': 'material-tab-manual',
       'web-research': 'material-tab-research',
-      'event-extraction': 'material-tab-events',
       'event-timeline': 'timeline-mode-events',
-      'character-lines': 'timeline-mode-characters',
+      characters: 'timeline-mode-archive',
+      'chapter-panel': 'timeline-mode-panel',
       foreshadows: 'timeline-mode-foreshadows',
-      'world-map': 'timeline-mode-map',
-      'volume-lines': 'timeline-mode-volumes'
+      'world-map': 'timeline-mode-map'
     }[id]
   }
 
@@ -234,20 +225,6 @@ export function createAppNavigationActions(ports) {
     if (!ports.current.value) return ports.localAppearanceDialog.value?.showModal()
     await selectActivity('settings')
     if (ports.active.value === 'settings') await selectSettingsSection('appearance')
-  }
-
-  async function openCompanionSettings() {
-    if (!ports.current.value) {
-      ports.localAppearanceDialog.value?.showModal()
-      ports.localAppearanceDialog.value?.querySelector('[data-testid="library-settings-sound"]')?.click()
-      await nextTick()
-      const controls = ports.localAppearanceDialog.value?.querySelector('[data-testid="companion-voice-settings"]')
-      controls?.scrollIntoView({ block: 'start' })
-      controls?.querySelector('input, select, button')?.focus()
-      return
-    }
-    await selectActivity('settings')
-    if (ports.active.value === 'settings') await selectSettingsSection('companion')
   }
 
   async function openPlanningRequirement() {
@@ -270,16 +247,27 @@ export function createAppNavigationActions(ports) {
 
   async function selectActivity(id, { deferTimelineLoad = false } = {}) {
     const request = ports.current.value && ports.workspaceRequests.capture(ports.current.value)
-    const isCurrent = () => !request || ports.workspaceRequests.isCurrent(request, ports.current.value)
     const origin = ports.active.value
+    // 作品没换、页面也没被更晚的一次点击接管，这次切换才继续落地；
+    // 否则慢保存会把后一次点击的结果覆盖回去。
+    const isCurrent = () => ports.active.value === origin
+      && (!request || ports.workspaceRequests.isCurrent(request, ports.current.value))
     if (id !== ports.active.value && !(await ports.prepareOutlineLeave())) return
     if (!isCurrent()) return
     if (id !== ports.active.value && ports.modelSettingsDirty.value) {
       ports.notice('模型设置还有未保存的输入，请先保存或放弃修改。')
       return
     }
-    if (id !== ports.active.value && !ports.worldMapWorkspace.canLeave()) return
-    if (!(await ports.flushPlannedChapterSave())) return
+    // 门禁失败必须留下可见反馈：静默 return 就是「点了没反应」。
+    if (id !== ports.active.value && !ports.worldMapWorkspace.canLeave()) {
+      ports.notice('世界地图还有未完成的操作，请先结束再切换页面。')
+      return
+    }
+    if (!(await ports.flushPlannedChapterSave())) {
+      if (isCurrent() && !ports.plannedChapterError?.value)
+        ports.notice('章纲还有未保存的内容，页面没有切换；请先保存或放弃修改。')
+      return
+    }
     if (!isCurrent()) return
     if (ports.active.value === 'desk' && id !== 'desk' && !(await ports.flushChapterSaveSafely())) return
     if (!isCurrent()) return
@@ -293,25 +281,30 @@ export function createAppNavigationActions(ports) {
     ports.groupWorkspace?.hide()
     if (id === 'outline') {
       void ports.outlineStorageFeedback.refresh()
-      try {
-        await ports.refreshStandaloneOutlineCatalog()
-      } catch (error) {
+      void ports.refreshStandaloneOutlineCatalog().catch((error) => {
         ports.notice(error?.message || '章纲目录读取失败，请重试。')
-      }
+      })
     }
-    if (id === 'profile') await ports.loadCharacterAliases()
     if (id === 'timeline' && !deferTimelineLoad) await ports.selectTimelineMode(ports.timelineMode.value)
     if (id === 'settings') await selectSettingsSection(ports.settingsSection.value)
   }
 
   async function selectSettingsSection(id) {
+    // 旧设置页深链跳到纪事档案馆；切换前仍须保护未保存的模型设置。
+    if (id === 'story') {
+      if (ports.modelSettingsDirty.value) {
+        ports.notice('模型设置还有未保存的输入，请先保存或放弃修改。')
+        return
+      }
+      await selectWorkspaceLeaf('characters')
+      return
+    }
+    id = normalizeSettingsSectionId(id)
     if (ports.desktop.app.platform === 'browser' && ['connection', 'routing', 'local-models'].includes(id)) id = 'context'
     if (id !== ports.settingsSection.value && ports.modelSettingsDirty.value) {
       ports.notice('模型设置还有未保存的输入，请先保存或放弃修改。')
       return
     }
-    if (ports.settingsSection.value === 'story' && id !== 'story' && ports.current.value)
-      modelReturnTarget.value = { activity: 'settings', section: 'story', request: ports.workspaceRequests.capture(ports.current.value) }
     const settingsLoadGeneration = ++ports.autoBackupSettingsLoadGeneration
     ports.settingsSection.value = id
     if (id !== 'project') {
@@ -340,7 +333,7 @@ export function createAppNavigationActions(ports) {
         .catch(() => ports.contextBudgetPreferences.value)
     if (id === 'trial' && ports.current.value) await ports.loadRealTrialReport()
     if (id === 'story') await ports.loadStoryEntities()
-    if (id === 'about' && !ports.appVersion.value)
+    if (id === 'advanced' && !ports.appVersion.value)
       ports.appVersion.value = await ports.desktop.app.version().catch(() => '')
     await nextTick()
     const settingsPage = document.querySelector('.settings-editor')
@@ -382,7 +375,6 @@ export function createAppNavigationActions(ports) {
     legacyLeafActivity,
     workspaceLeafTestId,
     openAppearanceSettings,
-    openCompanionSettings,
     openPlanningRequirement,
     openTaskCenter,
     toggleGuidance,

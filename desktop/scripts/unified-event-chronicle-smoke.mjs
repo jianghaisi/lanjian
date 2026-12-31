@@ -45,13 +45,13 @@ try {
   if (await skipModels.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true).catch(() => false)) await skipModels.click()
   await page.locator('[data-testid="app-boot"]').waitFor({ state: 'detached' })
   await click('[data-testid="create-work-item"]')
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('统一事件隔离验收')
+  await page.locator('input[placeholder="作品名"]').fill('统一事件隔离验收')
   await page.locator('input[placeholder="选择本地文件夹"]').evaluate((input, value) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }, projectParent)
   await click('.create-book-modal footer .control-button.primary')
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
+  await page.getByTestId('book-home').waitFor()
   await click('[data-nav-parent="chronicle"]')
   await page.locator('.chronicle-events').waitFor()
 

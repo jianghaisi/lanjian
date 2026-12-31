@@ -2,7 +2,7 @@ import { nextTick } from 'vue'
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createLibraryOpeningActions(ports) {
-  function beginWorkspaceOpening(project, { replay = true, visible = true } = {}) {
+  function beginWorkspaceOpening(project, { replay = false, visible = false } = {}) {
     const generation = ++ports.workspaceOpeningGeneration
     stopWorkspaceOpeningPhasePlayback()
     if (ports.workspaceOpeningSlowTimer) window.clearTimeout(ports.workspaceOpeningSlowTimer)
@@ -13,10 +13,10 @@ export function createLibraryOpeningActions(ports) {
       phase: 'switch',
       targetPhase: 'switch',
       slow: false,
-      visible,
-      replay
+      visible: false,
+      replay: false
     }
-    ports.workspaceOpeningSlowTimer = visible ? window.setTimeout(() => {
+    ports.workspaceOpeningSlowTimer = visible && replay ? window.setTimeout(() => {
       if (ports.workspaceOpening.value?.generation === generation) {
         ports.workspaceOpening.value.slow = true
       }

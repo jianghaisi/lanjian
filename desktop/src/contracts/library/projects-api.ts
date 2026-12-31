@@ -1,6 +1,8 @@
 import type {
   AutoBackupPreferences,
   AutoBackupStatus,
+  MirrorLayoutMigrationPreviewDto,
+  MirrorLayoutMigrationResultDto,
   ProjectCreateInput,
   ProjectMigrationPreview,
   ProjectMigrationResult,
@@ -20,12 +22,10 @@ import type { ManuscriptExportResult, ManuscriptExportSelection } from '../manus
 import type { RealTrialChapterInput, RealTrialConclusionInput, RealTrialReport } from '../review/types'
 
 export type DesktopProjectsApi = {
-  libraryOutlinePreview: (
-    input: import('./library-outline-preview').LibraryOutlineRequest
-  ) => Promise<import('./library-outline-preview').LibraryOutlinePreview>
   list: () => Promise<{ projects: ProjectSummary[]; continueProjectId?: string | null }>
   create: (input: ProjectCreateInput) => Promise<{ project: ProjectSummary }>
   importProject: (path: string) => Promise<{ project: ProjectSummary }>
+  rename: (input: { path: string; title: string }) => Promise<{ project: ProjectSummary }>
   chooseDirectory: () => Promise<string | null>
   switch: (path: string) => Promise<{ success: boolean; path: string }>
   removeRecent: (id: string) => Promise<{ success: boolean }>
@@ -41,6 +41,9 @@ export type DesktopProjectsApi = {
   activateSqliteStorage: (token: string) => Promise<SqliteStorageActivationResult>
   retrySqliteMirrors: () => Promise<{ pending: number; conflicts: number; failed: number }>
   rebuildReadableMirrors: () => Promise<ReadableMirrorRebuildResult>
+  previewMirrorLayoutMigration: () => Promise<MirrorLayoutMigrationPreviewDto>
+  executeMirrorLayoutMigration: (previewDigest: string) => Promise<MirrorLayoutMigrationResultDto>
+  revealPath: (relativePath?: string) => Promise<{ success: true; targetPath: string }>
   rollbackSqliteStorage: () => Promise<SqliteStorageRollbackResult>
   createWorkspaceBackup: () => Promise<WorkspaceBackupResult | null>
   exportManuscript: (selection?: ManuscriptExportSelection) => Promise<ManuscriptExportResult | null>

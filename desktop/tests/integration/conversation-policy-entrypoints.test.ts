@@ -175,12 +175,12 @@ test('real package tampering during the queued store commit revokes without wait
 
 async function runtimeFixture(t: TestContext) {
   const f = await fixture(t), handlers = new Map<string, (_event: unknown, ...args: unknown[]) => unknown>()
-  let ready = false, contract = 'confirmed-fixture', constraints = 'formal-fixture', model = 'fixture-model', reads = 0, proseContexts = 0
+  let ready = false, contract = 'confirmed-fixture', constraints = 'formal-fixture', model = 'outline-assigned-model', reads = 0, proseContexts = 0
   let onPrompt: () => void = () => {}, onTool: () => Promise<void> = async () => {}, requestSample = true
-  const completions: TextCompletionInput[] = [], conversations: AiToolMessage[][] = [], tasks: string[] = []
-  const ai = new AiClient({ resolve: async task => { tasks.push(task); return { kind: 'local', connectionId: LOCAL_CONNECTION_ID, connectionName: 'fixture', profile: { connectionId: LOCAL_CONNECTION_ID, model, temperature: 0, topP: 1, maxTokens: 2000 } } }, resolveConnection: async () => ({ kind: 'local', connectionId: LOCAL_CONNECTION_ID, connectionName: 'fixture' }) }, {
-    listModels: async () => ['fixture-model', 'changed-model'], ready: async () => true, limits: () => ({ contextTokens: 150000, systemReserveTokens: 1000, maxOutputTokens: 5000, recommendedOutputTokens: 2000 }),
-    toolStep: async (_model, _profile, messages) => { conversations.push(structuredClone(messages)); await onTool(); return requestSample ? { content: '', toolCalls: [{ id: 'sample', type: 'function', function: { name: 'write_sample', arguments: JSON.stringify({ instruction: '按当前章纲创作样稿。' }) } }] } : { content: '请在作品库选择作品，随后审阅大纲。', toolCalls: [] } },
+  const completions: TextCompletionInput[] = [], conversations: AiToolMessage[][] = [], tasks: string[] = [], toolModels: string[] = []
+  const ai = new AiClient({ resolve: async task => { tasks.push(task); const assignedModel = task === 'outline' ? model : model === 'outline-assigned-model' ? 'prose-assigned-model' : model; return { kind: 'local', connectionId: LOCAL_CONNECTION_ID, connectionName: 'fixture', profile: { connectionId: LOCAL_CONNECTION_ID, model: assignedModel, temperature: 0, topP: 1, maxTokens: 2000 } } }, resolveConnection: async () => ({ kind: 'local', connectionId: LOCAL_CONNECTION_ID, connectionName: 'fixture' }) }, {
+    listModels: async () => ['outline-assigned-model', 'prose-assigned-model', 'changed-model'], ready: async () => true, limits: () => ({ contextTokens: 150000, systemReserveTokens: 1000, maxOutputTokens: 5000, recommendedOutputTokens: 2000 }),
+    toolStep: async (selectedModel, _profile, messages) => { toolModels.push(selectedModel); conversations.push(structuredClone(messages)); await onTool(); return requestSample ? { content: '', toolCalls: [{ id: 'sample', type: 'function', function: { name: 'write_sample', arguments: JSON.stringify({ instruction: '按当前章纲创作样稿。' }) } }] } : { content: '请在作品库选择作品，随后审阅大纲。', toolCalls: [] } },
     complete: async input => { completions.push(input); throw Error('capture only; never return generated prose') }
   })
   const workspace = {
@@ -193,7 +193,7 @@ async function runtimeFixture(t: TestContext) {
     settings: {}, domains: { workspace, research: { listSources: async () => [] }, documents: { chapter: async () => ({ id: 1, title: '静态测试章', content: '', revision: 1 }) } }, writing: {}, pluginRunner: { run: async () => assert.fail('no guest tools'), dispose: async () => {} } } as never)
   t.after(() => runtime.abortForShutdown())
   const invoke = async (input: AssistantConversationRequest) => handlers.get('assistant:conversation')!(null, input) as Promise<{ ok: boolean; value?: unknown; error?: { message: string } }>
-  return { ...f, runtime, invoke, completions, conversations, tasks, reads: () => reads, proseContexts: () => proseContexts, ready: () => { ready = true }, plain: () => { requestSample = false },
+  return { ...f, runtime, invoke, completions, conversations, tasks, toolModels, reads: () => reads, proseContexts: () => proseContexts, ready: () => { ready = true }, plain: () => { requestSample = false },
     beforeTool: (fn: () => Promise<void>) => { onTool = fn },
     beforePrompt: (fn: () => void) => { onPrompt = fn }, changeContract: () => { contract = 'changed' }, changeFormal: () => { constraints = 'changed' }, changeModel: () => { model = 'changed-model' } }
 }
@@ -213,13 +213,23 @@ test('production sample tool with no chapter or unconfirmed outlines sends zero 
   }
 })
 
+test('book assistant dialogue captures and calls the model assigned to the outline task', async t => {
+  const f = await runtimeFixture(t); f.plain()
+  const result = await f.invoke({ ...request, message: '你好，先聊聊故事方向。' })
+  assert.equal(result.ok, true)
+  assert.ok(f.tasks.length > 0)
+  assert.ok(f.tasks.every(task => task === 'outline'))
+  assert.ok(f.toolModels.length > 0)
+  assert.ok(f.toolModels.every(selectedModel => selectedModel === 'outline-assigned-model'))
+})
+
 test('confirmed synthetic main sample consumes the selected original asset and formal context, then capture sentinel stops before producing prose', async t => {
   const f = await runtimeFixture(t); f.ready()
   const result = await f.invoke({ ...request, chapterId: 1 })
   assert.equal(result.ok, false); assert.equal(f.completions.length, 1)
   const messages = JSON.stringify(f.completions[0].messages)
   assert.match(messages, /ORIGINAL_assistant-sample.md ORIGINAL_PARAMS/); assert.match(messages, /正式作者事实|境界：自定义|系统：\[属性\]/)
-  assert.doesNotMatch(messages, /独立故事，无需章纲|新主角|周文衡/); assert.equal(f.proseContexts(), 1)
+  assert.doesNotMatch(messages, /独立故事，无需章纲|新主角|李远明/); assert.equal(f.proseContexts(), 1)
 })
 
 test('confirmed sample revalidates original chapter contract, formal source and model immediately before sending', async t => {

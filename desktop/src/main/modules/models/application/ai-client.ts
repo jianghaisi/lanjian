@@ -6,7 +6,7 @@ import { compileRemoteConfig, intentForModel } from '../domain/generation-config
 import type { LegacyModelProfile } from '../../../../contracts/models/types'
 import { assertThinkingProtocol } from '../../../../contracts/models/thinking-level'
 import type { AiConnectionDraft,AiConnectionTestResult,AiTask,ModelProfile } from '../../../../contracts/index'
-import type { AiFunctionTool,AiToolMessage } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool,AiToolMessage,AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import type { LocalTextProvider,ModelRequestGuard,ModelSettingsResolver,RemoteModelConnection,TextCompletionInput } from '../domain/model-provider'
 import { AppError } from '../../../core/errors/app-error'
 import { isLocalConnection,LOCAL_CONNECTION_ID } from '../../../../contracts/models/local-model-contracts'
@@ -105,6 +105,14 @@ export class AiClient {
   async outputTokensFor(task: AiTask, modelOverride?: string, connectionIdOverride?: string): Promise<number> {
     return (await this.generationFor(task, modelOverride, connectionIdOverride)).outputTokens
   }
+  /**
+   * 本次任务的输出预算，以及这个数字是否来自供应商声明。
+   * 未声明时请求里根本不发输出上限，调用方只能保守估算（例如少放几章进一批）。
+   */
+  async outputBudgetFor(task: AiTask, modelOverride?: string, connectionIdOverride?: string): Promise<{ tokens: number; declared: boolean }> {
+    const generation = await this.generationFor(task, modelOverride, connectionIdOverride)
+    return { tokens: generation.outputTokens, declared: generation.capabilities.maxOutputTokens !== undefined }
+  }
   /** Process-private request scope; callers must not serialize this provider capability. */
   async captureRun(tasks:AiTask[],connectionIdOverride?:string):Promise<AiClient> {
     const snapshots = new Map<AiTask, Awaited<ReturnType<ModelSettingsResolver['resolve']>>>()
@@ -156,7 +164,11 @@ export class AiClient {
     const c=await this.resolve(task,connectionIdOverride)
     if(c.kind!=='local'){if(maxTokensOverride!==undefined)throw new AppError('VALIDATION_ERROR','本次预算只适用于本地模型。',{recoverable:true});return this.remoteClient(c).prepareToolConversation(task,modelOverride,connectionIdOverride)}
     const model=modelOverride?.trim()||c.profile.model,profile=this.profile(c.profile,model,maxTokensOverride,task),provider=this.provider()
-    return {model,connectionId:c.connectionId,step:(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal)=>this.dispatch(c.requestGuard,()=>provider.toolStep(model,profile,messages,tools,signal),signal)}
+    return {model,connectionId:c.connectionId,step:(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal,onDelta?:(content:string)=>void,image?:AssistantImageInput)=>{
+      // 本地运行时只有文本通道；与其把图片悄悄丢掉，不如让作者知道要换模型。
+      if(image)throw new AppError('FEATURE_UNAVAILABLE','本地模型暂不支持图片输入，请在本次对话里换用云端模型，或先移除图片。',{recoverable:true})
+      return this.dispatch(c.requestGuard,()=>provider.toolStep(model,profile,messages,tools,signal),signal)
+    }}
   }
   /** Safe identity for an explicitly resumed interaction; never serializes credentials. */
   async toolConversationIdentity(modelOverride?: string, connectionIdOverride?: string, maxTokensOverride?: number): Promise<string> {

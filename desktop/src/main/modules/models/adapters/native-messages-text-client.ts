@@ -1,4 +1,4 @@
-import type { AiFunctionTool, AiToolMessage } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool, AiToolMessage, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import type { AiConnectionTestResult, AiTask } from '../../../../contracts/models/types'
 import { decodeCatalogEntry, type ModelCatalogEntry } from '../../../../contracts/models/model-catalog-metadata'
 import type { GeneratedText } from '../../../../contracts/models/generation-diagnostics'
@@ -63,13 +63,13 @@ export class NativeMessagesTextClient {
   }
   async prepareToolConversation(task: AiTask, modelOverride?: string, connectionIdOverride?: string) {
     const c = await this.resolve(task, modelOverride, connectionIdOverride, 'tools')
-    return Object.freeze({ model: c.profile.model, connectionId: c.connectionId, step: (messages: AiToolMessage[], tools: AiFunctionTool[], signal: AbortSignal, onDelta?: (content: string) => void) => this.send(c, messages, tools, true, signal, onDelta) })
+    return Object.freeze({ model: c.profile.model, connectionId: c.connectionId, step: (messages: AiToolMessage[], tools: AiFunctionTool[], signal: AbortSignal, onDelta?: (content: string) => void, image?: AssistantImageInput) => this.send(c, messages, tools, true, signal, onDelta, undefined, image) })
   }
-  private async send(c: CompiledRemoteConfig, messages: AiToolMessage[], tools: AiFunctionTool[], toolMode: boolean, signal?: AbortSignal, onDelta?: (content: string) => void | Promise<void>, timeout?: number) {
+  private async send(c: CompiledRemoteConfig, messages: AiToolMessage[], tools: AiFunctionTool[], toolMode: boolean, signal?: AbortSignal, onDelta?: (content: string) => void | Promise<void>, timeout?: number, image?: AssistantImageInput) {
     const bound = AbortSignal.timeout(timeout ?? generationTimeoutMs(JSON.stringify(messages).length, c.generation.outputTokens))
     const bounded = signal ? AbortSignal.any([signal, bound]) : bound
     try {
-      const body = nativeToolBody(c, messages, tools, !!onDelta)
+      const body = nativeToolBody(c, messages, tools, !!onDelta, image)
       const response = await providerRequest(c, c.kind === 'anthropic-native' ? '/messages' : '/responses', body, bounded, this.transport)
       const result = await nativeProviderResponse(response, c, bounded, toolMode, onDelta)
       await c.requestGuard?.recheck(); bounded.throwIfAborted(); c.requestGuard?.assertActive()

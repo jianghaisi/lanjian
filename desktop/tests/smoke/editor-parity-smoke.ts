@@ -19,7 +19,7 @@ export async function runEditorParitySmoke(window: BrowserWindow, capturePath?: 
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     await wait(100)
   }
-  const fixture = await js<{ volume: number; stage: number }>(`(async () => {
+  const fixture = await js<{ volume: number }>(`(async () => {
     localStorage.setItem('lanjian-opening-enabled', 'false')
     sessionStorage.setItem('lanjian-opening-seen', 'true')
     if (${JSON.stringify(process.env.LANJIAN_SMOKE_OUTLINE_GUIDES === '1')}) {
@@ -32,11 +32,8 @@ export async function runEditorParitySmoke(window: BrowserWindow, capturePath?: 
     const volume = planning.volumes[0].volume
     await window.novelDesktop.outlines.update('total', '总纲核验：人物抵达旧城。')
     await window.novelDesktop.outlines.update(volume, '卷纲核验：沿街寻找线索。')
-    const result = await window.novelDesktop.outlines.createStage(volume, '编辑等价核验阶段')
-    await window.novelDesktop.outlines.updateStage(result.stage.stage, result.stage.title, '阶段核验：在钟楼找到铜铃。')
-    await window.novelDesktop.outlines.placeChapterInStage(1, result.stage.stage, volume)
     await window.novelDesktop.chapterOutlines.update(1, '章纲核验：推门后听见回应。')
-    return { volume, stage: result.stage.stage }
+    return { volume }
   })()`)
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('editor parity reload timeout')), 15000)
@@ -63,8 +60,7 @@ export async function runEditorParitySmoke(window: BrowserWindow, capturePath?: 
     { id: 'manuscript', label: '章节正文', navigate: `await window.__parityClick('[data-activity="desk"]')`, read: '(await window.novelDesktop.chapters.get(1)).content' },
     { id: 'total', label: '全局总纲正文', navigate: `await window.__parityClick('[aria-label="谋篇"]'); Array.from(document.querySelectorAll('.tree-item')).find(e => e.textContent.includes('全局总纲')).click()`, read: "(await window.novelDesktop.outlines.get('total')).content" },
     { id: 'volume', label: '当前卷纲正文', navigate: `document.querySelector('[aria-label="展开第 ${fixture.volume} 卷"]')?.click(); await window.__parityClick('.outline-volume-outline')`, read: `(await window.novelDesktop.outlines.get(${fixture.volume})).content` },
-    { id: 'stage', label: '当前阶段纲正文', navigate: `await window.__parityClick('[data-testid="open-stage-${fixture.stage}"]')`, read: `(await window.novelDesktop.outlines.list()).stages.find(s => s.stage === ${fixture.stage}).content` },
-    { id: 'chapter', label: '当前章纲正文', navigate: `await window.__parityClick('.outline-stage-node .stage-chapter')`, read: '(await window.novelDesktop.chapterOutlines.get(1)).content' }
+    { id: 'chapter', label: '当前章纲正文', navigate: `if (!document.querySelector('[data-testid="planning-chapter-1"]')) document.querySelector('.planning-volume-folder')?.click(); await window.__parityClick('[data-testid="planning-chapter-1"]')`, read: '(await window.novelDesktop.chapterOutlines.get(1)).content' }
   ]
   const evidence: Array<{ document: string; expected: string }> = []
   for (const doc of documents) {

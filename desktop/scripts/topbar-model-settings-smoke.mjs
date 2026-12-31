@@ -52,7 +52,7 @@ try {
     assert.equal(await page.locator('.library-header-search,.library-local-status,[data-testid="library-model-setup"]').count(), 0)
     assert.equal(await page.locator('.book-tabs').evaluate(el => el.scrollWidth > el.clientWidth + 1), false)
     await page.locator('.library-header-actions [aria-label="设置"]').click()
-    assert.deepEqual(await settings.locator('nav > button').allTextContents(), ['01外观与画面', '02开场与加载', '03声音与对话', '04模型设置', '05写作插件'])
+    assert.deepEqual(await settings.locator('nav > button').allTextContents(), ['01外观与画面', '02开场与加载', '03看板娘', '04模型设置', '05写作插件'])
     const trigger = page.getByTestId('library-global-models')
     await trigger.focus()
     assert.equal(await trigger.evaluate(el => {

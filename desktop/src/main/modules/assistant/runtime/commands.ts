@@ -74,6 +74,7 @@ export function registerAssistantIpc(ipcMain: IpcRegistrar, dependencies: Depend
     projects.runBookTask('正文写作', () => writingAgentTasks.start(input), id => writingAgentTasks.status(id))
   )
   registerValidatedIpc(ipcMain, 'ai:background-tasks', decodeNoArgs, () => projects.backgroundTasks.list())
+  registerValidatedIpc(ipcMain, 'ai:dismiss-volume-plan-task', decodeJobIdArgs, (taskId) => projects.backgroundTasks.dismissVolumePlan(taskId))
   registerValidatedIpc(ipcMain, 'ai:writing-agent-task', decodeJobIdArgs, (taskId) => writingAgentTasks.status(taskId))
   registerValidatedIpc(ipcMain, 'ai:list-writing-agent-tasks', decodeChapterIdArgs, (chapterId) =>
     writingAgentTasks.recent(chapterId)

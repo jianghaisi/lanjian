@@ -1,0 +1,67 @@
+/* 插件市场是顶栏的一级页面（不是压在界面上的对话框）：打开时占住工作区，再点一次顶栏或「关闭」回到原处。 */
+.studio.market-mode > *:not(.plugin-market-window) { display:none!important; }
+.studio.market-mode > .plugin-market-window {
+  display:flex!important;flex-direction:column;min-width:0;min-height:0;overflow:hidden;
+  grid-column:1/-1;grid-row:1/-1;
+}
+/* Keep the page-level market below the persistent book bar in compact windows. */
+.studio.market-mode > .plugin-market-window:not([data-floating-window]) { position:relative;z-index:1; }
+.studio.market-mode > .plugin-market-window[data-floating-window] { z-index:20; }
+.studio.market-mode > .plugin-market-window > .plugin-market-page-body { flex:1 1 auto!important;min-height:0;overflow:hidden!important;padding:16px 20px 24px; }
+/* The settings card is capped for ordinary settings pages; the top-level market
+   is a full workbench. Controls stay fixed while only plugin cards scroll. */
+.studio.market-mode .plugin-market-window .writing-plugins { width:100%;height:100%;min-height:0;max-width:none!important;grid-template-rows:auto minmax(0,1fr);gap:0; }
+.studio.market-mode .plugin-market-window .plugin-navigation { display:flex; }
+.studio.market-mode .plugin-market-window .plugin-content { min-height:0;margin-block-start:10px; }
+.studio.market-mode .plugin-market-window .market-heading { min-height:0;padding-bottom:8px; }
+.studio.market-mode .plugin-market-window .market-heading .muted { display:none; }
+.studio.market-mode .plugin-market-window .plugin-market { height:100%;min-height:0;grid-template-rows:minmax(0,1fr);gap:10px; }
+.studio.market-mode .plugin-market-window .market-browser { height:100%;min-height:0;grid-template-rows:minmax(0,1fr); }
+.studio.market-mode .plugin-market-window .market-browser-grid { height:100%;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch; }
+.studio.market-mode .plugin-market-window .market-browser-main { height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr);gap:8px;padding:10px 12px; }
+.studio.market-mode .plugin-market-window .market-controls { min-height:0; }
+.studio.market-mode .plugin-market-window .market-filters { gap:8px;padding-bottom:10px; }
+.studio.market-mode .plugin-market-window .catalog { min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;grid-auto-rows:minmax(164px,auto);gap:12px 14px; }
+.studio.market-mode .plugin-market-window .catalog-item { min-height:164px; }
+.studio.market-mode .plugin-market-window .book-cover { min-height:92px;padding-block:12px;gap:8px; }
+.studio.market-mode .plugin-market-window .book-info { gap:5px;padding-block:8px 9px; }
+.studio.market-mode .plugin-market-window .card-description { -webkit-line-clamp:2;line-height:1.5; }
+.studio.market-mode .plugin-market-window .market-sidebar-item { min-height:32px; }
+.studio.market-mode .plugin-market-window .market-sidebar-rule { margin-block:6px; }
+/* 纸面风格：整页铺开，四周留出装订边距。 */
+.studio:not(.floating-studio).market-mode > .plugin-market-window {
+  margin:14px 18px 18px;border:1px solid var(--line);border-radius:6px;background:var(--surface-raised);
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 8%,transparent);
+}
+/* 悬浮风格：还没开悬浮窗时（例如未打开作品）同样铺满工作区，避免半个空页。 */
+:root[data-ui-style=spatial] .studio.market-mode > .plugin-market-window:not([data-floating-window]) {
+  margin:16px 20px 20px;border:1px solid color-mix(in srgb,var(--surface-raised) 70%,var(--line));border-radius:6px;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--surface-raised) 94%,var(--gold)),var(--surface-raised) 45%);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--surface-raised) 90%,white),0 2px 2px color-mix(in srgb,var(--ink) 7%,transparent),0 14px 38px color-mix(in srgb,var(--ink) 12%,transparent);
+}
+
+:root[data-ui-style=spatial] .studio.library-mode.market-mode > .plugin-market-window {
+  display:flex!important;grid-column:1/-1;grid-row:1/-1;min-width:0;min-height:0;overflow:hidden;padding:0;background:var(--surface-raised);
+}
+:root[data-ui-style=spatial] .studio.library-mode.market-mode > .plugin-market-window > .plugin-market-page-body {
+  flex:1 1 auto!important;min-width:0;min-height:0;overflow:hidden!important;padding:10px 14px 14px;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.library-mode.market-mode .plugin-market-page-body > .writing-plugins {
+  height:100%;min-height:0;padding:0;box-sizing:border-box;border:0;border-radius:0;background:transparent;box-shadow:none;
+}
+
+@media(max-width:700px) { .studio.market-mode > .plugin-market-window > .plugin-market-page-body { padding:10px 12px 14px; } }
+/* The market is a dense directory: reserve the workbench for content and let the catalog own vertical scrolling. */
+.studio.market-mode > .plugin-market-window > .plugin-market-page-body { padding:10px 14px 14px; }
+.studio.market-mode .plugin-market-window .writing-plugins { gap:0; }
+.studio.market-mode .plugin-market-window .plugin-content { margin-block-start:10px; }
+.studio.market-mode .plugin-market-window .plugin-market { gap:10px; }
+.studio.market-mode .plugin-market-window .market-heading { padding-bottom:4px; }
+.studio.market-mode .plugin-market-window .market-heading .muted { display:none; }
+.studio.market-mode .plugin-market-window .market-browser-grid { grid-template-columns:164px minmax(0,1fr); gap:14px; }
+.studio.market-mode .plugin-market-window .market-sidebar { padding-block:4px 8px; }
+.studio.market-mode .plugin-market-window .market-browser-main { padding:10px 12px; gap:8px; }
+.studio.market-mode .plugin-market-window .catalog { grid-auto-rows:minmax(150px,auto); gap:10px; padding-bottom:10px; }
+.studio.market-mode .plugin-market-window .catalog-item { min-height:150px; }
+.studio.market-mode .plugin-market-window .book-cover { min-height:84px; padding:10px 12px; }
+.studio.market-mode .plugin-market-window .book-info { padding:8px 12px 9px; }

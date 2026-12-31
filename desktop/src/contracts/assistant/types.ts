@@ -102,7 +102,6 @@ export type ContextFactPackView = {
     eventApprovedRevision?: string
     canonicalEvents: ContextCanonicalEventView[]
     characterSnapshots: ContextCharacterStateView[]
-    characterAliases: ContextCharacterAliasView[]
     approvedFacts: ApprovedFactView[]
     latestApprovedSummary?: ContextChapterSummaryView
     recentApprovedSummaries?: ContextChapterSummaryView[]
@@ -116,12 +115,6 @@ export type ContextFactPackView = {
     searchMode: 'sqlite' | 'files'
   }
   budget: { maxCharacters: number; usedCharacters: number; omittedEvidenceCount: number }
-}
-
-export type ContextCharacterAliasView = {
-  characterId: string
-  canonicalName: string
-  aliases: string[]
 }
 
 export type ContextChapterSummaryView = {
@@ -391,7 +384,7 @@ export type WritingAgentTask = {
 export type TaskCenterItem = {
   id: string
   workItemId: string
-  taskType: 'writing_agent' | 'idea_generation' | 'outline_expansion' | 'fact_extraction' | 'other'
+  taskType: 'writing_agent' | 'idea_generation' | 'outline_expansion' | 'fact_extraction' | 'planning_total_outline' | 'planning_volume_plan' | 'other'
   status: WritingAgentTaskStatus
   label: string
   detail: string
@@ -403,6 +396,8 @@ export type TaskCenterItem = {
   createdAt: string
   updatedAt: string
   errorMessage?: string
+  rawResult?: string
+  progress?: { completed: number; total: number; message: string }
   actions: Array<'view' | 'pause' | 'resume' | 'cancel' | 'retry'>
 }
 

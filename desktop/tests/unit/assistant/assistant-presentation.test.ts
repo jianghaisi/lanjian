@@ -31,6 +31,11 @@ test('send review projects the original captured request and rejects malformed d
   assert.deepEqual(readAssistantReview(JSON.stringify(value)), value)
   assert.equal(readAssistantReview('{'), null)
   assert.equal(readAssistantReview(JSON.stringify({...value,fields:[{label:'A',value:{}}]})), null)
+  // 附图只在核对里露摘要，正文里不允许出现 base64。
+  const withImage = {...value, attachment:{name:'桌面截图.webp',mimeType:'image/webp',kilobytes:42}}
+  assert.deepEqual(readAssistantReview(JSON.stringify(withImage)), withImage)
+  assert.equal(readAssistantReview(JSON.stringify({...value,attachment:{name:'a',mimeType:'image/webp'}})), null)
+  assert.equal(readAssistantReview(JSON.stringify({...value,attachment:{name:'a',mimeType:'image/webp',kilobytes:-1}})), null)
 })
 
 test('quoting appends the complete selected passage without replacing an existing draft', () => {

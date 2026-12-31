@@ -54,14 +54,13 @@ async function fixture(t: TestContext) {
   const documents = new DocumentService(projects, undefined, authority)
   const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
   const entity = await authority.saveStoryEntity(project.path, { entityType: 'character', canonicalName: '白衡', profileJson: JSON.stringify({ legacy: { preserved: true }, worldbook: {
-    ...emptyWorldbookEntry(), aliases: ['白先生'], description: '公开设定：在旧城教书。', authorNotes: '作者专用笔记',
-    secrets: [{ id: 'identity', text: '秘密标记：白衡是城主', revealChapterId: 20, knownBy: [] }]
+    ...emptyWorldbookEntry(), description: '公开设定：在旧城教书。', authorNotes: '作者专用笔记'
   } }), status: 'approved' })
   for (const status of ['candidate', 'archived'] as const) await authority.saveStoryEntity(project.path, { entityType: 'world_rule', canonicalName: `${status}不能入提示词`, profileJson: '{}', status })
   return { project, projects, documents, databases, authority, workspace, entity }
 }
 
-test('chapter reorder during worldbook compilation rejects stale disclosure before generation', async t => {
+test('chapter reorder during worldbook compilation rejects stale context without exposing author notes', async t => {
   const f = await eventSourceFixture(t)
   await f.documents.reorderChapter(20, 1)
   const before = await f.documents.chapter(10)
@@ -73,7 +72,7 @@ test('chapter reorder during worldbook compilation rejects stale disclosure befo
   f.workspace.promptContextCandidates = async (...args) => {
     const candidates = await read(...args)
     if (reorderDuringRead) {
-      assert.match(JSON.stringify(candidates), /秘密标记：白衡是城主/)
+      assert.doesNotMatch(JSON.stringify(candidates), /作者专用笔记|secrets|revealChapterId/)
       await f.documents.reorderChapter(20, 2)
       reorderDuringRead = false
     }
@@ -83,13 +82,13 @@ test('chapter reorder during worldbook compilation rejects stale disclosure befo
   await assert.rejects(runner.prepare(input), (error: { code?: string; recoverable?: boolean; message?: string }) => {
     assert.equal(error.code, 'CONFLICT')
     assert.equal(error.recoverable, true)
-    assert.doesNotMatch(error.message ?? '', /白衡|秘密标记|lanjian-worldbook-test/)
+    assert.doesNotMatch(error.message ?? '', /白衡|作者专用笔记|lanjian-worldbook-test/)
     return true
   })
   assert.equal(calls, 0)
   const preview = await runner.preview(input)
   const prepared = await runner.prepare({ ...input, expectedContextHash: preview.contentHash })
-  assert.doesNotMatch(JSON.stringify(prepared.contexts), /秘密标记：白衡是城主/)
+  assert.doesNotMatch(JSON.stringify(prepared.contexts), /作者专用笔记|secrets|revealChapterId/)
   assert.equal(worldbookContextVersion(prepared.contexts.map(item => item.content).join('\n')), await f.workspace.currentWorldbookFingerprint())
   await runner.run(input, undefined, prepared)
   assert.equal(calls, 1)
@@ -125,7 +124,7 @@ function deferredSource() {
   return { promise, resolve }
 }
 
-for (const stage of ['project-path', 'project-identity', 'chapter-position', 'fact-pack-aliases', 'context-preferences', 'fact-pack-identity', 'worldbook-order']) {
+for (const stage of ['project-path', 'project-identity', 'chapter-position', 'context-preferences', 'fact-pack-identity', 'worldbook-order']) {
   test(`cancelled context stops subsequent reads after ${stage}`, async t => {
     const f = await eventSourceFixture(t)
     const before = hash(JSON.stringify(await f.documents.chapters()))
@@ -153,10 +152,6 @@ for (const stage of ['project-path', 'project-identity', 'chapter-position', 'fa
     } else if (stage === 'chapter-position') {
       t.mock.method(f.documents, 'chapter', gate(f.documents.chapter.bind(f.documents)))
       const next = t.mock.method(f.workspace, 'bookProfile')
-      downstreamCalls = () => next.mock.callCount()
-    } else if (stage === 'fact-pack-aliases') {
-      t.mock.method(f.authority, 'characterAliases', gate(f.authority.characterAliases.bind(f.authority)))
-      const next = t.mock.method(f.workspace, 'contextBudgetPreferences')
       downstreamCalls = () => next.mock.callCount()
     } else if (stage === 'context-preferences') {
       t.mock.method(f.workspace, 'contextBudgetPreferences', gate(f.workspace.contextBudgetPreferences.bind(f.workspace)))
@@ -499,12 +494,12 @@ test('chapter prose and review retain event fields and source IDs without copied
   assert.match(JSON.stringify(rawPackBefore), /SOURCE_ONLY_SECRET/)
   for (const task of ['prose', 'review'] as const) {
     const early = await f.workspace.promptContext(10, task)
-    assert.doesNotMatch(early, /SOURCE_ONLY_SECRET|FUTURE_EVENT_ONLY|UNASSIGNED_EVENT_ONLY|秘密标记/)
+    assert.doesNotMatch(early, /SOURCE_ONLY_SECRET|FUTURE_EVENT_ONLY|UNASSIGNED_EVENT_ONLY|作者专用笔记/)
     assert.match(early, /白衡在城门外发现脚印/)
     assert.match(early, /走到酒馆门前/)
     assert.ok(early.includes(f.source.id))
     assert.match(await f.workspace.promptContext(20, task), /FUTURE_EVENT_ONLY/)
-    assert.match(await f.workspace.promptContext(20, task), /秘密标记：白衡是城主/)
+    assert.doesNotMatch(await f.workspace.promptContext(20, task), /作者专用笔记|secrets/)
   }
   // Planning and author-facing evidence still explain where the event came from.
   assert.match(await f.workspace.promptContext(10, 'chapterOutline'), /SOURCE_ONLY_SECRET|FUTURE_EVENT_ONLY/)
@@ -549,19 +544,23 @@ test('actual writer and full reviewer receive the same excerpt-free event contex
 test('actual storage and workspace use approved projected lore, preserve legacy data, and follow reordered/deleted chapters', async t => {
   const f = await fixture(t)
   const read = (id: number) => f.workspace.promptContext(id, 'prose')
-  assert.doesNotMatch(await read(10), /秘密标记|作者专用笔记|candidate不能入提示词|archived不能入提示词/)
-  assert.match(await read(20), /秘密标记：白衡是城主/)
-  assert.doesNotMatch(await f.workspace.planningMaterials(), /作者专用笔记|秘密标记/)
+  assert.doesNotMatch(await read(10), /作者专用笔记|secrets|candidate不能入提示词|archived不能入提示词/)
+  assert.doesNotMatch(await read(20), /作者专用笔记|secrets/)
+  assert.doesNotMatch(await f.workspace.planningMaterials(), /作者专用笔记|secrets/)
   const before = await f.workspace.currentWorldbookFingerprint()
   await f.documents.reorderChapter(20, 1)
   assert.notEqual(await f.workspace.currentWorldbookFingerprint(), before)
-  assert.match(await read(10), /秘密标记/)
+  assert.doesNotMatch(await read(10), /作者专用笔记|secrets/)
   await f.documents.deleteChapter(20)
-  assert.doesNotMatch(await read(10), /秘密标记/)
+  assert.doesNotMatch(await read(10), /作者专用笔记|secrets/)
   const renamed = await f.authority.saveStoryEntity(f.project.path, { ...f.entity, canonicalName: '白衡改名' })
   assert.equal(renamed.id, f.entity.id)
   assert.deepEqual(JSON.parse(renamed.profileJson).legacy, { preserved: true })
   await assert.rejects(f.authority.saveStoryEntity(f.project.path, { ...renamed, profileJson: '{"worldbook":{"version":2}}' }), { code: 'VALIDATION_ERROR' })
+  // 已下线的秘密模型不能再通过保存接口写回档案。
+  await assert.rejects(f.authority.saveStoryEntity(f.project.path, { ...renamed, profileJson: JSON.stringify({ worldbook: {
+    ...emptyWorldbookEntry(), description: '公开设定', secrets: [{ id: 'x', text: '秘密正文', revealChapterId: null, knownBy: [] }]
+  } }) }), { code: 'VALIDATION_ERROR' })
   assert.equal((await f.authority.storyEntities(f.project.path)).find(item => item.id === renamed.id)!.profileJson, renamed.profileJson)
 })
 
@@ -590,7 +589,7 @@ test('real context compiler, writer and full review use the same safe lore and i
   assert.deepEqual(calls.map(item => item.task), ['prose', 'review'])
   assert.equal(calls[0].context, calls[1].context)
   assert.match(calls[0].context, /公开设定：在旧城教书/)
-  assert.doesNotMatch(calls[0].context, /秘密标记|作者专用笔记/)
+  assert.doesNotMatch(calls[0].context, /作者专用笔记|secrets|revealChapterId|knownBy/)
   assert.equal(worldbookContextVersion(calls[0].context), await f.workspace.currentWorldbookFingerprint())
   assert.ok(preview.items.some(item => item.sourceType === 'worldbook-entry' && item.required && item.included))
   await f.authority.saveStoryEntity(f.project.path, { ...f.entity, canonicalName: '白衡新名' })
@@ -625,4 +624,26 @@ test('storage rejects stale adoption atomically and retains candidates; an appli
   db.upsertEntity({ ...f.entity, canonicalName: '采用后修改' })
   assert.equal(db.applyWritingAgentArtifact(input).insertedVersion, false)
   } finally { db.close() }
+})
+
+test('chapter event entity_refs feed worldbook hits and fact-pack retrieval terms without relying on names in text', async t => {
+  const f = await eventSourceFixture(t)
+  // 事件引用的人物是 approved 实体；引用写入 entity_refs，名称只在显示/检索时解析。
+  const refs = await f.authority.storyEntityRefs(f.project.path, 'event', [f.current.id])
+  assert.deepEqual([...new Set(refs.map(ref => ref.entityId))].includes(f.entity.id), true)
+  const reads: string[][] = []
+  const build = f.retrieval.build.bind(f.retrieval)
+  t.mock.method(f.retrieval, 'build', async (input: Parameters<typeof build>[0]) => { reads.push(input.queryParts); return build(input) })
+  const candidates = await f.workspace.promptContextCandidates(10, 'prose')
+  // 世界书命中来自引用 ID，而不是名字出现在章纲或事件文本里。
+  assert.ok(candidates.find(item => item.sourceId === f.entity.id)?.relevanceReasons?.includes('本章实体引用命中'))
+  assert.equal(reads.length, 1)
+  // 引用实体的当前正式名排在检索词最前，先于章纲与事件文本；改名后检索仍指向同一对象。
+  assert.equal(reads[0][0], '白衡')
+  const pack = await f.workspace.contextFactPack(10)
+  assert.equal(pack.queryTerms[0], '白衡')
+  // 候选档案不因事件引用而进入提示。
+  await f.authority.saveStoryEntity(f.project.path, { entityType: 'character', canonicalName: '候选不入提示', profileJson: '{}', status: 'candidate' })
+  assert.ok(!(await f.workspace.contextFactPack(10)).queryTerms.some(term => term.includes('候选不入提示')))
+  assert.doesNotMatch(await f.workspace.promptContext(10, 'prose'), /候选不入提示/)
 })

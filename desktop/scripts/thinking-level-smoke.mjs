@@ -146,3 +146,4 @@ try {
   await writeFile(join(evidence, 'result.json'), JSON.stringify({ ok: false, checks, root, error: String(error), errors }, null, 2))
   throw error
 } finally { if (app) await app.close() }
+

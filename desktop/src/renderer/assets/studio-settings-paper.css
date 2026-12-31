@@ -1,0 +1,464 @@
+/* Settings share the studio's paper materials. State and native input semantics
+   remain with the existing components; author editors are outside this scope. */
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) {
+  --settings-paper:var(--surface-raised);
+  /* 设置页强调色与左侧导航统一，取主题主色 --jade（清昼=青绿、宣纸=墨绿、靛蓝=深蓝、
+     墨夜=浅青）：描边、投影、选中底色都从 --jade 派生，换主题自动变化，并且与左侧
+     `.paper-navigation-card` / `.tree-item.selected` 的 `inset 3px 0 var(--jade)`、
+     窗口标题前的 3px 竖标记同色。 */
+  --settings-accent:var(--jade);
+  --settings-accent-wash:color-mix(in srgb,var(--settings-accent) 14%,var(--surface-raised));
+  --settings-edge:color-mix(in srgb,var(--settings-accent) 34%,var(--line));
+  --settings-shadow:color-mix(in srgb,var(--settings-accent) 20%,var(--surface));
+  /* 选中底色沿用同一个 wash，整页只有一个强调色。 */
+  --jade-wash:var(--settings-accent-wash);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench>.settings-page:not(.story-content-page) {
+  padding:20px 24px 24px;
+  container:settings-paper / inline-size;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.archive-page-heading {
+  min-height:0;margin:0 0 16px;padding:0 0 12px;border-bottom:1px solid var(--settings-edge);
+}
+/* 设置页所有模块共用同一张卡片，基准取自「主题配色」：12px 圆角、1px 细边框、
+   24px 内留白、16px 间距、柔和阴影。模块根元素加 `settings-card` 类即可套用，
+   作品内设置页的 `.settings-page-section` 一并沿用同一张卡片。 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section) {
+  position:relative;min-width:0;box-sizing:border-box;margin:0 0 16px;padding:var(--settings-card-padding,24px);
+  border:1px solid var(--line);border-radius:12px;
+  background:var(--studio-paper-material);
+  box-shadow:0 2px 0 color-mix(in srgb,var(--settings-accent) 42%,transparent),var(--studio-shadow-soft);
+}
+:root[data-ui-style=spatial] .studio .settings-page:not(.story-content-page)>:is(.settings-page-section,.sound-preferences,.theme-settings,.ui-style-settings)::before {
+  content:none;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-page-section>header {
+  margin:0 0 16px;padding:0 0 12px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(button.control-button,button.archive-action,.pet-settings button,.companion-voice-settings button,.microphone-settings button,.dialogue-settings button,.sound-preferences button) {
+  border:1px solid var(--line-strong);border-radius:10px;min-height:36px;
+  background:var(--surface-raised);color:var(--ink);
+  transition:background-color 160ms,border-color 160ms,box-shadow 160ms;
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(button.control-button,button.archive-action,.pet-settings button,.companion-voice-settings button,.microphone-settings button,.dialogue-settings button,.sound-preferences button):hover:not(:disabled) {
+  border-color:var(--settings-accent);background:var(--settings-accent-wash);
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(button.control-button,button.archive-action).primary {
+  background:var(--jade-wash);color:var(--ink);border-color:var(--settings-edge);box-shadow:0 3px 0 var(--settings-shadow);
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea) {
+  border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);box-shadow:inset 0 2px 4px #264d3506;
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(button,input,select,textarea,summary):focus-visible {
+  outline:2px solid var(--settings-accent);outline-offset:3px;
+}
+/* Only on/off preferences get switch styling. Multi-selection checkboxes in
+   export, tasks and model lists retain their checkbox appearance. */
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) :is(.setting-row,.enable-control,.companion-setting-row,.sound-toggle,.sound-switch,.microphone-settings label)>input[type=checkbox] {
+  appearance:none;position:relative;box-sizing:border-box;flex:0 0 40px;
+  width:40px;height:24px;min-height:24px;margin:0;border:1px solid var(--line-strong);border-radius:999px;
+  background:color-mix(in srgb,var(--muted) 18%,var(--surface));cursor:pointer;transition:background-color 160ms;
+}
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) :is(.setting-row,.enable-control,.companion-setting-row,.sound-toggle,.sound-switch,.microphone-settings label)>input[type=checkbox]::before {
+  content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;
+  background:#fffaf0;box-shadow:0 1px 3px #183e3433;transition:translate 160ms;
+}
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) :is(.setting-row,.enable-control,.companion-setting-row,.sound-toggle,.sound-switch,.microphone-settings label)>input[type=checkbox]:checked { background:var(--settings-accent);border-color:var(--settings-accent); }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) :is(.setting-row,.enable-control,.companion-setting-row,.sound-toggle,.sound-switch,.microphone-settings label)>input[type=checkbox]:checked::before { translate:16px 0; }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) input[type=checkbox]:disabled { opacity:.5;cursor:default; }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) .pet-heading { padding-bottom:16px;gap:16px; }
+:root[data-ui-style=spatial] .settings-page .pet-heading h3 { margin:0 0 6px;font:600 16px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .settings-page .pet-heading>div>small { display:none; }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) .enable-control { padding:6px 12px;background:var(--jade-wash);border-radius:999px;font-size:13px; }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) .pet-tabs {
+  display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px;margin:0 0 16px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) .pet-tabs button { padding:8px 16px;font:14px/1.4 var(--sans); }
+:root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) .pet-tabs button[aria-pressed=true] {
+  color:var(--ink);background:var(--jade-wash);border-color:var(--settings-edge);box-shadow:0 3px 0 var(--settings-shadow);font-weight:600;
+}
+:root[data-ui-style=spatial] .settings-page .pet-settings-layout { grid-template-columns:minmax(0,1fr) 224px;gap:24px; }
+:root[data-ui-style=spatial] .settings-page .pet-fields h4 { font:600 16px/1.5 var(--sans);margin:0 0 8px; }
+:root[data-ui-style=spatial] .settings-page .setting-row { min-height:56px;padding:8px 0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .settings-page .pet-settings .setting-row>select { width:154px;inline-size:154px;min-inline-size:0;flex:0 0 154px;max-width:45%; }
+:root[data-ui-style=spatial] .settings-page .pet-settings-actions { margin-top:16px; }
+:root[data-ui-style=spatial] .settings-page .pet-preview {
+  position:relative;padding:16px;border:1px solid var(--settings-edge);border-radius:12px;
+  background:linear-gradient(150deg,var(--jade-wash),var(--surface-raised) 65%);box-shadow:0 4px 0 var(--settings-shadow);
+}
+:root[data-ui-style=spatial] .settings-page .preview-title { font-weight:600; }
+:root[data-ui-style=spatial] .settings-page .preview-art { height:160px;max-width:180px;margin:4px auto 0; }
+:root[data-ui-style=spatial] .settings-page .preview-status { margin:0 0 8px; }
+:root[data-ui-style=spatial] .settings-page .preview-actions { max-height:160px;gap:6px;overscroll-behavior:contain; }
+:root[data-ui-style=spatial] .settings-page .preview-actions button[aria-pressed=true] { background:var(--jade-wash);border-color:var(--settings-accent); }
+:root[data-ui-style=spatial] .settings-page .companion-presentation-heading { margin-top:24px; }
+:root[data-ui-style=spatial] .settings-page .companion-settings-grid { gap:16px;margin:16px 0; }
+:root[data-ui-style=spatial] .library-settings-layout>nav>button { border-radius:10px;border:1px solid transparent; }
+:root[data-ui-style=spatial] .library-settings-layout>nav>button[aria-current=page] { color:var(--ink);background:var(--jade-wash);border-color:var(--line);box-shadow:-3px 3px 0 var(--settings-edge); }
+:root[data-ui-style=spatial] .library-settings-layout>nav>button:hover { border-color:var(--settings-accent); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .settings-page :is(button.control-button,button.archive-action).primary {
+  background:var(--jade-wash);border-color:var(--settings-edge);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .settings-page .data-page-navigation { gap:10px;border:0;background:var(--surface);padding:0 0 8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .settings-page .data-page-navigation button { border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--surface-raised); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .settings-page .data-page-navigation button[aria-current] { background:var(--jade-wash);border-color:var(--settings-edge);box-shadow:0 3px 0 var(--settings-shadow); }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options { gap:10px;border:0;background:none; }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label { border:1px solid var(--line);border-radius:12px;background:var(--surface); }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label.selected { border-color:var(--settings-edge);background:var(--jade-wash);box-shadow:0 3px 0 var(--settings-shadow); }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label:focus-within { outline:2px solid var(--settings-accent);outline-offset:3px; }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label:hover { border-color:var(--settings-accent); }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label b { font-size:14px; }
+:root[data-ui-style=spatial] .settings-page .writing-preference-options label small { font-size:12px;line-height:1.7; }
+:root[data-ui-style=spatial] .settings-page :is(.shadow-migration-card,.auto-backup-card,.prompt-safety-note,.prompt-context-ledger,.prompt-built-in) { border:1px solid var(--line);border-radius:12px; }
+@container settings-paper (max-width:700px) {
+  :root[data-ui-style=spatial] .studio .settings-page:not(.story-content-page) { --settings-card-padding:16px; }
+  :root[data-ui-style=spatial] .settings-page .pet-settings-layout { grid-template-columns:minmax(0,1fr);gap:18px; }
+  :root[data-ui-style=spatial] .settings-page .pet-preview { width:100%;max-width:360px;box-sizing:border-box;justify-self:center; }
+  :root[data-ui-style=spatial] .settings-page .companion-settings-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) :is(button,input),
+  :root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) input::before { transition:none; }
+}
+@media(forced-colors:active) {
+  :root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) input[type=checkbox] { appearance:auto; }
+  :root[data-ui-style=spatial] :is(.settings-page,.library-settings-content) input[type=checkbox]::before { display:none; }
+}
+
+/* Technical configuration belongs to the same room, without the old grid or hazard stripe. */
+:root[data-ui-style=spatial] .app-frame .studio .workbench>.settings-editor.model-settings-page {
+  background:var(--surface-raised);background-image:none;
+}
+:root[data-ui-style=spatial] .studio .model-workflow-heading::after { content:none; }
+:root[data-ui-style=spatial] .studio .global-model-settings .connection-form-heading {
+  background:color-mix(in srgb,var(--jade-wash) 35%,var(--surface-raised));border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .studio .global-model-settings .connection-form-heading h4 {
+  font:700 22px/1.5 'Lanjian Studio Serif',var(--serif);
+}
+:root[data-ui-style=spatial] .studio .global-model-settings :is(.connection-empty,.connection-dossier) {
+  border-left-width:3px;box-shadow:var(--studio-shadow-soft);
+}
+
+/* Model assignment shares the cream-paper vocabulary with connection editing. */
+:root[data-ui-style=spatial] .model-routing-form .routing-mode { border-radius:12px;gap:4px;border-color:var(--line); }
+:root[data-ui-style=spatial] .model-routing-form .routing-mode label { border-radius:10px; }
+:root[data-ui-style=spatial] .model-routing-form .routing-mode label.active { background:var(--jade-wash);color:var(--ink);box-shadow:inset 0 -2px var(--settings-accent); }
+:root[data-ui-style=spatial] .model-routing-form .routing-dossier { border-color:var(--line);border-radius:12px;background:var(--surface-raised);box-shadow:var(--studio-shadow-soft); }
+:root[data-ui-style=spatial] .model-routing-form .profile-face { background:var(--studio-paper-material);border:0;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;color:var(--ink); }
+:root[data-ui-style=spatial] .model-routing-form .profile-heading { border-left-color:var(--settings-edge); }
+:root[data-ui-style=spatial] .model-routing-form .profile-heading h4 { color:var(--ink);font:600 16px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .model-routing-form :is(.archive-kicker,.profile-scope,.source-caption,.catalog-note,.model-choice-row .archive-field-label) { color:var(--muted); }
+:root[data-ui-style=spatial] .model-routing-form .profile-scope { border-color:var(--line);border-radius:12px;background:var(--surface); }
+:root[data-ui-style=spatial] .model-routing-form .profile-source { border-color:var(--line); }
+:root[data-ui-style=spatial] .model-routing-form .single-source button { color:var(--settings-accent); }
+:root[data-ui-style=spatial] .studio .workbench .model-routing-form .model-choice-row .model-catalog-trigger { background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:10px; }
+:root[data-ui-style=spatial] .model-routing-form .model-choice-row .model-trigger-copy small { color:var(--muted); }
+:root[data-ui-style=spatial] .model-routing-form .model-choice-row .model-family-mark { color:var(--settings-accent);background:var(--jade-wash);border-color:var(--line);border-radius:6px; }
+:root[data-ui-style=spatial] .model-routing-form .model-choice-row .model-trigger-chevron { color:var(--settings-accent); }
+:root[data-ui-style=spatial] .model-routing-form .model-choice-row button.fetch-models.archive-action { border-radius:12px;color:var(--ink);border-color:var(--line);background:var(--surface); }
+:root[data-ui-style=spatial] .model-routing-form .model-choice-row button.fetch-models.archive-action:hover:not(:disabled) { background:var(--jade-wash);color:var(--ink);border-color:var(--settings-accent); }
+:root[data-ui-style=spatial] .model-routing-form .profile-face :is(select,button):focus-visible { outline-color:var(--settings-accent); }
+:root[data-ui-style=spatial] .settings-page :is(.prompt-task-tabs button,.prompt-editor) { border-radius:10px; }
+
+/* Settings navigation and headings read as studio paper, not archive tabs. */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  min-width:0;margin:0 0 16px;padding:0 0 12px;border:0;border-bottom:1px solid var(--settings-edge);overflow:visible;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button {
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-width:0;min-height:40px;padding:8px 16px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--muted);clip-path:none;box-shadow:none;
+  font:600 13px/1.4 'Lanjian Studio Sans',var(--sans);
+  transition:background-color 160ms ease,border-color 160ms ease,box-shadow 160ms ease,color 160ms ease;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button::after { content:none; }
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button i {
+  display:grid;place-items:center;width:20px;height:20px;border-radius:6px;
+  border:1px solid var(--line);background:var(--surface-raised);color:var(--muted);
+  font:600 11px/1 var(--sans);font-style:normal;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button:hover {
+  color:var(--ink);border-color:var(--settings-accent);background:var(--surface-raised);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button.selected {
+  color:var(--ink);background:var(--jade-wash);border-color:var(--settings-edge);clip-path:none;
+  box-shadow:0 3px 0 var(--settings-shadow);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button.selected i {
+  color:var(--ink);background:var(--surface-raised);border-color:var(--settings-edge);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.archive-page-heading { border-bottom-color:var(--settings-edge); }
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.archive-page-heading .archive-page-heading-copy>.eyebrow {
+  font:600 11px/1.6 var(--sans);letter-spacing:.14em;color:var(--muted);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.archive-page-heading .archive-page-heading-copy>h2 {
+  margin:2px 0 0;font:800 clamp(23px,2vw,29px)/1.35 'Lanjian Studio Serif',var(--serif);letter-spacing:.01em;
+}
+/* 角色模型卡已并入统一设置卡片，这里只保留标题层级，避免再写一套边框与阴影。 */
+:root[data-ui-style=spatial] .settings-page .companion-model-settings>div>h4 {
+  margin:0 0 12px;font:600 16px/1.5 var(--sans);color:var(--ink);
+}
+:root[data-ui-style=spatial] .settings-page .companion-model-settings .model-save button:first-child {
+  border-color:var(--settings-edge);background:var(--jade-wash);box-shadow:0 3px 0 var(--settings-shadow);font-weight:600;
+}
+@media(max-width:700px) {
+  :root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.settings-category-navigation button { padding:8px 12px;font-size:12px; }
+}
+
+/* Rhythm pass: section headings hold one text hierarchy and selects share one
+   control metric. The category strip itself lives in the floating navigator. */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-page-section>header>div:first-child {
+  display:grid;gap:4px;min-width:0;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-page-section>header>div:first-child>small {
+  font:400 var(--form-help,.75rem)/1.5 var(--sans);color:var(--color-muted);
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) select {
+  min-height:var(--form-control-height,2.375rem);padding-block:0;font:400 var(--form-text,.875rem)/1.5 var(--sans);
+}
+
+/* The archive workspace flattens every button to a square edge. Inside the
+   plugin pages that would leave rounded cards next to square controls, so the
+   plugin surface keeps the settings paper radius for its own buttons. */
+:root[data-ui-style=spatial] .settings-page .writing-plugins .plugin-market .catalog-item {
+  border-radius:12px;
+}
+:root[data-ui-style=spatial] .settings-page .writing-plugins .filter-options button {
+  border-radius:999px;
+}
+:root[data-ui-style=spatial] .settings-page .writing-plugins :is(.detail-close,.source-views button,.personal-plugins>nav button) {
+  border-radius:10px;
+}
+:root[data-ui-style=spatial] .settings-page .writing-plugins .plugin-editor select {
+  border-radius:10px;
+}
+
+/* 作品页标题左侧那条 5px 竖线在浮动窗口模式下被清掉了（studio-surface-refinements 的 border:0），
+   设置页按主体金色补回同一条竖线，与作品页保持同一版式。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .settings-page:not(.story-content-page)>.archive-page-heading>.archive-page-heading-copy {
+  border-left:5px solid var(--settings-accent);
+  padding-left:18px;
+}
+/* 区块标题的 3px 竖条同样收进主体金色（原先用的是青绿 jade）。 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-page-section>header>div:first-child,
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.theme-settings,.ui-style-settings,.sound-preferences,.companion-voice-settings,.pet-settings)>header>h3 {
+  border-inline-start-color:var(--settings-accent);
+}
+
+/* 小功能组件（声音、主题、外观、模型、插件等）的标题此前只有文字，没有作品页那条竖条；
+   这里统一补上 3px 主体金色竖条，让设置页里每一块都和主体版式一致。 */
+:root[data-ui-style=spatial] .settings-page :is(.sound-preferences,.theme-settings,.ui-style-settings,.appearance-visual,.appearance-reading,.local-model-store,.global-model-settings,.writing-plugins,.companion-settings,.pet-settings)>header>:is(h3,h4,div:first-child) {
+  border-inline-start:3px solid var(--settings-accent);
+  padding-inline-start:.75rem;
+}
+/* 没有 header 包裹的功能块（例如本地模型库、外观预设）用首个标题行兜底。 */
+:root[data-ui-style=spatial] .settings-page :is(.local-model-store,.appearance-presets)>:is(h3,h4) {
+  border-inline-start:3px solid var(--settings-accent);
+  padding-inline-start:.75rem;
+}
+
+/* ── 设置卡片内部的统一层级 ──────────────────────────────────────────
+   基准同样取自「主题配色」：标题 600 16px/1.5 无衬线 + 左侧 3px 主题色竖线；
+   标题行右侧放轻量状态信息（12px 弱化色）；标题下一句说明；字段名 14px、
+   辅助说明 12px。控件高度与圆角在下方统一。 */
+
+/* 1) 标题：卡片内所有标题统一为 600 16px 无衬线 + 左侧 3px 主题色竖线 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>:is(h2,h3,h4,b),
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>:is(header,legend) :is(h2,h3,h4,b) {
+  margin:0;min-width:0;color:var(--ink);
+  border-inline-start:3px solid var(--settings-accent);
+  padding-inline-start:.75rem;
+  font:600 16px/1.5 var(--sans);
+}
+
+/* 竖线只挂在标题上，包裹层不再重复画一条 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>:is(header,legend)>div:first-child {
+  border-inline-start:0;padding-inline-start:0;
+}
+
+/* 2) 标题行间距统一；legend 变成「标题在左、操作在右」的一行 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>header {
+  margin:0 0 16px;padding:0;border:0;
+}
+
+/* 3) 标题行右侧的状态信息（自动保存、跟随配色等）与标题下的说明 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>header>span {
+  flex:none;color:var(--muted);font:400 12px/1.5 var(--sans);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section)>header small {
+  display:block;margin:6px 0 0;color:var(--muted);font:400 12px/1.5 var(--sans);
+}
+
+/* 4) 去掉 fieldset/legend「标题嵌在边框上」的旧形态，legend 改为卡片内的标题行。
+   fieldset 归零用 :where()，模块自己的样式仍然优先。 */
+:where(:root[data-ui-style=spatial] .settings-page) :where(fieldset) {
+  border:0;padding:0;margin:0;min-inline-size:0;min-width:0;float:none;width:auto;
+}
+:root[data-ui-style=spatial] .settings-page :where(fieldset)>legend {
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin:0 0 12px;padding:0;width:auto;float:none;
+}
+:root[data-ui-style=spatial] .settings-page :where(fieldset)>legend>:is(span,h3,h4) {
+  min-width:0;color:var(--ink);
+  border-inline-start:3px solid var(--settings-accent);
+  padding-inline-start:.75rem;
+  font:600 16px/1.5 var(--sans);
+}
+
+/* 5) 输入框与下拉框继续沿用设置页尺寸；操作按钮由 ui-controls.css 单独管理。 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section) :is(
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),
+  select,
+  textarea
+) {
+  min-height:var(--form-control-height,2.375rem);border-radius:10px;
+}
+
+/* 6) 辅助说明统一为 12px/1.6 弱化色，避免各模块自己写 11px/1.4 之类的近似值 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) :is(.settings-card,.settings-page-section) small {
+  font:400 12px/1.5 var(--sans);
+}
+
+/* 7) `spatial-pages.css` 为「外观」页的 .appearance-section 写了一条更高优先级的
+   压平规则（去边框、去阴影、单独底色）。设置页里它同样是模块卡片，这里按卡片
+   的同一套度量覆盖回来，避免同页出现两种底色。 */
+:root[data-ui-style=spatial] .studio .settings-page:not(.story-content-page) .settings-page-section.appearance-section {
+  margin:0 0 16px;padding:var(--settings-card-padding,24px);
+  border:1px solid var(--line);border-radius:12px;
+  background:var(--studio-paper-material);
+  box-shadow:0 2px 0 color-mix(in srgb,var(--settings-accent) 42%,transparent),var(--studio-shadow-soft);
+}
+
+/* 8) `archive-workspace.css` 把 theme/loader/companion/plugin/模型库 的圆角清零，
+   设置页里它们同样是卡片，这里按同一度量还原圆角。 */
+:root[data-ui-style=spatial] .studio .settings-editor.settings-page:not(.story-content-page):not(.model-settings-page) :is(.settings-card,.settings-page-section) {
+  border-radius:12px;
+}
+
+/* 设置页的操作文字同一无衬线字族；编辑正文的 textarea 保留作者选定的阅读字体。 */
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) {
+  font-family:var(--sans);
+}
+:root[data-ui-style=spatial] :is(.settings-page:not(.story-content-page),.library-settings-content) :is(button,input,select,output,label,summary) {
+  font-family:var(--sans);
+}
+/* 提示词左侧编辑区应利用右侧门禁说明撑出的整块高度，而不是只显示三行。 */
+:root[data-ui-style=spatial] .settings-page .prompt-editor-grid>.prompt-editor {
+  grid-template-rows:auto minmax(0,1fr);
+  align-content:stretch;
+}
+:root[data-ui-style=spatial] .settings-page .prompt-editor-grid>.prompt-editor>textarea {
+  box-sizing:border-box;inline-size:100%;block-size:100%;min-block-size:230px;
+}
+@media(max-width:52rem) {
+  :root[data-ui-style=spatial] .settings-page .prompt-editor-grid { grid-template-columns:minmax(0,1fr); }
+}
+
+/* ── 页标题行右侧的分类子页标签 ───────────────────────────────────────
+   分类下的子页（常用 = 外观与画面 / 看板娘；AI 与模型 = API 接口 / 本书模型 /
+   模型超市 / 上下文预算；写作、数据与备份同理）直接以标签列在页标题行右侧：
+   常驻可见、点一次就切换内容，不用下拉、也不需要二次点击。它属于标题行内的
+   第二层，与上方那条 5 分类横条 `.settings-category-navigation` 互不影响
+   （横条保持原样，不做任何改动）。
+   选中文字色、下划线、hover 与 focus-visible 全部取主题令牌
+   （--settings-accent / --jade / --ink / --muted / --line / --surface*），
+   换主题或强调色后随 CSS 变量立即变化，不写死色值。 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page)>.archive-page-heading>.archive-page-heading-actions>.settings-section-tabs {
+  display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab {
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  min-width:0;min-height:32px;padding:6px 12px 8px;
+  border:0;border-radius:8px 8px 0 0;background:transparent;
+  color:var(--muted);font:600 13px/1.4 var(--sans);white-space:nowrap;cursor:pointer;
+  transition:color 160ms ease,background-color 160ms ease;
+}
+/* 下划线单独画，避免和选中底色、圆角打架 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab::after {
+  content:'';position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;
+  background:transparent;transition:background-color 160ms ease;
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab:hover {
+  color:var(--ink);background:var(--settings-accent-wash);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab:focus-visible {
+  outline:2px solid var(--settings-accent);outline-offset:2px;
+}
+/* 选中态写在 hover 之后：悬停在选中标签上时仍保持强调色文字与下划线 */
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab[aria-selected=true] {
+  color:var(--settings-accent);background:var(--settings-accent-wash);
+}
+:root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab[aria-selected=true]::after {
+  background:var(--settings-accent);
+}
+@media(max-width:700px) {
+  :root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab { padding:6px 8px 8px;font-size:12px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab,
+  :root[data-ui-style=spatial] .settings-page:not(.story-content-page) .settings-section-tabs>.settings-section-tab::after { transition:none; }
+}
+
+/* ── 窗口标题栏里的分类子页标签 ───────────────────────────────────────
+   窗口化布局下主窗口标题栏显示分类名（常用 / AI 与模型 / …），子页标签紧接在
+   标题右侧同一行（WindowChrome 的 tools 插槽），所以内容区标题行那一排隐藏，
+   避免同一份标签出现两次；非窗口化（无浮动窗口）时仍用内容区标题行标签。
+   标题栏不在 .settings-page 作用域内，这里直接引用主题主色 --jade（= --settings-accent
+   的取值来源，也与窗口标题前那条 3px 竖标记同色），不在设置页作用域外重复声明
+   --settings-accent 令牌。文字、下划线、hover 与 focus-visible 全部取主题令牌
+   （--jade / --ink / --muted / --surface-raised），换主题后随 CSS 变量立即变化。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .settings-page:not(.story-content-page) .settings-section-tabs {
+  display:none;
+}
+
+/* 窗口化布局下，分类名与子页标签都在窗口标题栏里，内容区这行标题已经没有可见内容
+   （eyebrow / h2 由 studio-surface-refinements 隐藏，描述与标签也已移除）：整行隐藏，
+   并把紧随其后的第一块内容补回同样的 16px 顶部节奏——用 margin-top 覆盖而不是叠加，
+   避免双倍或零间距。非窗口化布局仍显示 eyebrow 与标题，story 页保持原样。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .settings-page:not(.story-content-page)>.archive-page-heading {
+  display:none;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .settings-page:not(.story-content-page)>.archive-page-heading+* {
+  margin-top:16px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs {
+  display:flex;align-items:center;gap:2px;min-width:0;max-width:100%;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs::-webkit-scrollbar {
+  display:none;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab {
+  position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  height:28px;min-height:28px;padding:0 10px;
+  border:0;border-radius:7px;background:transparent;
+  color:var(--muted);font:600 12px/1.3 var(--sans);white-space:nowrap;cursor:pointer;
+  transition:color 160ms ease,background-color 160ms ease;
+}
+/* 下划线单独画，避免与选中底色、圆角打架 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab::after {
+  content:'';position:absolute;left:8px;right:8px;bottom:1px;height:2px;border-radius:2px;
+  background:transparent;transition:background-color 160ms ease;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab:hover {
+  color:var(--ink);background:color-mix(in srgb,var(--jade) 14%,var(--surface-raised));
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab:focus-visible {
+  outline:2px solid var(--jade);outline-offset:1px;
+}
+/* 选中态写在 hover 之后：悬停在选中标签上时仍保持主题色文字与下划线 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab[aria-selected=true] {
+  color:var(--jade);background:color-mix(in srgb,var(--jade) 14%,var(--surface-raised));
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab[aria-selected=true]::after {
+  background:var(--jade);
+}
+@media(max-width:1100px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab { padding:0 8px;font-size:11.5px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab,
+  :root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main]>.floating-window-chrome>.floating-window-tools>.settings-title-tabs>.settings-title-tab::after { transition:none; }
+}

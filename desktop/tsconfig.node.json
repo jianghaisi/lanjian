@@ -16,6 +16,7 @@
     "src/main/**/*.ts",
     "src/preload/**/*.ts",
     "src/contracts/**/*.ts",
+    "src/renderer/desktop.d.ts",
     "tests/**/*.ts"
   ]
 }

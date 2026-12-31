@@ -78,7 +78,7 @@ export function createPlanningAdoptionActions(ports) {
       ports.foundation.value = result.foundation
       ports.planningWorldSeedPreview.value = null
       await ports.refreshWorkflow()
-      ports.notice('世界种子已采用为本书世界观；作者札记与体系开关均已保留')
+      ports.notice('世界种子已采用为本书世界观；资料卡与体系开关均已保留')
     } catch (error) {
       ports.planningWorldSeedPreview.value = null
       ports.notice(error?.message || '世界种子未能采用，请重新预览')
@@ -202,7 +202,7 @@ export function createPlanningAdoptionActions(ports) {
       ports.outlinePlanning.value = result.planning
       ports.planningVolumeOutlinePreview.value = null
       await ports.refreshWorkflow()
-      ports.notice(`第 ${preview.order} 卷候选卷纲已采用；请在大纲页复核并正式确认本卷`)
+      ports.notice(`第 ${preview.order} 卷候选卷纲已采用`)
     } catch (error) {
       ports.planningVolumeOutlinePreview.value = null
       ports.notice(error?.message || '候选卷纲未能采用，请重新预览')
@@ -248,7 +248,7 @@ export function createPlanningAdoptionActions(ports) {
       ports.outlinePlanning.value = result.planning
       ports.planningVolumeStructurePreview.value = null
       await ports.refreshWorkflow()
-      ports.notice('篇卷目录已经建立；卷纲正文仍是候选，请到大纲页复核并重新确认总纲')
+      ports.notice('卷名已经确认；现在可以到卷纲界面选择一卷或多卷生成 AI 卷纲')
     } catch (error) {
       ports.planningVolumeStructurePreview.value = null
       ports.notice(error?.message || '篇卷目录未能初始化，请重新预览')
@@ -295,7 +295,7 @@ export function createPlanningAdoptionActions(ports) {
       ports.outlinePlanning.value = result.planning
       ports.planningAdoptionPreview.value = null
       await ports.refreshWorkflow()
-      ports.notice('总纲候选已采用为正式总纲；仍需在大纲页核对并确认后，才能进入卷纲与章纲')
+      ports.notice('总纲候选已采用为正式总纲；下一步确认卷名，再到卷纲界面生成 AI 卷纲')
     } catch (error) {
       ports.planningAdoptionPreview.value = null
       ports.notice(error?.message || '总纲候选未能采用，请重新预览')

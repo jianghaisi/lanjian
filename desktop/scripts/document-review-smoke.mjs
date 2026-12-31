@@ -435,9 +435,7 @@ try {
       await api.chapters.update(second.id, { title: '切章保护目标', content: '第二章原正文。' })
       await api.outlines.placeChapter(second.id, 1)
       await api.chapterOutlines.update(second.id, '第二章纲。')
-      const stage = await api.outlines.createStage(1, '来信')
-      await api.outlines.updateStage(stage.stage.stage, '来信', '阶段开端\n\n\n阶段转折')
-      books.push({ ...project, chapter, stageId: stage.stage.stage })
+      books.push({ ...project, chapter })
     }
     return books
     } catch (error) { return { failure: error?.message || JSON.stringify(error) } }
@@ -669,26 +667,18 @@ try {
     if (target[0] === 'planning-chapter-1') await checkOutlineSaveConsumer(input, { workItemId: books[0].id, kind: 'chapter-outline', legacyId: 1 }, 'bound-outline', 'chapter-outlines:get')
     if (target[0] === 'open-planned-chapter-900') await checkOutlineSaveConsumer(input, { workItemId: books[0].id, kind: 'chapter-outline', legacyId: 900 }, 'standalone-outline', 'outlines:get-planned-chapter', true)
   }
-  await page.locator('[data-testid^="open-stage-"]').first().click()
-  await page.getByRole('textbox', { name: '当前阶段纲正文', exact: true }).waitFor()
+  await page.getByTestId('planning-volume-1').click()
+  await page.getByRole('textbox', { name: '当前卷纲正文', exact: true }).waitFor()
   assert.equal(await page.getByTestId('outline-undo').isDisabled(), true)
-  const stageTitle = page.getByRole('textbox', { name: '当前阶段名称', exact: true })
-  const originalStageTitle = await stageTitle.inputValue()
-  await stageTitle.fill('')
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  assert.equal(await stageTitle.inputValue(), '')
-  assert.equal(await page.getByTestId('save-outline-document').isDisabled(), true)
-  await page.getByTestId('outline-undo').click()
-  assert.equal(await stageTitle.inputValue(), originalStageTitle)
-  await sameEditor('outline', 'stage')
-  checks.push('volume/chapter/stage share full editor with isolated histories')
-  await annotate(page.getByRole('textbox', { name: '当前阶段纲正文', exact: true }), 'stage')
-  await checkOutlineSaveConsumer(page.getByRole('textbox', { name: '当前阶段纲正文', exact: true }), { workItemId: books[0].id, kind: 'stage', legacyId: books[0].stageId }, 'stage-outline', 'outlines:list')
+  await sameEditor('outline', 'volume')
+  checks.push('volume/chapter share full editor with isolated histories')
+  await annotate(page.getByRole('textbox', { name: '当前卷纲正文', exact: true }), 'volume')
+  await checkOutlineSaveConsumer(page.getByRole('textbox', { name: '当前卷纲正文', exact: true }), { workItemId: books[0].id, kind: 'volume', legacyId: 1 }, 'volume-outline', 'outlines:list')
   // More than one real persisted page: updating a late entry must not remove
   // the other expanded comments or keep a resolved comment selected for AI.
   const annotationFixture = await page.evaluate(async ({ workItemId, legacyId }) => {
     const api = window.novelDesktop.documentReview
-    const snapshot = await api.readSnapshot({ workItemId, kind: 'stage', legacyId })
+    const snapshot = await api.readSnapshot({ workItemId, kind: 'volume', legacyId })
     const ids = []
     for (let i = 1; i <= 55; i++) {
       const draft = await api.recoverDraft(snapshot.ref)
@@ -697,9 +687,9 @@ try {
       ids.push(annotation.id)
     }
     return { document: snapshot.ref, content: snapshot.content, id: ids[0] }
-  }, { workItemId: books[0].id, legacyId: books[0].stageId })
+  }, { workItemId: books[0].id, legacyId: 1 })
   await page.locator('[data-nav-leaf="total-outline"]').click()
-  await page.getByTestId(`open-stage-${books[0].stageId}`).click()
+  await page.getByTestId('planning-volume-1').click()
   await page.getByTestId('outline-annotations').click()
   const expandedAnnotations = page.getByTestId('annotation-panel')
   await page.waitForFunction(() => document.querySelectorAll('[data-annotation-card]').length === 50)

@@ -6,7 +6,7 @@ import '../../../assets/chronicle.css'
 defineProps<{ activeLeaf?: string }>()
 const emit = defineEmits<{ navigate: [id: string] }>()
 const pages = childrenForParent('chronicle')
-const subtitles: Record<string, string> = { 'event-timeline': 'STORY EVENTS', 'world-map': 'WORLD ATLAS' }
+const subtitles: Record<string, string> = { 'event-timeline': '正文实际发生', 'world-map': '按地点查看' }
 </script>
 
 <template>
@@ -17,9 +17,9 @@ const subtitles: Record<string, string> = { 'event-timeline': 'STORY EVENTS', 'w
         <i class="archive-index-mark" aria-hidden="true"></i><span><b>{{ page.label }}</b><small>{{ subtitles[page.id] }}</small></span><StudioIcon name="chevron-right" :size="13"/>
       </button>
     </nav>
-    <nav class="chronicle-sidebar-tools" aria-label="写作辅助工具"><p>写作工具 <span>TOOLS</span></p>
+    <nav class="chronicle-sidebar-tools" aria-label="辅助视图"><p>辅助视图</p>
       <button v-for="page in pages.filter(item => item.auxiliary)" :key="page.id" type="button" :title="page.description" :aria-current="activeLeaf === page.id ? 'page' : undefined" :data-testid="`timeline-mode-${page.target.timelineMode}`" @click="emit('navigate', page.id)"><StudioIcon :name="page.icon" :size="16"/><span>{{ page.label }}</span><span aria-hidden="true">↗</span></button>
     </nav>
-    <footer><span aria-hidden="true">—</span><p>在文字的废墟上，<br>我们重建更大的真实。</p><i aria-hidden="true">／</i><small>WRITE<br>ARCHIVE<br>IMAGINE<br>REPEAT.</small><span class="archive-footer-mark" aria-hidden="true"></span></footer>
+    <footer><span aria-hidden="true">—</span><span class="archive-footer-mark" aria-hidden="true"></span></footer>
   </aside>
 </template>

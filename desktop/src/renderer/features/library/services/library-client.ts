@@ -1,9 +1,9 @@
-import type { LibraryOutlineRequest, LibraryOutlinePreview } from '../../../../contracts/library/library-outline-preview'
 
 export const libraryClient = {
-  preview(input: LibraryOutlineRequest): Promise<LibraryOutlinePreview> {
+  async recentChapter(path: string): Promise<number | undefined> {
     const desktop = window.novelDesktop
-    if (!desktop?.projects.libraryOutlinePreview) return Promise.reject(new Error('目录预览需要新版桌面客户端，请重新启动应用后重试。'))
-    return desktop.projects.libraryOutlinePreview(input)
-  }
+    if (!desktop) throw new Error('桌面客户端尚未就绪')
+    const result = await desktop.projects.list()
+    return result.projects.find(project => project.path === path)?.manuscript.lastEditedChapter?.id
+  },
 }

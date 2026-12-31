@@ -2,7 +2,6 @@ import { AppError } from '../core/app-error'
 
 export const THINKING_LEVELS = ['default', 'low', 'medium', 'high'] as const
 export type ThinkingLevel = typeof THINKING_LEVELS[number]
-export const thinkingLevelLabels: Record<ThinkingLevel, string> = { default: '默认（由服务决定）', low: '低', medium: '中', high: '高' }
 
 export function decodeThinkingLevel(value: unknown): ThinkingLevel {
   if (typeof value !== 'string' || !THINKING_LEVELS.includes(value as ThinkingLevel)) {

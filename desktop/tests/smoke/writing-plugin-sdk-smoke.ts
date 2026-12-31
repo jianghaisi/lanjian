@@ -66,7 +66,6 @@ async function launch() {
   const page = await app.firstWindow()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForFunction(() => Boolean(window.novelDesktop?.fieldAssistant.runs), undefined, { timeout: 20000 })
-  await page.evaluate(async () => { await window.companionSettings!.update({ voice: { mute: true, textModel: false, preload: false } }) })
   stage('launched-with-optional-models-off')
   return page
 }

@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { integer, record, text, uuid } from '@lanjian/hosted-contracts'
 import * as d from '../../../../desktop/src/contracts/ipc'
-import { decodeFormalSkeletonPreviewArgs, decodeFormalSkeletonTokenArgs, decodeChapterEventAdoptionArgs } from '../../../../desktop/src/contracts/planning/ipc'
 import { decodeConfirmedImportCommitArgs } from '../../../../desktop/src/contracts/library/import-ipc'
 import * as review from '../../../../desktop/src/contracts/document-review/validation'
 import * as annotation from '../../../../desktop/src/contracts/document-review/annotation-validation'
@@ -35,8 +34,8 @@ export function registerDomainRoutes({ route, jobs }: Pick<HostedWritingRoutes, 
   route('GET', '/imports/recoveries', r => r.imports.recoverableManifests())
   route('GET', '/world-map', r => r.worldMap.read())
   route('PUT', '/world-map', (r, request) => r.worldMap.write(d.decodeWorldMapWriteArgs([privateInput(request.body, request.params.bookId!, r.root)])[0]))
-  route('GET', '/character-aliases', r => r.manuscripts.characterAliases(r.root))
-  route('PUT', '/character-aliases', (r, request) => r.manuscripts.replaceCharacterAliases(r.root, d.decodeCharacterAliasesArgs([request.body])[0]))
+  route('GET', '/character-aliases', async () => [])
+  route('PUT', '/character-aliases', async () => [])
   route('GET', '/character-state', r => r.workspace.characterState())
   route('GET', '/relations', r => r.manuscripts.storyEntityRelations(r.root))
   route('POST', '/relations', (r, request) => r.manuscripts.saveStoryEntityRelation(r.root, d.decodeStoryEntityRelationArgs([request.body])[0]))
@@ -57,20 +56,11 @@ export function registerDomainRoutes({ route, jobs }: Pick<HostedWritingRoutes, 
     return jobs.services(r).packages.previewVolumeOutlineAdoption(...d.decodePlanningVolumeOutlinePreviewArgs([p.proposalId, p.volume]))
   })
   route('POST', '/planning/volume-outline/adopt', (r, request) => jobs.services(r).packages.adoptVolumeOutline(d.decodePlanningVolumeOutlineAdoptionArgs([request.body])[0]))
-  route('POST', '/planning/skeleton/preview', (r, request) => {
-    const p = record(request.body, ['proposalId', 'volume'])
-    return jobs.services(r).packages.previewFormalSkeleton(...decodeFormalSkeletonPreviewArgs([p.proposalId, p.volume]))
-  })
-  route('POST', '/planning/skeleton/adopt', (r, request) => jobs.services(r).packages.adoptFormalSkeleton(decodeFormalSkeletonTokenArgs([record(request.body, ['token']).token])[0]))
   route('POST', '/planning/chapter/preview', (r, request) => {
     const p = record(request.body, ['proposalId', 'chapterId'])
-    return jobs.services(r).packages.previewChapterEvents(...d.decodePlanningChapterDetailAdoptionPreviewArgs([p.proposalId, p.chapterId]))
+    return jobs.services(r).packages.previewChapterDetailAdoption(...d.decodePlanningChapterDetailAdoptionPreviewArgs([p.proposalId, p.chapterId]))
   })
-  route('POST', '/planning/chapter-event/preview', (r, request) => {
-    const p = record(request.body, ['proposalId', 'chapterId', 'events'])
-    return jobs.services(r).packages.previewChapterEventAdoption(...decodeChapterEventAdoptionArgs([p.proposalId, p.chapterId, p.events]))
-  })
-  route('POST', '/planning/chapter-event/adopt', (r, request) => jobs.services(r).packages.adoptChapterEvent(decodeFormalSkeletonTokenArgs([record(request.body, ['token']).token])[0]))
+  route('POST', '/planning/chapter/adopt', (r, request) => jobs.services(r).packages.adoptChapterDetail(d.decodePlanningChapterDetailAdoptionArgs([request.body])[0]))
   route('POST', '/planning/characters/preview', (r, request) => jobs.services(r).packages.previewCharacterSeedAdoption(uuid(record(request.body, ['proposalId']).proposalId)))
   route('POST', '/planning/characters/adopt', (r, request) => jobs.services(r).packages.adoptCharacterSeeds(d.decodePlanningCharacterSeedAdoptionArgs([request.body])[0]))
   route('POST', '/planning/world/preview', (r, request) => jobs.services(r).packages.previewWorldSeedAdoption(uuid(record(request.body, ['proposalId']).proposalId)))

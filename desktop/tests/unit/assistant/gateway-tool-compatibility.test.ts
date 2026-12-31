@@ -100,6 +100,23 @@ test('a gateway rejection does not strip reasoning, change protocol or retry', a
   assert.deepEqual(paths, ['/v1/chat/completions'])
 })
 
+test('tool gateway may finish a complete JSON tool envelope without a terminal reason', async t => {
+  const { client, bodies } = await fixture(t, [{ status: 200, body: JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: 'call-json', type: 'function', function: { name: tool.function.name, arguments: '{"value":"雨夜"}' } }] } }] }) }])
+  const prepared = await client.prepareToolConversation('prose')
+  const result = await prepared.step([{ role: 'user', content: 'call tool' }], [tool], AbortSignal.timeout(5000))
+  assert.equal(result.toolCalls[0]?.id, 'call-json')
+  assert.equal(result.toolCalls[0]?.function.arguments, '{"value":"雨夜"}')
+  assert.equal(bodies.length, 1)
+})
+
+test('tool gateway may terminate a valid streamed tool call with DONE but no finish_reason', async t => {
+  const { client, bodies } = await fixture(t, [{ body: callStart + callEnd.replace(/,"finish_reason":"tool_calls"/, '') + done }])
+  const prepared = await client.prepareToolConversation('prose')
+  const result = await prepared.step([{ role: 'user', content: 'call tool' }], [tool], AbortSignal.timeout(5000), () => {})
+  assert.equal(result.toolCalls[0]?.id, 'call-1')
+  assert.equal(bodies.length, 1)
+})
+
 test('known official Chat restrictions still reject before any provider request', async () => {
   let requests = 0
   const config = { kind: 'openai-compatible' as const, connectionId: 'official', connectionName: 'official',

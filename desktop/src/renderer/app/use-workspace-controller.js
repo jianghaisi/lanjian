@@ -11,13 +11,11 @@ import { createManuscriptRecoveryStore } from '../features/manuscript/services/m
 import { createManuscriptRecoveryRefresh } from '../features/manuscript/services/manuscript-recovery-refresh'
 import { ManuscriptSaveQueue } from '../features/manuscript/services/manuscript-save-queue'
 import { useEditorPreferences } from '../features/manuscript/composables/editor-preferences'
-import { useCompanionBoot } from '../features/companion/composables/use-companion-boot'
 import { useLoadingPreferences } from './composables/useLoadingPreferences'
-import { createCompanionPreferences } from '../features/companion/composables/companion-preferences'
 import { useThemePreferences } from './composables/theme-preferences'
-import { useLibraryAppearance } from '../features/library/composables/library-appearance'
+import { librarySurfacesFor } from '../features/library/composables/library-appearance'
+import { themePaletteById } from './composables/theme-palettes'
 import { createAppNavigationActions } from './composables/create-navigation-actions.js'
-import { createCompanionInteractionActions } from '../features/companion/composables/create-interaction-actions.js'
 import { createManuscriptNavigationActions } from '../features/manuscript/composables/create-navigation-actions.js'
 import { createModelsConnectionOptionsActions } from '../features/models/composables/create-connection-options-actions.js'
 import { createAssistantNavigationActions } from '../features/assistant/composables/create-navigation-actions.js'
@@ -46,14 +44,18 @@ import { createAssistantApplicationActions } from '../features/assistant/composa
 import { createAssistantTasksActions } from '../features/assistant/composables/create-tasks-actions.js'
 import { createAssistantAdoptionActions } from '../features/assistant/composables/create-adoption-actions.js'
 import { createPlanningOutlinesActions } from '../features/planning/composables/create-outlines-actions.js'
+import { useOutlineAutosave } from '../features/planning/composables/use-outline-autosave.js'
 import { createTimelineEditingActions } from '../features/timeline/composables/create-editing-actions.js'
 import { createEventMigrationActions } from '../features/timeline/composables/create-migration-actions.js'
 import { createWorldbuildingFoundationActions } from '../features/worldbuilding/composables/create-foundation-actions.js'
+import { useFoundationAutosave } from '../features/worldbuilding/composables/use-foundation-autosave.js'
+import { useSourceAutosave } from '../features/worldbuilding/composables/use-source-autosave.js'
 import { createAssistantContextActions } from '../features/assistant/composables/create-context-actions.js'
 import { createCharactersEntitiesActions } from '../features/characters/composables/create-entities-actions.js'
 import { createAssistantPromptsActions } from '../features/assistant/composables/create-prompts-actions.js'
 import { createPlanningGenerationActions } from '../features/planning/composables/create-generation-actions.js'
 import { createPlanningAdoptionActions } from '../features/planning/composables/create-adoption-actions.js'
+import { useVolumeGeneration } from '../features/planning/composables/use-volume-generation.js'
 import { createWorldbuildingMaterialsActions } from '../features/worldbuilding/composables/create-materials-actions.js'
 import { createPlanningChapterOutlineActions } from '../features/planning/composables/create-chapter-outline-actions.js'
 import { createPlanningExpansionActions } from '../features/planning/composables/create-expansion-actions.js'
@@ -69,7 +71,6 @@ import { createModelsState } from '../features/models/composables/create-workspa
 import { createWorldbuildingState } from '../features/worldbuilding/composables/create-workspace-state.js'
 import { createAssistantState } from '../features/assistant/composables/create-workspace-state.js'
 import { createManuscriptState } from '../features/manuscript/composables/create-workspace-state.js'
-import { createCompanionState } from '../features/companion/composables/create-workspace-state.js'
 import { createPlanningState } from '../features/planning/composables/create-workspace-state.js'
 import { createTimelineState } from '../features/timeline/composables/create-workspace-state.js'
 import { createCharactersState } from '../features/characters/composables/create-workspace-state.js'
@@ -94,7 +95,6 @@ export function useWorkspaceController() {
     legacyLeafActivity,
     workspaceLeafTestId,
     openAppearanceSettings,
-    openCompanionSettings,
     openPlanningRequirement,
     openTaskCenter,
     toggleGuidance,
@@ -145,15 +145,6 @@ export function useWorkspaceController() {
     },
     get outlineMode() {
       return outlineMode
-    },
-    get stageOutlines() {
-      return stageOutlines
-    },
-    get selectedStage() {
-      return selectedStage
-    },
-    get openStageOutline() {
-      return openStageOutline
     },
     get active() {
       return active
@@ -251,9 +242,6 @@ export function useWorkspaceController() {
     get refreshStandaloneOutlineCatalog() {
       return refreshStandaloneOutlineCatalog
     },
-    get loadCharacterAliases() {
-      return loadCharacterAliases
-    },
     get autoBackupSettingsLoadGeneration() {
       return autoBackupSettingsLoadGeneration
     },
@@ -292,18 +280,6 @@ export function useWorkspaceController() {
     },
     get settingsSearch() {
       return settingsSearch
-    }
-  })
-
-  const { noteCompanionTyping } = createCompanionInteractionActions({
-    get companionTyping() {
-      return companionTyping
-    },
-    get companionQuietTimer() {
-      return companionQuietTimer
-    },
-    set companionQuietTimer(value) {
-      companionQuietTimer = value
     }
   })
 
@@ -401,6 +377,9 @@ export function useWorkspaceController() {
     },
     get selectWorkspaceLeaf() {
       return selectWorkspaceLeaf
+    },
+    get openBackgroundTask() {
+      return openBackgroundTask
     },
     get activeWorkspaceLeaf() {
       return activeWorkspaceLeaf
@@ -535,8 +514,8 @@ export function useWorkspaceController() {
       get loadCharacterLines() {
         return loadCharacterLines
       },
-      get ensureTimelineVolumeSelected() {
-        return ensureTimelineVolumeSelected
+      get loadStoryEntities() {
+        return loadStoryEntities
       },
       get loadForeshadowLedger() {
         return loadForeshadowLedger
@@ -625,15 +604,19 @@ export function useWorkspaceController() {
   const {
     loadCharacterLines,
     openCharacterAtlasChapter,
-    ensureTimelineVolumeSelected,
-    loadTimelineVolume,
-    openTimelineVolumeInOutline,
-    characterPointDetails,
-    volumeLineRange,
-    volumeLineStatus
+    characterPointDetails
   } = createTimelineProjectionsActions({
     get current() {
       return current
+    },
+    get active() {
+      return active
+    },
+    get timelineMode() {
+      return timelineMode
+    },
+    get desktop() {
+      return desktop
     },
     get characterLinesLoaded() {
       return characterLinesLoaded
@@ -686,35 +669,14 @@ export function useWorkspaceController() {
     get openQuickChapter() {
       return openQuickChapter
     },
-    get timelineVolumeCards() {
-      return timelineVolumeCards
-    },
-    get selectedTimelineVolume() {
-      return selectedTimelineVolume
-    },
     get selectedChapterVolume() {
       return selectedChapterVolume
-    },
-    get timelineVolumeContent() {
-      return timelineVolumeContent
-    },
-    get timelineVolumeGeneration() {
-      return timelineVolumeGeneration
-    },
-    set timelineVolumeGeneration(value) {
-      timelineVolumeGeneration = value
     },
     get active() {
       return active
     },
     get timelineMode() {
       return timelineMode
-    },
-    get timelineVolumeLoading() {
-      return timelineVolumeLoading
-    },
-    get timelineVolumeError() {
-      return timelineVolumeError
     },
     get openVolumeOutline() {
       return openVolumeOutline
@@ -831,6 +793,7 @@ export function useWorkspaceController() {
     get toast() {
       return toast
     },
+    get taskNotice() { return taskNotice },
     get busy() {
       return busy
     }
@@ -844,6 +807,7 @@ export function useWorkspaceController() {
     closeBookTab,
     openBackgroundTask,
     refreshProjects,
+    retryLibrary,
     chooseCreateFolder,
     openCreateProject,
     closeCreateProject,
@@ -853,6 +817,7 @@ export function useWorkspaceController() {
     openProject,
     openLibraryChapter,
     forgetProject,
+    renameProject,
     requestTrashProject,
     trashProject,
     openSystemTrash,
@@ -861,7 +826,10 @@ export function useWorkspaceController() {
     activateWorkItem,
     invalidateWorkspaceSnapshot
   } = createLibraryProjectsActions({
-    afterCreate: () => groupWorkspace.show(),
+    afterCreate: () => {
+      active.value = 'profile'
+      assistantOpen.value = true
+    },
     get openTxtImport() { return openTxtImport },
     get outlineStorageFeedback() { return outlineStorageFeedback },
     get refreshWorkflow() { return refreshWorkflow },
@@ -874,8 +842,8 @@ export function useWorkspaceController() {
     get sessionWorkspaceFields() {
       return { chapters, selectedId, chapterTitle, chapterContent, chapterOutline, chapterPlanning,
         lastSavedChapterOutline, totalOutline, lastSavedTotalOutline, selectedVolume, volumeOutline,
-        lastSavedVolumeOutline, stageOutlines, selectedStage, stageTitle, stageOutline,
-        lastSavedStageTitle, lastSavedStageOutline, standaloneOutlineEntries,
+        lastSavedVolumeOutline,
+        standaloneOutlineEntries,
         bookProfile, foundation, realms, powerSystem, cheatSystem, systemTemplate,
         profileSavedSnapshot, profileSaveProgress, ai, researchSettings, sqliteStorageStatus, migrationPreview,
         eventProjection, unifiedEvents, archivedUnifiedEvents, unifiedEventCandidates, timeline, canonicalEvents,
@@ -885,24 +853,25 @@ export function useWorkspaceController() {
         ideas, saveState, lastSavedAt, outlineMode, materialSection, preparationMode }
     },
     get openTaskCenter() { return openTaskCenter },
+    get planningJob() { return planningJob },
+    get planningRecoveryDraft() { return planningRecoveryDraft },
+    get planningStartError() { return planningStartError },
+    get planningProgressVisible() { return planningProgressVisible },
+    get recoverFailedPlanningDraft() { return recoverFailedPlanningDraft },
+    get discardFailedPlanningDraft() { return discardFailedPlanningDraft },
+    get applyPlanningRecoveryDraft() { return applyPlanningRecoveryDraft },
+    get handoffFailedPlanningDraft() { return handoffFailedPlanningDraft },
+    get pollAutomaticPlanning() { return pollAutomaticPlanning },
     get manuscriptEditor() { return manuscriptEditor },
     get sessionNavigation() { return ['outlineMode', 'materialSection', 'preparationMode'] },
     async restoreBookJobs(path) {
       const generation = workspaceRefreshGeneration
       const valid = () => current.value?.path === path && workspaceRefreshGeneration === generation
-      try {
-        const recent = await desktop.planning.recent()
-        if (!valid()) return
-        planningJob.value = recent[0] || null
-        if (planningJob.value?.status === 'running') pollAutomaticPlanning()
-      } catch (error) {
-        if (valid()) notice(error?.message || '谋篇恢复记录读取失败，原记录已保留')
-      }
       const tasks = await desktop.ai.backgroundTasks().catch(() => [])
       if (!valid()) return
       for (const [kind, field, read, poll] of [
         ['自动谋篇', planningJob, id => desktop.planning.job(id), pollAutomaticPlanning],
-        ['章节安排', planningSkeletonJob, id => desktop.planning.chapterSkeletonJob(id), pollPlanningChapterSkeleton],
+        ['生成卷名候选', planningJob, id => desktop.planning.job(id), pollAutomaticPlanning],
         ['详细章纲', planningDetailJob, id => desktop.planning.chapterDetailJob(id), pollPlanningChapterDetail]
       ]) {
         const task = tasks.find(task => task.bookPath === path && task.kind === kind && task.status === 'running')
@@ -910,7 +879,7 @@ export function useWorkspaceController() {
         const value = await read(task.taskId).catch(() => null)
         if (!valid()) return
         field.value = value
-        if (value) poll()
+        if (value) poll(kind === '生成卷名候选')
       }
     },
     get sessionFields() {
@@ -940,9 +909,6 @@ export function useWorkspaceController() {
     },
     get createErrors() {
       return createErrors
-    },
-    get createModelsPreview() {
-      return createModelsPreview
     },
     get createTrigger() {
       return createTrigger
@@ -979,6 +945,9 @@ export function useWorkspaceController() {
     },
     get workspaceOpening() {
       return workspaceOpening
+    },
+    get workspaceDirectoryHydrated() {
+      return workspaceDirectoryHydrated
     },
     get beginWorkspaceOpening() {
       return beginWorkspaceOpening
@@ -1058,29 +1027,11 @@ export function useWorkspaceController() {
     get selectedVolume() {
       return selectedVolume
     },
+    get outlineMode() {
+      return outlineMode
+    },
     get volumeOutline() {
       return volumeOutline
-    },
-    get stageOutlines() {
-      return stageOutlines
-    },
-    get selectedStage() {
-      return selectedStage
-    },
-    get stageTitle() {
-      return stageTitle
-    },
-    get stageOutline() {
-      return stageOutline
-    },
-    get lastSavedStageTitle() {
-      return lastSavedStageTitle
-    },
-    get lastSavedStageOutline() {
-      return lastSavedStageOutline
-    },
-    get stageDraftTitle() {
-      return stageDraftTitle
     },
     get lastSavedChapter() {
       return lastSavedChapter
@@ -1094,6 +1045,7 @@ export function useWorkspaceController() {
     get prepareOutlineLeave() {
       return prepareOutlineLeave
     },
+    get flushFoundationAutosave() { return () => foundationAutosave.flush(true) },
     get invalidateOutlineRead() {
       return invalidateOutlineRead
     },
@@ -1108,9 +1060,6 @@ export function useWorkspaceController() {
     },
     get cancelAutomaticPlanning() {
       return cancelAutomaticPlanning
-    },
-    get cancelPlanningChapterSkeleton() {
-      return cancelPlanningChapterSkeleton
     },
     get cancelPlanningChapterDetail() {
       return cancelPlanningChapterDetail
@@ -1127,8 +1076,53 @@ export function useWorkspaceController() {
     get workspaceLoadError() {
       return workspaceLoadError
     },
+    get taskNotice() {
+      return taskNotice
+    },
     get migrationPreview() {
       return migrationPreview
+    },
+    get plannedChapter() {
+      return plannedChapter
+    },
+    get materialSection() {
+      return materialSection
+    },
+    get timelineMode() {
+      return timelineMode
+    },
+    get bootError() {
+      return bootError
+    },
+    get loading() {
+      return loading
+    },
+    get totalOutline() {
+      return totalOutline
+    },
+    get lastSavedTotalOutline() {
+      return lastSavedTotalOutline
+    },
+    get lastSavedVolumeOutline() {
+      return lastSavedVolumeOutline
+    },
+    get chapterOutline() {
+      return chapterOutline
+    },
+    get lastSavedChapterOutline() {
+      return lastSavedChapterOutline
+    },
+    get openVolumeOutline() {
+      return openVolumeOutline
+    },
+    get openChapterFromOutlineCatalog() {
+      return openChapterFromOutlineCatalog
+    },
+    get outlineFullCatalog() {
+      return outlineFullCatalog
+    },
+    get selectTimelineMode() {
+      return selectTimelineMode
     }
   })
 
@@ -1141,9 +1135,6 @@ export function useWorkspaceController() {
       },
       get txtPreview() {
         return txtPreview
-      },
-      get txtMaterialPreview() {
-        return txtMaterialPreview
       },
       get importManifest() {
         return importManifest
@@ -1303,6 +1294,7 @@ export function useWorkspaceController() {
   const { resetWorkItemTransientState, loadWorkspace } = createLibraryWorkspaceLoadingActions({
     get findingHistory() { return findingHistory },
     get outlinePlanning() { return outlinePlanning },
+    get workspaceDirectoryHydrated() { return workspaceDirectoryHydrated },
     get resetPlannedChapter() {
       return resetPlannedChapter
     },
@@ -1344,27 +1336,6 @@ export function useWorkspaceController() {
     },
     get selectedId() {
       return selectedId
-    },
-    get stageOutlines() {
-      return stageOutlines
-    },
-    get selectedStage() {
-      return selectedStage
-    },
-    get stageTitle() {
-      return stageTitle
-    },
-    get stageOutline() {
-      return stageOutline
-    },
-    get lastSavedStageTitle() {
-      return lastSavedStageTitle
-    },
-    get lastSavedStageOutline() {
-      return lastSavedStageOutline
-    },
-    get stageDraftTitle() {
-      return stageDraftTitle
     },
     get chapterTitle() {
       return chapterTitle
@@ -1546,15 +1517,6 @@ export function useWorkspaceController() {
     get selectedCharacterLineId() {
       return selectedCharacterLineId
     },
-    get selectedTimelineVolume() {
-      return selectedTimelineVolume
-    },
-    get timelineVolumeContent() {
-      return timelineVolumeContent
-    },
-    get timelineVolumeLoading() {
-      return timelineVolumeLoading
-    },
     get foreshadowLedger() {
       return foreshadowLedger
     },
@@ -1570,9 +1532,6 @@ export function useWorkspaceController() {
     get clearPlanningPoll() {
       return clearPlanningPoll
     },
-    get clearPlanningSkeletonPoll() {
-      return clearPlanningSkeletonPoll
-    },
     get clearPlanningDetailPoll() {
       return clearPlanningDetailPoll
     },
@@ -1582,12 +1541,6 @@ export function useWorkspaceController() {
     get planningJob() {
       return planningJob
     },
-    get planningSkeletonJob() {
-      return planningSkeletonJob
-    },
-    get planningSkeletonStatus() {
-      return planningSkeletonStatus
-    },
     get planningDetailJob() {
       return planningDetailJob
     },
@@ -1596,6 +1549,18 @@ export function useWorkspaceController() {
     },
     get planningDraft() {
       return planningDraft
+    },
+    get totalOutline() {
+      return totalOutline
+    },
+    get assistantOpen() {
+      return assistantOpen
+    },
+    get globalAssistantHost() {
+      return globalAssistantHost
+    },
+    get saveOutline() {
+      return saveOutline
     },
     get planningAdoptionPreview() {
       return planningAdoptionPreview
@@ -1732,6 +1697,9 @@ export function useWorkspaceController() {
     get selectedVolume() {
       return selectedVolume
     },
+    get outlineMode() {
+      return outlineMode
+    },
     get volumeOutline() {
       return volumeOutline
     },
@@ -1780,6 +1748,9 @@ export function useWorkspaceController() {
     get foundation() {
       return foundation
     },
+    get addCharacter() { return addCharacter },
+    get removeCharacter() { return removeCharacter },
+    get updateCharacter() { return updateCharacter },
     get bookProfile() {
       return bookProfile
     },
@@ -1870,6 +1841,9 @@ export function useWorkspaceController() {
     get sourceCards() {
       return sourceCards
     },
+    get selectedSourceId() { return selectedSourceId },
+    get creatingSource() { return creatingSource },
+    get sourceDraft() { return sourceDraft },
     get canonicalEvents() {
       return canonicalEvents
     },
@@ -1902,6 +1876,30 @@ export function useWorkspaceController() {
     },
     get runAutomaticBackup() {
       return runAutomaticBackup
+    },
+    get lastSavedChapter() {
+      return lastSavedChapter
+    },
+    set lastSavedChapter(value) {
+      lastSavedChapter = value
+    },
+    get suppressManuscriptAutosave() {
+      return suppressManuscriptAutosave
+    },
+    set suppressManuscriptAutosave(value) {
+      suppressManuscriptAutosave = value
+    },
+    get saveState() {
+      return saveState
+    },
+    get chapterOutline() {
+      return chapterOutline
+    },
+    get lastSavedChapterOutline() {
+      return lastSavedChapterOutline
+    },
+    get active() {
+      return active
     }
   })
 
@@ -2040,6 +2038,9 @@ export function useWorkspaceController() {
     get selectedVolume() {
       return selectedVolume
     },
+    get outlineMode() {
+      return outlineMode
+    },
     get volumeOutline() {
       return volumeOutline
     },
@@ -2164,9 +2165,6 @@ export function useWorkspaceController() {
     },
     get totalOutline() {
       return totalOutline
-    },
-    get planningSkeletonStatus() {
-      return planningSkeletonStatus
     },
     get planningDetailStatuses() {
       return planningDetailStatuses
@@ -2340,6 +2338,9 @@ export function useWorkspaceController() {
     },
     get selectedId() {
       return selectedId
+    },
+    get active() {
+      return active
     },
     get flushChapterSaveSafely() {
       return flushChapterSaveSafely
@@ -2910,12 +2911,14 @@ export function useWorkspaceController() {
     announceManuscriptHistory,
     previewWritingAgentContext,
     runWritingAgent,
+    polishReviewFindings,
     pollWritingAgentTask,
     cancelWritingAgentTask,
     pauseWritingAgentTask,
     resumeWritingAgentTask,
     retryWritingAgentTask,
     dismissWritingAgentTask,
+    draftChapterDirectly,
     loadTaskCenter,
     openTaskCenterItem,
     handleTaskCenterAction
@@ -2992,6 +2995,15 @@ export function useWorkspaceController() {
     get chapterContent() {
       return chapterContent
     },
+    get commitWritingAgentApplication() {
+      return commitWritingAgentApplication
+    },
+    get flushChapterSaveSafely() {
+      return flushChapterSaveSafely
+    },
+    get lastSavedChapter() {
+      return lastSavedChapter
+    },
     get writingAgentContextPreview() {
       return writingAgentContextPreview
     },
@@ -3033,6 +3045,10 @@ export function useWorkspaceController() {
     },
     get refreshOutlineExpansions() {
       return refreshOutlineExpansions
+    },
+    get applyWritingAgentTurn() {
+      // 这个函数在本对象之后才声明；getter 把读取推迟到真正采用候选的那一刻。
+      return applyWritingAgentTurn
     }
   })
 
@@ -3128,26 +3144,16 @@ export function useWorkspaceController() {
     insertOutlineTemplate,
     saveOutline,
     openVolumeOutline,
-    refreshStageOutlines,
-    openStageOutline,
-    createOutlineStage,
-    saveStageOutline,
     saveVolumeOutline,
-    acknowledgePlanningReview,
-    confirmPlanningOutline,
     saveChapterOutline,
     acceptRecoveredChapterOutline,
-    confirmChapterOutline,
     setChapterPlacement,
-    setChapterStage,
     chapterPosition,
     reorderSelectedChapter,
-    eventVolume,
-    eventPlacementValue,
     eventPlacementLabel,
-    setEventPlacement,
-    createOutlineVolume,
     renameOutlineVolume,
+    deleteOutlineVolume,
+    deletePlannedChapterOutline,
     generateChapterOutline
   } = createPlanningOutlinesActions({
     get manuscriptEditor() {
@@ -3174,9 +3180,6 @@ export function useWorkspaceController() {
     get selectedVolume() {
       return selectedVolume
     },
-    get selectedStage() {
-      return selectedStage
-    },
     get selectedId() {
       return selectedId
     },
@@ -3191,12 +3194,6 @@ export function useWorkspaceController() {
     },
     get volumeOutline() {
       return volumeOutline
-    },
-    get stageTitle() {
-      return stageTitle
-    },
-    get stageOutline() {
-      return stageOutline
     },
     get chapterOutline() {
       return chapterOutline
@@ -3228,6 +3225,8 @@ export function useWorkspaceController() {
     get busy() {
       return busy
     },
+    get autosaveEnabled() { return bookProfile.value.autosaveEnabled !== false },
+    get flushOutlineAutosave() { return flushOutlineAutosave },
     get planningOutlineDirty() {
       return planningOutlineDirty
     },
@@ -3237,17 +3236,14 @@ export function useWorkspaceController() {
     get outlineLeavePending() {
       return outlineLeavePending
     },
+    get outlineSaveRace() {
+      return outlineSaveRace
+    },
     get lastSavedTotalOutline() {
       return lastSavedTotalOutline
     },
     get lastSavedVolumeOutline() {
       return lastSavedVolumeOutline
-    },
-    get lastSavedStageOutline() {
-      return lastSavedStageOutline
-    },
-    get lastSavedStageTitle() {
-      return lastSavedStageTitle
     },
     get lastSavedChapterOutline() {
       return lastSavedChapterOutline
@@ -3315,12 +3311,6 @@ export function useWorkspaceController() {
     get selectWorkspaceLeaf() {
       return selectWorkspaceLeaf
     },
-    get stageOutlines() {
-      return stageOutlines
-    },
-    get stageDraftTitle() {
-      return stageDraftTitle
-    },
     get planningOutlineReview() {
       return planningOutlineReview
     },
@@ -3332,9 +3322,6 @@ export function useWorkspaceController() {
     },
     get chapterOrderIssue() {
       return chapterOrderIssue
-    },
-    get selectedChapterStage() {
-      return selectedChapterStage
     },
     get selectedChapterVolume() {
       return selectedChapterVolume
@@ -3355,7 +3342,9 @@ export function useWorkspaceController() {
     updateChronicleField,
     removeTimelineEvent,
     moveTimelineEvent,
+    cancelTimelineCandidates,
     generateTimelineCandidates,
+    draftPlanChronicle,
     adoptTimelineCandidate,
     discardTimelineCandidate,
     reviewCanonicalEvents,
@@ -3445,12 +3434,19 @@ export function useWorkspaceController() {
 
   const {
     addRealm,
-    saveRealms,
-    saveSystemTemplate,
+    addCharacter,
+    removeCharacter,
+    updateCharacter,
     saveFoundation,
     saveBookProfile,
     saveWritingPreferences,
-    generateFoundationDraft
+    generateFoundationDraft,
+    generateFoundationSection,
+    cancelFoundationSection,
+    handoffFailedFoundationSection,
+    closeFoundationSectionProgress,
+    acceptFoundationSection,
+    discardFoundationSection
   } = createWorldbuildingFoundationActions({
     get realms() {
       return realms
@@ -3470,6 +3466,9 @@ export function useWorkspaceController() {
     get foundation() {
       return foundation
     },
+    get foundationSectionDraft() { return foundationSectionDraft },
+    get foundationSectionProgressVisible() { return foundationSectionProgressVisible },
+    get foundationSectionError() { return foundationSectionError },
     get refreshWorkflow() {
       return refreshWorkflow
     },
@@ -3505,6 +3504,17 @@ export function useWorkspaceController() {
     },
     get foundationDraft() {
       return foundationDraft
+    },
+    get foundationSectionDraft() {
+      return foundationSectionDraft
+    },
+    get foundationSectionRunning() {
+      return foundationSectionRunning
+    },
+    get foundationSectionProgressVisible() { return foundationSectionProgressVisible },
+    get foundationGenerationPreview() { return foundationGenerationPreview },
+    get notice() {
+      return notice
     }
   })
 
@@ -3532,66 +3542,6 @@ export function useWorkspaceController() {
         return refreshWorkflow
       }
     })
-
-  const {
-    loadCharacterAliases,
-    editCharacterAliases,
-    saveCharacterAliases,
-    loadStoryEntities,
-    editStoryEntity,
-    saveStoryEntity,
-    saveStoryEntityRelation,
-    appendResourceLedgerEntry
-  } = createCharactersEntitiesActions({
-    get current() {
-      return current
-    },
-    get desktop() {
-      return desktop
-    },
-    get characterAliases() {
-      return characterAliases
-    },
-    get characterAliasesLoaded() {
-      return characterAliasesLoaded
-    },
-    get characterAliasDraft() {
-      return characterAliasDraft
-    },
-    get notice() {
-      return notice
-    },
-    get guard() {
-      return guard
-    },
-    get storyEntities() {
-      return storyEntities
-    },
-    get storyEntityRelations() {
-      return storyEntityRelations
-    },
-    get resourceLedger() {
-      return resourceLedger
-    },
-    get resourceLedgerDraft() {
-      return resourceLedgerDraft
-    },
-    get storyEntitiesLoaded() {
-      return storyEntitiesLoaded
-    },
-    get storyEntityDraft() {
-      return storyEntityDraft
-    },
-    get refreshWorkflow() {
-      return refreshWorkflow
-    },
-    get storyRelationDraft() {
-      return storyRelationDraft
-    },
-    get plainDto() {
-      return plainDto
-    }
-  })
 
   const { handleBookGenreChange, syncPromptDraft, selectPromptTask, savePromptOverride, resetPromptOverride } =
     createAssistantPromptsActions({
@@ -3636,14 +3586,16 @@ export function useWorkspaceController() {
   const {
     clearPlanningPoll,
     startAutomaticPlanning,
-  resumeAutomaticPlanning,
-  inspectPlanningResult,
-  listPlanningHistory,
-  selectPlanningHistory,
+    startVolumePlan,
     handleTotalOutlineAi,
+    chooseTotalOutlineDraft,
     pollAutomaticPlanning,
     cancelAutomaticPlanning,
     discardPlanningProposal,
+    recoverFailedPlanningDraft,
+    discardFailedPlanningDraft,
+    handoffFailedPlanningDraft,
+    applyPlanningRecoveryDraft,
     recoverDamagedPlanningDraft,
     recoverDamagedPromptProfile,
     clearPlanningDraftSave,
@@ -3654,31 +3606,33 @@ export function useWorkspaceController() {
     markPlanningVolumeStructureEdited,
     markPlanningVolumeOutlineEdited,
     invalidatePlanningOutlinesFromFoundation,
-    markPlanningSkeletonUpstreamChanged,
     markPlanningDetailsStale,
-    markPlanningSkeletonEdited,
-    updateSkeletonCharacters,
     markPlanningChapterDetailEdited,
     updatePlanningChapterDetailList,
-    clearPlanningSkeletonPoll,
-    startPlanningChapterSkeleton,
-    pollPlanningChapterSkeleton,
-    cancelPlanningChapterSkeleton,
     clearPlanningDetailPoll,
+    autoAdoptChapterDetail,
     startPlanningChapterDetail,
+    requestPlanningChapterDetail,
+    choosePlanningChapterDetail,
     pollPlanningChapterDetail,
     cancelPlanningChapterDetail,
     openPlanningChapterDetailAdoption,
     confirmPlanningChapterDetailAdoption,
-    refreshJointChapterAdoption,
     markPlanningCharacterSeedsEdited,
     markPlanningWorldSeedEdited,
     markPlanningPowerSystemEdited,
     markPlanningCheatSystemEdited
   } = createPlanningGenerationActions({
     get current() { return current },
+    get totalOutline() { return totalOutline },
+    get openVolumeOutline() { return openVolumeOutline },
+    get refreshWorkflow() { return refreshWorkflow },
+    get assistantOpen() { return assistantOpen },
+    get globalAssistantHost() { return globalAssistantHost },
+    get saveOutline() { return saveOutline },
     get workspaceRequests() { return workspaceRequests },
     get selectWorkspaceLeaf() { return selectWorkspaceLeaf },
+    get selectActivity() { return selectActivity },
     get workspaceRefreshGeneration() { return workspaceRefreshGeneration },
     get planningPollTimer() {
       return planningPollTimer
@@ -3707,11 +3661,28 @@ export function useWorkspaceController() {
     get planningJob() {
       return planningJob
     },
+    get planningGenerationPreview() { return planningGenerationPreview },
+    get planningDetailGenerationPreview() { return planningDetailGenerationPreview },
+    get planningRecoveryDraft() {
+      return planningRecoveryDraft
+    },
+    get planningStartState() {
+      return planningStartState
+    },
+    get planningStartError() {
+      return planningStartError
+    },
+    get planningConfigOpen() {
+      return planningConfigOpen
+    },
     get guard() {
       return guard
     },
     get planningRunning() {
       return planningRunning
+    },
+    get planningProgressVisible() {
+      return planningProgressVisible
     },
     get planningDraft() {
       return planningDraft
@@ -3779,23 +3750,8 @@ export function useWorkspaceController() {
     set planningDraftSaveQueue(value) {
       planningDraftSaveQueue = value
     },
-    get planningSkeletonStatus() {
-      return planningSkeletonStatus
-    },
     get planningDetailStatuses() {
       return planningDetailStatuses
-    },
-    get planningSkeletonPollTimer() {
-      return planningSkeletonPollTimer
-    },
-    set planningSkeletonPollTimer(value) {
-      planningSkeletonPollTimer = value
-    },
-    get planningSkeletonRunning() {
-      return planningSkeletonRunning
-    },
-    get planningSkeletonJob() {
-      return planningSkeletonJob
     },
     get suppressNextPlanningDraftSave() {
       return suppressNextPlanningDraftSave
@@ -3817,6 +3773,9 @@ export function useWorkspaceController() {
     },
     get planningAdoptionBusy() {
       return planningAdoptionBusy
+    },
+    get planningOutlineChoiceOpen() {
+      return planningOutlineChoiceOpen
     },
     get planningChapterDetailPreview() {
       return planningChapterDetailPreview
@@ -3937,10 +3896,17 @@ export function useWorkspaceController() {
     }
   })
 
+  let selectedSource = ref(null)
+  let sourceAutosave = { state: ref('idle'), issue: ref(''), flush: async () => false }
+
   const {
     applyFoundationDraft,
     saveResearchSettings,
     runResearch,
+    continueResearch,
+    pauseResearch,
+    cancelResearch,
+    closeResearchProgress,
     addResearchToMaterials,
     resetSourceDraft,
     resetIdeaDraft,
@@ -3948,9 +3914,12 @@ export function useWorkspaceController() {
     chooseMaterialSection,
     openSourceCard,
     startSourceCard,
+    cancelSourceCard,
     saveSourceCard,
     beginEventCandidate,
-    sourceOriginLabel
+    beginEventCandidateFromIdea,
+    sourceOriginLabel,
+    deleteSourceCard
   } = createWorldbuildingMaterialsActions({
     get foundationDraft() {
       return foundationDraft
@@ -3985,6 +3954,12 @@ export function useWorkspaceController() {
     get researchQuery() {
       return researchQuery
     },
+    get researchProgress() {
+      return researchProgress
+    },
+    get researchContinuation() {
+      return researchContinuation
+    },
     get plainDto() {
       return plainDto
     },
@@ -3996,6 +3971,15 @@ export function useWorkspaceController() {
     },
     get sourceDraft() {
       return sourceDraft
+    },
+    get sourceDiscardOpen() {
+      return sourceDiscardOpen
+    },
+    get requestSourceDiscard() {
+      return requestSourceDiscard
+    },
+    get resolveSourceDiscard() {
+      return resolveSourceDiscard
     },
     get ideaGenerationSource() {
       return ideaGenerationSource
@@ -4015,8 +3999,22 @@ export function useWorkspaceController() {
     get ideaDraft() {
       return ideaDraft
     },
+    get selectedIdeaId() { return selectedIdeaId },
+    get creatingIdea() { return creatingIdea },
     get sourceDraftDirty() {
       return sourceDraftDirty
+    },
+    get sourceSaveState() {
+      return sourceAutosave.state
+    },
+    get sourceSaveIssue() {
+      return sourceAutosave.issue
+    },
+    get flushSourceSave() {
+      return sourceAutosave.flush
+    },
+    get retrySourceSave() {
+      return () => sourceAutosave.flush(true)
     },
     get materialSection() {
       return materialSection
@@ -4045,17 +4043,11 @@ export function useWorkspaceController() {
     resetPlannedChapter,
     refreshStandaloneOutlineCatalog,
     openPlannedChapter,
-    flushPlannedChapterSave,
+    flushPlannedChapterSave: flushPlannedChapterSaveManual,
     startPlannedChapter,
     reloadPlannedChapter,
     openTotalOutline,
     loadPlannedOutlineRecovery,
-    refreshOutlineRecoveryShelf,
-    openOutlineRecoveryShelf,
-    openShelfOutline,
-    discardShelfRecovery,
-    restorePlannedOutlineRecovery,
-    discardPlannedOutlineRecovery
   } = createPlanningChapterOutlineActions({
     get outlineEditor() { return outlineEditor },
     get outlineRecoveryDrafts() {
@@ -4112,9 +4104,6 @@ export function useWorkspaceController() {
     get desktop() {
       return desktop
     },
-    get stageOutlines() {
-      return stageOutlines
-    },
     get active() {
       return active
     },
@@ -4149,16 +4138,26 @@ export function useWorkspaceController() {
       return selectChapter
     }
   })
+  const flushOutlineAutosave = savingNotice => {
+    outlineSaveRace.value = savingNotice || ''
+    return outlineAutosave.flush()
+  }
+  const flushPlannedChapterSave = () => bookProfile.value.autosaveEnabled !== false &&
+    outlineMode.value === 'plannedChapter' && !plannedOutlineRecovery.value
+      ? flushOutlineAutosave() : flushPlannedChapterSaveManual()
+  const saveCurrentOutlineImmediately = () => {
+    if (outlineAutosave.recoveryNeedsManual.value) return outlineAutosave.saveRecoveredDraft()
+    if (bookProfile.value.autosaveEnabled !== false && ['total', 'volume', 'chapter', 'plannedChapter'].includes(outlineMode.value))
+      return flushOutlineAutosave()
+    if (outlineMode.value === 'total') return saveOutline()
+    if (outlineMode.value === 'volume') return saveVolumeOutline()
+    if (outlineMode.value === 'plannedChapter') return flushPlannedChapterSaveManual()
+    return saveChapterOutline()
+  }
 
   const {
     closeOutlineExpansion,
-    openOutlineExpansion,
     refreshOutlineExpansions,
-    runOutlineExpansion,
-    retryOutlineExpansion,
-    previewOutlineExpansionAdoption,
-    reloadOutlineExpansionView,
-    adoptOutlineExpansion
   } = createPlanningExpansionActions({
     get expansionGeneration() {
       return expansionGeneration
@@ -4220,9 +4219,6 @@ export function useWorkspaceController() {
     get refreshStandaloneOutlineCatalog() {
       return refreshStandaloneOutlineCatalog
     },
-    get stageOutlines() {
-      return stageOutlines
-    },
     get refreshWorkflow() {
       return refreshWorkflow
     }
@@ -4239,9 +4235,9 @@ export function useWorkspaceController() {
     retryIdeaGeneration,
     editIdeaGenerationOption,
     startIdea,
+    cancelIdeaCreation,
     saveIdea,
-    promoteIdeaToWorldRule,
-    promoteIdeaToSummary
+    deleteIdea
   } = createPlanningIdeasActions({
     get ideaDraftDirty() {
       return ideaDraftDirty
@@ -4644,14 +4640,13 @@ export function useWorkspaceController() {
     loading,
     busy,
     toast,
+    taskNotice,
     current,
     showCreate,
     showTxtImport,
     showRevisions,
     showDeleteConfirm,
     guidancePopover,
-    profileStatus,
-    profileStatusLabel,
     showCharacterConflicts,
     removedAiConnectionIds,
     wordCount,
@@ -4664,7 +4659,6 @@ export function useWorkspaceController() {
     globalAssistantHost,
     studioStyle,
     proseReady,
-    effectiveModel,
     effectiveConnectionId,
     oneOffConnections,
     recoverableWritingAgentTasks,
@@ -4687,7 +4681,6 @@ export function useWorkspaceController() {
     pendingCharacterConflicts,
     literaryStyleFindings,
     visibleWritingAgentTurns,
-    groupedCharacterAliases,
     approvedResourceEntities
   } = createAppState({
     get materialSection() {
@@ -4798,9 +4791,6 @@ export function useWorkspaceController() {
     get chapterPlanning() {
       return chapterPlanning
     },
-    get characterAliases() {
-      return characterAliases
-    },
     get storyEntities() {
       return storyEntities
     }
@@ -4818,7 +4808,6 @@ export function useWorkspaceController() {
     recentlyTrashedProject,
     txtImportEntry,
     txtPreview,
-    txtMaterialPreview,
     importManifest,
     manifestRoles,
     manifestChapterSelections,
@@ -4893,7 +4882,6 @@ export function useWorkspaceController() {
 
   const {
     modelSettingsDirty,
-    createModelsPreview,
     partialCreation,
     importModelsPreview,
     partialImportCreation,
@@ -4925,16 +4913,25 @@ export function useWorkspaceController() {
     foundation,
     bookProfile,
     foundationDraft,
+    foundationSectionDraft,
+    foundationSectionRunning,
+    foundationSectionProgressVisible,
+    foundationSectionError,
+    foundationGenerationPreview,
     researchSettings,
     researchResult,
+    researchProgress,
+    researchContinuation,
     researchQuery,
     sourceCards,
     materialSection,
     materialSearch,
     creatingSource,
     sourceDraft,
+    sourceDiscardOpen,
+    requestSourceDiscard,
+    resolveSourceDiscard,
     materialSectionInfo,
-    foundationMissing,
     foundationReady,
     researchSourcesIssue,
     researchEventsIssue,
@@ -4973,7 +4970,6 @@ export function useWorkspaceController() {
     bookSubgenreOptions,
     assistantAvailable,
     embeddedWritingAgent,
-    writingAgentModelChoices,
     activeWritingAgentTask,
     promptDraftDirty
   } = createAssistantState({
@@ -5026,7 +5022,6 @@ export function useWorkspaceController() {
     chapterContent,
     chapterOutline,
     selectedCharacterLineId,
-    selectedTimelineVolume,
     selectedPromptTask,
     chapterDerivatives,
     selectedIdeaGenerations,
@@ -5062,18 +5057,14 @@ export function useWorkspaceController() {
     revisionDiffSummary,
     selectedEventSource,
     selectedCharacterLine,
-    selectedTimelineVolumeMeta,
-    selectedSource,
+    selectedSource: manuscriptSelectedSource,
     selectedIdea,
     selectedIdeaSourceOption,
     selectedChapterVolume,
-    selectedChapterStage,
     selectedChapterRecord,
     selectedChapterPosition,
     chapterDerivativeEntries,
     chapterOutlineDirty,
-    chapterReview,
-    chapterReviewLabel,
     chapterCardAdoptionFields,
     selectedResourceBalance,
     selectedResourceEntries
@@ -5111,9 +5102,6 @@ export function useWorkspaceController() {
     get characterAtlasCards() {
       return characterAtlasCards
     },
-    get timelineVolumeCards() {
-      return timelineVolumeCards
-    },
     get ideas() {
       return ideas
     },
@@ -5123,9 +5111,6 @@ export function useWorkspaceController() {
     get outlinePlanning() {
       return outlinePlanning
     },
-    get stageOutlines() {
-      return stageOutlines
-    },
     get resourceLedger() {
       return resourceLedger
     },
@@ -5134,31 +5119,29 @@ export function useWorkspaceController() {
     }
   })
 
-  const { companionTyping, companionComposing, companionTask } = createCompanionState({
-    get activeWritingAgentTask() {
-      return activeWritingAgentTask
-    },
-    get writingAgentTasks() {
-      return writingAgentTasks
-    },
-    get current() {
-      return current
-    },
-    get selectedId() {
-      return selectedId
+  selectedSource = manuscriptSelectedSource
+
+  sourceAutosave = useSourceAutosave({
+    current,
+    selectedSource,
+    sourceDraft,
+    paused: sourceDiscardOpen,
+    save: async ({ path, source, draft }) => {
+      if (current.value?.path !== path) return null
+      const payload = source.sourceType === 'manual'
+        ? { title: draft.title, excerpt: draft.excerpt, userNotes: draft.userNotes }
+        : { title: draft.title, userNotes: draft.userNotes }
+      const saved = await desktop.research.updateSource(source.id, plainDto(payload))
+      if (current.value?.path !== path) return null
+      const index = sourceCards.value.findIndex(item => item.id === saved.id)
+      if (index >= 0) sourceCards.value.splice(index, 1, saved)
+      return saved
     }
   })
 
   const {
     totalOutline,
     volumeOutline,
-    stageOutlines,
-    selectedStage,
-    stageTitle,
-    stageOutline,
-    lastSavedStageTitle,
-    lastSavedStageOutline,
-    stageDraftTitle,
     outlineMode,
     outlineInspectorOpen,
     selectedVolume,
@@ -5167,10 +5150,16 @@ export function useWorkspaceController() {
     outlineLeaveDialog,
     outlineVolumeDialog,
     outlineLeavePending,
+    outlineSaveRace,
+    planningStartState,
+    planningStartError,
+    planningConfigOpen,
+    planningProgressVisible,
     outlineLoading,
     outlineOpenError,
     lastPlanningLeaf,
     planningJob,
+    planningRecoveryDraft,
     planningDraft,
     planningDraftSaveState,
     planningAdoptionPreview,
@@ -5182,9 +5171,11 @@ export function useWorkspaceController() {
     planningPowerSystemPreview,
     planningCheatSystemPreview,
     planningAdoptionBusy,
-    planningSkeletonJob,
-    planningSkeletonStatus,
+    planningOutlineChoiceOpen,
+    planningGenerationPreview,
+    planningDetailGenerationPreview,
     planningDetailJob,
+    chapterDetailChoice,
     planningDetailStatuses,
     ideas,
     ideaGenerations,
@@ -5227,11 +5218,9 @@ export function useWorkspaceController() {
     outlineStorageKey,
     outlineStorageDescription,
     planningRunning,
-    planningSkeletonRunning,
     planningDetailRunning,
     planningTotalConfirmed,
     planningVolumesConfirmed,
-    planningSkeletonVolumes,
     planningDetailCandidates,
     planningFoundationAdoptedCount,
     planningFoundationReady,
@@ -5241,14 +5230,10 @@ export function useWorkspaceController() {
     planningStageLabel,
     ideaDraftDirty,
     selectedVolumeMeta,
-    selectedStageMeta,
-    selectedVolumeStages,
     outlineFullCatalog,
     planningOutlineReview,
     planningOutlineApproval,
     planningOutlineDirty,
-    planningReviewLabel,
-    planningApprovalLabel
   } = createPlanningState({
     get workflowStatus() {
       return workflowStatus
@@ -5298,9 +5283,6 @@ export function useWorkspaceController() {
     expandedTimelineEntry,
     timelineAiCandidates,
     timelineAiGenerating,
-    timelineVolumeContent,
-    timelineVolumeLoading,
-    timelineVolumeError,
     canonicalEvents,
     eventProjection,
     unifiedEvents,
@@ -5312,8 +5294,7 @@ export function useWorkspaceController() {
     eventMigrationError,
     eventDraft,
     approvedEvents,
-    timelineEntryCount,
-    timelineVolumeCards
+    timelineEntryCount
   } = createTimelineState({
     get outlinePlanning() {
       return outlinePlanning
@@ -5358,9 +5339,6 @@ export function useWorkspaceController() {
     foreshadowLedgerLoaded,
     selectedForeshadowId,
     foreshadowDraft,
-    characterAliases,
-    characterAliasDraft,
-    characterAliasesLoaded,
     storyEntities,
     storyEntityRelations,
     storyEntitiesLoaded,
@@ -5383,6 +5361,54 @@ export function useWorkspaceController() {
     },
     get allCharacterFindings() {
       return allCharacterFindings
+    }
+  })
+
+  const {
+    loadStoryEntities,
+    editStoryEntity,
+    saveStoryEntity,
+    saveStoryEntityRelation,
+    appendResourceLedgerEntry
+  } = createCharactersEntitiesActions({
+    get current() {
+      return current
+    },
+    get desktop() {
+      return desktop
+    },
+    get notice() {
+      return notice
+    },
+    get guard() {
+      return guard
+    },
+    get storyEntities() {
+      return storyEntities
+    },
+    get storyEntityRelations() {
+      return storyEntityRelations
+    },
+    get resourceLedger() {
+      return resourceLedger
+    },
+    get resourceLedgerDraft() {
+      return resourceLedgerDraft
+    },
+    get storyEntitiesLoaded() {
+      return storyEntitiesLoaded
+    },
+    get storyEntityDraft() {
+      return storyEntityDraft
+    },
+    get refreshWorkflow() {
+      return refreshWorkflow
+    },
+    get storyRelationDraft() {
+      return storyRelationDraft
+    },
+    get plainDto() {
+      return plainDto
     }
   })
 
@@ -5416,14 +5442,12 @@ export function useWorkspaceController() {
     }
   })
 
-  const { choice: themeChoice, error: themeError, select: selectTheme } = useThemePreferences()
-  const {
-    preferences: libraryAppearance,
-    backgroundArtwork: libraryBackgroundArtwork,
-    sceneArtwork: librarySceneArtwork,
-    error: libraryAppearanceError,
-    update: updateLibraryAppearance
-  } = useLibraryAppearance()
+  const { choice: themeChoice, resolved: themePaletteId, error: themeError, select: selectTheme } = useThemePreferences()
+  const themePalette = computed(() => themePaletteById(themePaletteId.value))
+  const librarySurfaces = computed(() => librarySurfacesFor(themePalette.value))
+  const libraryBackgroundSurface = computed(() => librarySurfaces.value.background)
+  const libraryStageSurface = computed(() => librarySurfaces.value.stage)
+  const librarySceneSurface = computed(() => librarySurfaces.value.scene)
   const { preferences: loadingPreferences } = useLoadingPreferences()
   let activitybarPointerFocusing = false
 
@@ -5442,22 +5466,68 @@ export function useWorkspaceController() {
   const WORKSPACE_PHASE_DWELL_MS = 320
   const WORKSPACE_PHASE_SEQUENCE = ['switch', 'database', 'workspace', 'chapter', 'recovery', 'ready']
   const plainDto = (value) => JSON.parse(JSON.stringify(value))
-  const {
-    phase: displayBootPhase,
-    error: displayBootError,
-    detail: bootDetail,
-    required: bootModelsRequired,
-    skipped: bootModelsSkipped,
-    canSkip: canSkipBootModels,
-    skipWaiting: skipBootModels,
-    retryModels: retryBootModels
-  } = useCompanionBoot(bootPhase, bootError, bootPreview)
+  // These composables install immediate watchers. Register them only after all
+  // workspace refs and the desktop API above have been initialized; registering
+  // them alongside action factories accesses `current` in its temporal dead zone.
+  const foundationAutosave = useFoundationAutosave({
+    current, active, foundation, realms, powerSystem, cheatSystem, systemTemplate, notice,
+    save: async (type, payload, key) => {
+      const assertBook = () => {
+        if (!current.value?.path || !key.startsWith(`${current.value.path}::`))
+          throw new Error('作品已切换，设定草稿没有写入另一部作品')
+      }
+      assertBook()
+      if (type === 'realms') {
+        await desktop.workspace.saveRealms(payload.realms)
+        assertBook()
+        await desktop.workspace.savePowerSystem(payload.powerSystem)
+      } else if (type === 'system') {
+        await desktop.workspace.saveCheatSystem(payload.cheatSystem)
+        assertBook()
+        await desktop.workspace.saveSystemTemplate(payload.systemTemplate)
+      }
+      assertBook()
+      await desktop.workspace.saveFoundation(payload.foundation)
+    }
+  })
+  const outlineAutosave = useOutlineAutosave({
+    desktop, current, active, mode: outlineMode, selectedVolume, selectedId, plannedChapter,
+    total: totalOutline, volume: volumeOutline, chapter: chapterOutline,
+    plannedContent: plannedChapterContent, plannedTitle: plannedChapterTitle, volumeMeta: selectedVolumeMeta,
+    savedTotal: lastSavedTotalOutline, savedVolume: lastSavedVolumeOutline, savedChapter: lastSavedChapterOutline,
+    bookProfile, composing: computed(() => outlineComposing.value || plannedChapterComposing.value),
+    saveRace: outlineSaveRace,
+    locked: computed(() => outlineDocumentLocked.value || Boolean(plannedOutlineRecovery.value)),
+    manual: key => {
+      if (key === 'total') return saveOutline()
+      if (key.startsWith('volume-')) return saveVolumeOutline()
+      if (outlineMode.value === 'plannedChapter') return flushPlannedChapterSaveManual()
+      return saveChapterOutline()
+    },
+    notice, refreshWorkflow,
+    onPlannedFinalized: (draft, outline) => {
+      if (plannedChapter.value?.chapterId !== Number(draft.key.slice(8)) || !outline) return
+      plannedChapter.value = { ...plannedChapter.value, title: outline.title, content: outline.content,
+        revision: outline.revision, currentVersionId: outline.currentVersionId,
+        mirrorStatus: outline.mirrorStatus }
+      if (plannedChapterTitle.value === draft.title) plannedChapterTitle.value = outline.title
+    }
+  })
+  const displayBootPhase = bootPhase
+  const displayBootError = bootError
+  const bootDetail = ref('')
+  const workspaceDirectoryHydrated = ref(false)
+  const bootModelsRequired = ref(false)
+  const bootModelsSkipped = ref(false)
+  const canSkipBootModels = ref(false)
+  const skipBootModels = () => {}
+  const retryBootModels = () => {}
   const preferenceNumber = (key, fallback, min, max) => {
     const value = Number.parseFloat(localStorage.getItem(key) || '')
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
   }
   const explorerWidth = ref(preferenceNumber('lanjian-explorer-width', 248, 200, 420))
-  const assistantWidth = ref(preferenceNumber('lanjian-assistant-width', 348, 280, 720))
+  const assistantWidth = ref(preferenceNumber('lanjian-assistant-width', 400, 280, 720))
   const interfaceFontSize = ref(preferenceNumber('lanjian-interface-font-size', 14, 12, 15))
   const {
     fontScale: editorFontScale,
@@ -5470,22 +5540,9 @@ export function useWorkspaceController() {
     reset: resetEditorPreferences
   } = useEditorPreferences()
   const appSearchParams = new URLSearchParams(window.location.search)
-  const smokeRuntime = appSearchParams.get('smoke') === '1'
-  const opening = ref(!smokeRuntime || appSearchParams.get('boot') === '1')
+  const opening = ref(appSearchParams.get('boot') === '1')
   let taskCenterTimer = null
   let contextFactPackKey = ''
-  const {
-    options: companionOptions,
-    error: companionError,
-    projectSpecific: companionProjectSpecific,
-    update: updateCompanionOptions,
-    setProjectSpecific: setCompanionProjectSpecific,
-    recoverDefaults: recoverCompanionDefaults
-  } = createCompanionPreferences(
-    window.localStorage,
-    computed(() => current.value?.path || '')
-  )
-  let companionQuietTimer = 0
   const chapterOpenNavigation = createChapterOpenNavigation()
   let resolveOutlineLeave = null
   let outlineNavigationGeneration = 0
@@ -5521,7 +5578,6 @@ export function useWorkspaceController() {
   } = worldMapWorkspace
   let characterLinesRefreshGeneration = 0
   let characterAtlasInitialized = false
-  let timelineVolumeGeneration = 0
   watch(
     [() => current.value?.id, () => current.value?.path, selectedId],
     () => {
@@ -5623,7 +5679,6 @@ export function useWorkspaceController() {
   let removeBeforeClose = null
   let removeSelectionAiAction = null
   let planningPollTimer = null
-  let planningSkeletonPollTimer = null
   let planningDetailPollTimer = null
   let planningDraftSaveTimer = null
   let autoBackupTimer = null
@@ -5638,7 +5693,7 @@ export function useWorkspaceController() {
     }
   })
   const autosaveVersionIdleSeconds = computed({
-    get: () => Math.max(1, Math.round((Number(bookProfile.value.autosaveMergeWindowMs) || 30_000) / 1_000)),
+    get: () => Math.max(1, Math.round((Number(bookProfile.value.autosaveMergeWindowMs) || 300_000) / 1_000)),
     set: (seconds) => {
       bookProfile.value.autosaveMergeWindowMs = Math.min(600, Math.max(1, Number(seconds) || 30)) * 1_000
     }
@@ -5731,7 +5786,7 @@ export function useWorkspaceController() {
     if (leaf && activeWorkspaceGroup.value.id === 'planning') lastPlanningLeaf.value = leaf.id
   })
   watch(
-    () => [current.value?.path, active.value, outlineMode.value, selectedVolume.value, selectedStage.value],
+    () => [current.value?.path, active.value, outlineMode.value, selectedVolume.value],
     closeOutlineExpansion
   )
   onBeforeUnmount(closeOutlineExpansion)
@@ -5756,10 +5811,10 @@ export function useWorkspaceController() {
         }
         try {
           await cancelAutomaticPlanning(false)
-          await cancelPlanningChapterSkeleton(false)
           await cancelPlanningChapterDetail(false)
           await flushChapterSave()
           if (!(await prepareOutlineLeave()) || !(await flushPlannedChapterSave())) throw new Error('大纲未保存')
+          if (!(await foundationAutosave.flush(true))) throw new Error('设定自动保存失败')
           await flushPlanningDraftSave()
           if (!pluginCloseStillCurrent()) {
             notice('关闭等待期间插件组合有变化，窗口已保留，请核对后重试。')
@@ -5862,15 +5917,12 @@ export function useWorkspaceController() {
 
   onBeforeUnmount(() => {
     disposeReviewFacts()
-    window.clearTimeout(companionQuietTimer)
     clearIdeaGenerationPoll()
     void cancelAutomaticPlanning(false)
-    void cancelPlanningChapterSkeleton(false)
     void cancelPlanningChapterDetail(false)
     clearAutosaveTimer()
     clearAutosaveFinalizeTimer()
     clearPlanningDraftSave()
-    clearPlanningSkeletonPoll()
     clearPlanningDetailPoll()
     if (autoBackupTimer) window.clearInterval(autoBackupTimer)
     if (taskCenterTimer) window.clearInterval(taskCenterTimer)
@@ -5886,14 +5938,19 @@ export function useWorkspaceController() {
     window.removeEventListener('keydown', handleQuickChapterShortcut)
     document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
   })
+  const volumeGeneration = useVolumeGeneration({ desktop, current, planningDraft, bookProfile, flushPlanningDraftSave,
+    notice: message => notice(message) })
   const groupWorkspace = useGroupWorkspaceNavigation({ current, open: groupChatOpen, prepareLeave: prepareWorkItemTransition, selectBook: selectBookTab,
     closeBook: closeProject, activate: activateWorkItem, refresh: refreshProjects })
   return {
+    // 这四项控制器内部早已定义，但此前漏出返回对象，使用方一直拿到 undefined（拖拽调整章节顺序报错、作品定义保存状态不更新、大纲保存冲突提示不显示）。
+    reorderSelectedChapter,
+    profileSaveProgress,
+    outlineSaveRace,
+    taskNotice,
+    volumeGeneration,
     groupChatOpen: groupWorkspace.open, openGroupChat: groupWorkspace.show, selectWorkspaceBook: groupWorkspace.select,
     showWorkspaceLibrary: groupWorkspace.library, groupBookCreated: groupWorkspace.created, prepareGroupCreation: prepareWorkItemTransition,
-    openGroupCreateBook: async () => { await groupWorkspace.library(); if (!current.value) await openCreateProject() },
-
-    libraryModelsDialog,
     openBookTabs,
     bookDraftConflicts,
     resolveBookDraftConflict,
@@ -5907,8 +5964,8 @@ export function useWorkspaceController() {
     outlineEditor,
     embeddedWritingAgent,
     createNameInput,
+    acceptFoundationSection,
     acceptRecoveredChapterOutline,
-    acknowledgePlanningReview,
     active,
     activeIdeas,
     activeSettingsCategory,
@@ -5919,9 +5976,11 @@ export function useWorkspaceController() {
     activitybarKeyboardExpanded,
     addContinuationDocuments,
     addRealm,
+    addCharacter,
+    removeCharacter,
+    updateCharacter,
     addResearchToMaterials,
     addTimeline,
-    adoptOutlineExpansion,
     adoptTimelineCandidate,
     adoptedPlanningVolumeCount,
     ai,
@@ -5958,6 +6017,7 @@ export function useWorkspaceController() {
     backupDraftAndReloadExternal,
     beginAssistantResize,
     beginEventCandidate,
+    beginEventCandidateFromIdea,
     beginExplorerResize,
     bookProfile,
     bookSubgenreOptions,
@@ -5973,7 +6033,7 @@ export function useWorkspaceController() {
     cancelConsistencyEvaluation,
     cancelFactExtraction,
     cancelPlanningChapterDetail,
-    cancelPlanningChapterSkeleton,
+    pollPlanningChapterDetail,
     cancelWorkspaceOpening,
     cancelWritingAgentTask,
     candidateIdeaCount,
@@ -5993,8 +6053,6 @@ export function useWorkspaceController() {
     chapterOutlineDirty,
     chapterPlanning,
     chapterPosition,
-    chapterReview,
-    chapterReviewLabel,
     chapterSummaryDraft,
     chapterSummaryStatus,
     chapterTitle,
@@ -6002,8 +6060,6 @@ export function useWorkspaceController() {
     chapterTrashOpen,
     chapterTreeQuery,
     chapters,
-    characterAliasDraft,
-    characterAliasesLoaded,
     characterAtlasCards,
     characterAtlasThroughPosition,
     characterConflictLabels,
@@ -6024,21 +6080,13 @@ export function useWorkspaceController() {
     closeContinuationCharacterEditor,
     closeCreateProject,
     closeLibraryModels,
-    closeOutlineExpansion,
     closeProject,
     closeSqliteActivation,
     closeSqliteShadowMigration,
     closeWorkspaceRestore,
     commitTxtImport,
-    companionComposing,
-    companionError,
-    companionOptions,
-    companionProjectSpecific,
-    companionTask,
-    companionTyping,
     confirmAndExtractCurrentChapterFacts,
     confirmChapterCardAdoption,
-    confirmChapterOutline,
     confirmClearAiCredential,
     confirmContinuationChapterOutlineAdoption,
     confirmContinuationCharacterAdoption,
@@ -6052,10 +6100,8 @@ export function useWorkspaceController() {
     confirmCurrentChapter,
     confirmFindingResolution,
     confirmPlanningChapterDetailAdoption,
-    refreshJointChapterAdoption,
     confirmPlanningCharacterSeedAdoption,
     confirmPlanningCheatSystemAdoption,
-    confirmPlanningOutline,
     confirmPlanningPowerSystemAdoption,
     confirmPlanningTotalAdoption,
     confirmPlanningVolumeOutlineAdoption,
@@ -6102,9 +6148,6 @@ export function useWorkspaceController() {
     createErrors,
     createEventCandidate,
     createForm,
-    createModelsPreview,
-    createOutlineStage,
-    createOutlineVolume,
     createPlanningChapter,
     createProject,
     createWorkspaceBackup,
@@ -6117,10 +6160,9 @@ export function useWorkspaceController() {
     decidingContinuityFindingId,
     deleteChapter,
     desktop,
+    discardFoundationSection,
     discardManuscriptRecovery,
-    discardPlannedOutlineRecovery,
     discardPlanningProposal,
-    discardShelfRecovery,
     discardTimelineCandidate,
     discardWritingAgentPartial,
     discardWritingAgentTurn,
@@ -6130,27 +6172,15 @@ export function useWorkspaceController() {
     dismissingConflictId,
     displayBootError,
     displayBootPhase,
-    editCharacterAliases,
     editIdeaGenerationOption,
     editStoryEntity,
     editorFocusMode,
     editorGuideStyle,
-    effectiveModel,
     evaluationTime,
     eventDraft,
     eventPlacementLabel,
-    eventPlacementValue,
-    eventVolume,
     expandedTimelineEntry,
-    expansionBusy,
-    expansionError,
-    expansionLoading,
-    expansionNotice,
     expansionOpen,
-    expansionParentKey,
-    expansionPreview,
-    expansionSource,
-    expansionTasks,
     explorerScrolling,
     explorerWidth,
     exportSelectedChapters,
@@ -6166,22 +6196,31 @@ export function useWorkspaceController() {
     findingHistory,
     findingLayerLabels,
     findingResolutionError,
-    flushPlannedChapterSave,
     foreshadowDraft,
     foreshadowLedger,
     foreshadowLedgerLoaded,
     forgetProject,
+    renameProject,
     formatChapterTrashTime,
     formatRevisionTime,
     foundation,
-    foundationMissing,
     foundationReady,
+    foundationSectionDraft,
+    foundationSectionError,
+    foundationSectionRunning,
+    foundationSectionProgressVisible,
+    foundationGenerationPreview,
     generateChapterOutline,
     generateContinuationAnalysis,
+    generateFoundationSection,
+    cancelFoundationSection,
+    handoffFailedFoundationSection,
+    closeFoundationSectionProgress,
+    cancelTimelineCandidates,
     generateTimelineCandidates,
+    draftPlanChronicle,
     globalAssistantHost,
     goToWorkflowStep,
-    groupedCharacterAliases,
     handleActivitybarFocusIn,
     handleActivitybarFocusOut,
     handleActivitybarKeydown,
@@ -6204,17 +6243,22 @@ export function useWorkspaceController() {
     importProject,
     importRecoveries,
     initializeBoot,
+    retryLibrary,
     insertOutlineTemplate,
+    interfaceFontSize,
     isTimelineEntryOpen,
     lastSavedAt,
+    lastSavedChapterOutline,
+    lastSavedTotalOutline,
+    lastSavedVolumeOutline,
+    profileSavedSnapshot,
     legacyBookSubgenre,
     legacyLeafActivity,
     legacyParentActivity,
-    libraryAppearance,
-    libraryAppearanceError,
-    libraryBackgroundArtwork,
+    libraryBackgroundSurface,
     libraryModelsOpen,
-    librarySceneArtwork,
+    librarySceneSurface,
+    libraryStageSurface,
     literaryFindingLabels,
     literaryStyleFindings,
     liveProjectWordCount,
@@ -6222,7 +6266,6 @@ export function useWorkspaceController() {
     loadIdeaSource,
     loadRealTrialDraft,
     loadTaskCenter,
-    loadTimelineVolume,
     loading,
     loadingPreferences,
     localAppearanceDialog,
@@ -6243,7 +6286,6 @@ export function useWorkspaceController() {
     markPlanningCharacterSeedsEdited,
     markPlanningCheatSystemEdited,
     markPlanningPowerSystemEdited,
-    markPlanningSkeletonEdited,
     markPlanningTotalEdited,
     markPlanningVolumeOutlineEdited,
     markPlanningVolumeStructureEdited,
@@ -6264,7 +6306,6 @@ export function useWorkspaceController() {
     nextPlanningChapterDetailCandidate,
     nextPlanningDetailVolume,
     nextPlanningVolumeCandidate,
-    noteCompanionTyping,
     noteExplorerScroll,
     oneOffConnections,
     openAppearanceSettings,
@@ -6275,7 +6316,6 @@ export function useWorkspaceController() {
     openChapterTrash,
     openCharacterAtlasChapter,
     openChronicleMap,
-    openCompanionSettings,
     openConsistencyItem,
     openContinuationChapterOutlineAdoption,
     openContinuationCharacterEditor,
@@ -6293,8 +6333,6 @@ export function useWorkspaceController() {
     openLibraryChapter,
     openLibraryModels,
     openManuscriptSelectionAiMenu,
-    openOutlineExpansion,
-    openOutlineRecoveryShelf,
     openPlanningChapterDetailAdoption,
     openPlanningCharacterSeedAdoption,
     openPlanningCheatSystemAdoption,
@@ -6309,13 +6347,10 @@ export function useWorkspaceController() {
     openQuickChapter,
     openQuickChapterSearch,
     openRevisions,
-    openShelfOutline,
     openSourceCard,
     openSqliteActivation,
     openSqliteShadowMigration,
-    openStageOutline,
     openSystemTrash,
-    openTimelineVolumeInOutline,
     openTotalOutlineReview,
     openTxtImport,
     openVolumeOutline,
@@ -6335,8 +6370,6 @@ export function useWorkspaceController() {
     outlineOpenError,
     outlinePlanning,
     outlinePlanningIssue,
-    outlineRecoveryDrafts,
-    outlineRecoveryShelfError,
     outlineStorageDescription,
     outlineStorageFeedback,
     outlineStorageKey,
@@ -6353,18 +6386,20 @@ export function useWorkspaceController() {
     plannedChapterError,
     plannedChapterStarting,
     plannedChapterTitle,
-    plannedOutlineRecovery,
-    plannedOutlineRecoveryError,
     planningAdoptionBusy,
+    planningOutlineChoiceOpen,
+    chooseTotalOutlineDraft,
     planningAdoptionGuidance,
     planningAdoptionMarker,
     planningAdoptionPreview,
     planningAdoptionStageLabel,
-    planningApprovalLabel,
     planningChapterDetailPreview,
     planningCharacterSeedPreview,
     planningCheatSystemPreview,
+    planningGenerationPreview,
+    planningDetailGenerationPreview,
     planningDetailJob,
+    chapterDetailChoice,
     planningDetailRunning,
     planningDetailStatuses,
     planningDraft,
@@ -6372,16 +6407,18 @@ export function useWorkspaceController() {
     planningFoundationAdoptedCount,
     planningFoundationReady,
     planningJob,
+    planningRecoveryDraft,
+    recoverFailedPlanningDraft,
+    discardFailedPlanningDraft,
+    handoffFailedPlanningDraft,
+    planningStartState,
+    planningStartError,
+    planningConfigOpen,
+    planningProgressVisible,
     planningMaterialsReady,
-    planningOutlineApproval,
     planningOutlineDirty,
-    planningOutlineReview,
     planningPowerSystemPreview,
-    planningReviewLabel,
     planningRunning,
-    planningSkeletonRunning,
-    planningSkeletonStatus,
-    planningSkeletonVolumes,
     planningStageLabel,
     planningTotalConfirmed,
     planningVolumeOutlinePreview,
@@ -6391,18 +6428,13 @@ export function useWorkspaceController() {
     powerSystem,
     preparationMode,
     previewContinuationCharacterImpact,
-    previewOutlineExpansionAdoption,
     previewWritingAgentContext,
     primaryDestination,
-    profileStatus,
-    profileStatusLabel,
     projectTrashConfirmation,
     projectTrashTarget,
-    projectWordCount,
     projects,
     projectsLoaded,
-    promoteIdeaToSummary,
-    promoteIdeaToWorldRule,
+    deleteIdea,
     promptDraft,
     promptDraftDirty,
     promptProfile,
@@ -6420,7 +6452,6 @@ export function useWorkspaceController() {
     recentlyTrashedProject,
     recheckSavedManuscript,
     recordForeshadowAction,
-    recoverCompanionDefaults,
     recoverDamagedPlanningDraft,
     recoverDamagedPromptProfile,
     recoverExternalMarkdownMirror,
@@ -6431,12 +6462,12 @@ export function useWorkspaceController() {
     refreshModelAssignments,
     modelReturnLabel,
     returnFromModelSettings,
-    refreshOutlineRecoveryShelf,
     refreshWorkflow,
-    reloadOutlineExpansionView,
     reloadPlannedChapter,
     removeTimelineEvent,
     renameOutlineVolume,
+    deleteOutlineVolume,
+    deletePlannedChapterOutline,
     replayOpening,
     requestDeleteChapter,
     requestTrashProject,
@@ -6444,6 +6475,7 @@ export function useWorkspaceController() {
     researchQuery,
     researchResult,
     researchSettings,
+    researchProgress,
     researchSourcesIssue,
     resetAppearancePreferences,
     resetContextEvidencePreferences,
@@ -6455,14 +6487,12 @@ export function useWorkspaceController() {
     resourceLedgerDraft,
     restoreDeletedChapter,
     restoreManuscriptRecovery,
-    restorePlannedOutlineRecovery,
     restoreRevision,
     resumeImportManifest,
     resumeWritingAgentTask,
     retryBootModels,
     retryFactExtraction,
     retryIdeaGeneration,
-    retryOutlineExpansion,
     retryOutlineOpen,
     retrySqliteMirrors,
     retryWritingAgentTask,
@@ -6478,9 +6508,14 @@ export function useWorkspaceController() {
     revisions,
     rollbackSqliteStorage,
     runAutomaticBackup,
-    runOutlineExpansion,
     runResearch,
+    continueResearch,
+    pauseResearch,
+    cancelResearch,
+    closeResearchProgress,
     runWritingAgent,
+    polishReviewFindings,
+    draftChapterDirectly,
     saveAppearancePreferences,
     saveAutoBackupPreferences,
     saveBookProfile,
@@ -6488,27 +6523,32 @@ export function useWorkspaceController() {
     saveChapter,
     refreshSavedChapterInfo,
     saveChapterCard,
-    saveChapterOutline,
+    saveCurrentOutlineImmediately,
+    outlineAutosaveError: outlineAutosave.saveError,
+    outlineHistoryOpen: outlineAutosave.historyOpen,
+    outlineHistoryEntries: outlineAutosave.historyEntries,
+    outlineHistoryLoading: outlineAutosave.historyLoading,
+    outlineHistoryBusy: outlineAutosave.historyBusy,
+    outlineHistoryError: outlineAutosave.historyError,
+    openOutlineHistory: outlineAutosave.openHistory,
+    restoreOutlineHistory: outlineAutosave.restoreHistory,
+    foundationSaveState: foundationAutosave.state,
     saveChapterSummary,
-    saveCharacterAliases,
     saveContextBudgetPreferences,
     saveContinuationAnalysis,
     saveFoundation,
     saveIdea,
-    saveOutline,
     savePromptOverride,
     saveRealTrialChapter,
     saveRealTrialConclusion,
-    saveRealms,
     saveResearchSettings,
     saveSourceCard,
-    saveStageOutline,
+    deleteSourceCard,
     saveState,
+    loadStoryEntities,
     saveStoryEntity,
     saveStoryEntityRelation,
-    saveSystemTemplate,
     saveTimeline,
-    saveVolumeOutline,
     saveWritingPreferences,
     sectionNavigation,
     selectChapter,
@@ -6520,8 +6560,6 @@ export function useWorkspaceController() {
     selectWorkspaceParent,
     selectedChapterPosition,
     selectedChapterRecord,
-    selectedChapterStage,
-    selectedChapterVolume,
     selectedCharacterLine,
     selectedCharacterLineId,
     selectedEventSource,
@@ -6543,18 +6581,10 @@ export function useWorkspaceController() {
     selectedRevisionId,
     selectedSource,
     selectedSourceId,
-    selectedStage,
-    selectedStageMeta,
-    selectedTimelineVolume,
-    selectedTimelineVolumeMeta,
     selectedVolume,
     selectedVolumeMeta,
-    selectedVolumeStages,
     sendAssistantProse,
     setChapterPlacement,
-    setChapterStage,
-    setCompanionProjectSpecific,
-    setEventPlacement,
     settingsSearch,
     settingsSearchResults,
     settingsSection,
@@ -6566,6 +6596,12 @@ export function useWorkspaceController() {
     skipBootModels,
     sourceCards,
     sourceDraft,
+    sourceDiscardOpen,
+    resolveSourceDiscard,
+    sourceSaveState: sourceAutosave.state,
+    sourceSaveIssue: sourceAutosave.issue,
+    flushSourceSave: () => sourceAutosave.flush(true),
+    retrySourceSave: () => sourceAutosave.flush(true),
     sourceDraftDirty,
     sourceOriginLabel,
     sqliteActivationPreview,
@@ -6573,22 +6609,18 @@ export function useWorkspaceController() {
     sqliteShadowPreview,
     sqliteShadowResult,
     sqliteStorageStatus,
-    stageDraftTitle,
-    stageOutline,
-    stageOutlines,
-    stageTitle,
     startAutomaticPlanning,
-  resumeAutomaticPlanning,
-  inspectPlanningResult,
-  listPlanningHistory,
-  selectPlanningHistory,
+    startVolumePlan,
     startConsistencyEvaluation,
     startIdea,
+    cancelIdeaCreation,
     startIdeaGeneration,
+    requestPlanningChapterDetail,
+    choosePlanningChapterDetail,
     startPlannedChapter,
     startPlanningChapterDetail,
-    startPlanningChapterSkeleton,
     startSourceCard,
+    cancelSourceCard,
     stopIdeaGeneration,
     storyEntities,
     storyEntitiesLoaded,
@@ -6605,7 +6637,6 @@ export function useWorkspaceController() {
     themeError,
     timeline,
     eventProjection,
-    unifiedEvents,
     archivedUnifiedEvents,
     unifiedEventCandidates,
     unifiedEventMode,
@@ -6617,10 +6648,6 @@ export function useWorkspaceController() {
     timelineEntryCount,
     timelineEntryId,
     timelineMode,
-    timelineVolumeCards,
-    timelineVolumeContent,
-    timelineVolumeError,
-    timelineVolumeLoading,
     toast,
     toggleGuidance,
     toggleTimelineEntry,
@@ -6632,25 +6659,21 @@ export function useWorkspaceController() {
     txtImportEntry,
     txtPreview,
     updateChronicleField,
-    updateCompanionOptions,
     updateContextEvidencePreference,
-    updateLibraryAppearance,
     updateManuscriptAnchor,
     updateManuscriptSelection,
     updatePlanningChapterDetailList,
-    updateSkeletonCharacters,
     useLocalModel,
     visibleMaterialSources,
     visibleWritingAgentTurns,
     volumeDraft,
-    volumeLineRange,
-    volumeLineStatus,
     volumeOutline,
     webSourceCount,
     webSources,
     workflowStatus,
     workspaceBackupResult,
     workspaceBootstrapIssues,
+    workspaceDirectoryHydrated,
     workspaceLeafTestId,
     workspaceLoadError,
     workspaceOpening,
@@ -6671,7 +6694,6 @@ export function useWorkspaceController() {
     writingAgentApplyingTurnId,
     writingAgentContextPreview,
     writingAgentContextPreviewBusy,
-    writingAgentModelChoices,
     writingAgentQuickAction,
     writingAgentRunning,
     writingRebase,

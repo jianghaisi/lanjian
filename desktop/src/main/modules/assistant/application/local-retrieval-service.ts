@@ -86,7 +86,7 @@ export class LocalRetrievalService {
       workItemId: project.id,
       chapterId,
       queryTerms,
-      structured: { canonicalEvents: [], characterSnapshots: [], characterAliases: [], approvedFacts: [] },
+      structured: { canonicalEvents: [], characterSnapshots: [], approvedFacts: [] },
       evidence,
       budget: {
         maxCharacters: this.maxCharacters,
@@ -116,9 +116,6 @@ export class LocalRetrievalService {
 
 export function formatContextFactPack(pack: ContextFactPackView): string {
   const sections: string[] = []
-  if (pack.structured.characterAliases.length) {
-    sections.push(`人物别名对照（作者确认；提及别名时均视为同一人物，不得凭此增加人物、关系或设定）：\n${pack.structured.characterAliases.map((item) => `- ${item.canonicalName}：${item.aliases.join('、')}`).join('\n')}`)
-  }
   const recentSummaries = pack.structured.recentApprovedSummaries?.length
     ? pack.structured.recentApprovedSummaries
     : pack.structured.latestApprovedSummary ? [pack.structured.latestApprovedSummary] : []
@@ -148,7 +145,7 @@ function formatEvidence(item: ContextFactEvidence): string {
 }
 
 function emptyPack(workItemId: string, chapterId: number | undefined, queryTerms: string[], maxCharacters: number): ContextFactPackView {
-  return { version: 1, workItemId, ...(chapterId ? { chapterId } : {}), queryTerms, structured: { canonicalEvents: [], characterSnapshots: [], characterAliases: [], approvedFacts: [] }, evidence: [], budget: { maxCharacters, usedCharacters: 0, omittedEvidenceCount: 0 } }
+  return { version: 1, workItemId, ...(chapterId ? { chapterId } : {}), queryTerms, structured: { canonicalEvents: [], characterSnapshots: [], approvedFacts: [] }, evidence: [], budget: { maxCharacters, usedCharacters: 0, omittedEvidenceCount: 0 } }
 }
 
 function safeJsonLabel(value: string | undefined): string {

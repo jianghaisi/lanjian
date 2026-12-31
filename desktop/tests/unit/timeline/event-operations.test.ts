@@ -16,6 +16,7 @@ import { eventReceiptHash } from '../../../src/main/modules/timeline/adapters/ev
 import { intermediateEventOperationSchema44Checksum } from '../../../src/main/modules/timeline/adapters/event-operation-schema'
 import { CanonicalEventVersions } from '../../../src/main/modules/timeline/adapters/canonical-event-versions'
 import { decodeEventOperation, type EventOperation, type EventOperationReview } from '../../../src/main/modules/timeline/domain/event-operations'
+import { storyEventSignature } from '../../../src/main/modules/timeline/domain/story-event'
 import type { EventSnapshotScope } from '../../../src/main/modules/timeline/domain/event-source-snapshot'
 import { SqliteWorkspaceDatabaseFactory } from '../../../src/main/platform/storage/workspace-database'
 import { canonicalDirectory } from '../../../src/main/platform/storage/project-path'
@@ -518,4 +519,112 @@ test('malformed placement ledger cannot be normalized away to permit archive', a
   const before = logical(f)
   await assert.rejects(f.service.preview({ kind: 'archive', ...target }), { code: 'CONFLICT' })
   assert.deepEqual(logical(f), before)
+})
+
+function versionRows(f: Fixture, eventId: string) {
+  return raw(f, db => db.prepare('SELECT id, version_no, previous_version_id, payload_json, content_hash FROM canonical_event_versions WHERE event_id=? ORDER BY version_no')
+    .all(eventId) as Array<{ id: string; version_no: number; previous_version_id: string | null; payload_json: string; content_hash: string }>)
+}
+
+function eventRefs(f: Fixture, eventId: string) {
+  return raw(f, db => db.prepare("SELECT slot, entity_id, ordinal FROM entity_refs WHERE owner_type='event' AND owner_id=? ORDER BY ordinal")
+    .all(eventId) as Array<{ slot: string; entity_id: string; ordinal: number }>)
+}
+
+async function withDatabase<T>(f: Fixture, action: (database: NonNullable<Awaited<ReturnType<typeof f.factory.openExisting>>>) => T | Promise<T>) {
+  const database = await f.factory.openExisting(f.root)
+  assert.ok(database)
+  try { return await action(database) } finally { database.close() }
+}
+
+test('approved events persist only stable entity ids while the projection shows resolved names', async t => {
+  const f = await fixture(t)
+  const created = await commit(f, { kind: 'create', content, granularity: 'macro', expectedOrderId: (await f.projection.read()).state.order.id })
+  const [version] = versionRows(f, created.eventId!)
+  const payload = JSON.parse(version!.payload_json)
+  // 版本载荷只保存稳定 ID：姓名文本不进入不可变历史。
+  assert.deepEqual(Object.keys(payload.content).filter(key => ['characters', 'location', 'subjectIds'].includes(key)), ['subjectIds'])
+  assert.equal(payload.content.subjectIds.characters.length, 1)
+  assert.notEqual(payload.content.subjectIds.location, null)
+  const refs = eventRefs(f, created.eventId!)
+  assert.deepEqual(refs.map(ref => ref.slot), ['character', 'location'])
+  assert.deepEqual(refs.map(ref => ref.entity_id), [payload.content.subjectIds.characters[0], payload.content.subjectIds.location])
+  await withDatabase(f, database => {
+    const names = refs.map(ref => database.listEntities().find(entity => entity.id === ref.entity_id)!.canonicalName)
+    assert.deepEqual(names, ['林舟', '古城'])
+  })
+  const read = (await f.factory.openEventReadOnly(f.root))!
+  try {
+    const [resolved] = read.listCanonicalEventVersions(created.eventId!)
+    assert.deepEqual(resolved!.content.characters, ['林舟'])
+    assert.equal(resolved!.content.location, '古城')
+  } finally { read.close() }
+  const projected = (await f.projection.read()).approved.find(item => item.eventId === created.eventId)!
+  assert.deepEqual(projected.content.characters, ['林舟'])
+  assert.equal(projected.content.location, '古城')
+})
+
+test('explicit item and organization ids are stored as entity refs without any name text', async t => {
+  const f = await fixture(t)
+  const ids = await withDatabase(f, database => ({
+    character: database.upsertEntity({ entityType: 'character', canonicalName: '林舟', status: 'approved' }).entity.id,
+    location: database.upsertEntity({ entityType: 'location', canonicalName: '古城', status: 'approved' }).entity.id,
+    item: database.upsertEntity({ entityType: 'item', canonicalName: '青铜钥匙', status: 'approved' }).entity.id,
+    organization: database.upsertEntity({ entityType: 'organization', canonicalName: '夜行会', status: 'approved' }).entity.id
+  }))
+  const created = await commit(f, { kind: 'create', granularity: 'macro', expectedOrderId: (await f.projection.read()).state.order.id,
+    content: { time: '第三夜', event: '取回失物', evidenceRefs: [], confidence: 1,
+      subjectIds: { characters: [ids.character], location: ids.location, items: [ids.item], organizations: [ids.organization] } } })
+  const [version] = versionRows(f, created.eventId!)
+  assert.equal(/林舟|古城|青铜钥匙|夜行会/.test(version!.payload_json), false)
+  assert.deepEqual(eventRefs(f, created.eventId!).map(ref => [ref.slot, ref.entity_id]), [
+    ['character', ids.character], ['location', ids.location], ['item', ids.item], ['organization', ids.organization]
+  ])
+  const projected = (await f.projection.read()).approved.find(item => item.eventId === created.eventId)!
+  assert.deepEqual(projected.content.characters, ['林舟'])
+})
+
+test('ids for a different slot or an unknown entity are rejected without touching reviewed history', async t => {
+  const f = await fixture(t)
+  const ids = await withDatabase(f, database => ({
+    item: database.upsertEntity({ entityType: 'item', canonicalName: '青铜钥匙', status: 'approved' }).entity.id,
+    location: database.upsertEntity({ entityType: 'location', canonicalName: '古城', status: 'approved' }).entity.id
+  }))
+  const before = logical(f)
+  const mismatched = await f.service.preview({ kind: 'create', granularity: 'macro', expectedOrderId: (await f.projection.read()).state.order.id,
+    content: { time: '第三夜', event: '取回钥匙', evidenceRefs: [], confidence: 1,
+      subjectIds: { characters: [ids.item], location: ids.location, items: [], organizations: [] } } })
+  await assert.rejects(f.service.commit(mismatched.token), { code: 'VALIDATION_ERROR' })
+  assert.deepEqual(logical(f), before)
+  const unknown = await f.service.preview({ kind: 'create', granularity: 'macro', expectedOrderId: (await f.projection.read()).state.order.id,
+    content: { time: '第三夜', event: '取回钥匙', evidenceRefs: [], confidence: 1,
+      subjectIds: { characters: [randomUUID()], location: null, items: [], organizations: [] } } })
+  await assert.rejects(f.service.commit(unknown.token), { code: 'VALIDATION_ERROR' })
+  assert.deepEqual(logical(f), before)
+})
+
+test('renaming a referenced entity updates the resolved display and signature without rewriting history', async t => {
+  const f = await fixture(t)
+  const created = await commit(f, { kind: 'create', content, granularity: 'macro', expectedOrderId: (await f.projection.read()).state.order.id })
+  const entry = raw(f, db => String(db.prepare("SELECT entity_id FROM entity_refs WHERE owner_type='event' AND owner_id=? AND slot='character'")
+    .get(created.eventId!)!.entity_id))
+  const history = versionRows(f, created.eventId!), refs = eventRefs(f, created.eventId!)
+  const signatureBefore = raw(f, db => String(db.prepare('SELECT event_signature FROM canonical_events WHERE id=?').get(created.eventId!)!.event_signature))
+  await withDatabase(f, database => database.upsertEntity({ id: entry, entityType: 'character', canonicalName: '林舟改', status: 'approved' }))
+  // 不可变历史与来源快照保持原样：没有追加版本，也没有改动载荷字节或哈希。
+  assert.deepEqual(versionRows(f, created.eventId!), history)
+  assert.deepEqual(eventRefs(f, created.eventId!), refs)
+  const read = (await f.factory.openEventReadOnly(f.root))!
+  const resolved = read.listCanonicalEventVersions(created.eventId!).at(-1)!
+  read.close()
+  assert.deepEqual(resolved.content.characters, ['林舟改'])
+  const projected = (await f.projection.read()).approved.find(item => item.eventId === created.eventId)!
+  assert.deepEqual(projected.content.characters, ['林舟改'])
+  const after = raw(f, db => ({
+    signature: String(db.prepare('SELECT event_signature FROM canonical_events WHERE id=?').get(created.eventId!)!.event_signature),
+    names: (db.prepare('SELECT name FROM canonical_event_characters WHERE event_id=? ORDER BY ordinal').all(created.eventId!) as Array<{ name: string }>).map(item => item.name)
+  }))
+  assert.deepEqual(after.names, ['林舟改'])
+  assert.notEqual(after.signature, signatureBefore)
+  assert.equal(after.signature, storyEventSignature(resolved.content))
 })

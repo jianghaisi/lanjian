@@ -102,6 +102,23 @@ test('genre assets inject only matching guidance, explicit params win and invali
   for (const invalid of [{ ...table, secret: 'credential' }, { ...table, genres: [...table.genres, table.genres[0]] }, { ...table, genres: [{ ...table.genres[0], subgenres: Array(129).fill(table.genres[0].subgenres[0]) }] }]) {
     assert.throws(() => validateCreativeAssets(p.manifest, new Map([['method.md', JSON.stringify(invalid)]])))
   }
+  // Comprehensive lookup tables (>12 KB raw JSON, <=64 KB) pass when single-selection emitted text stays bounded
+  const fullCatalogTable = {
+    format: 'genre-guidance-v1',
+    fallback: '先明确题材承诺、核心冲突、人物成长与世界规则。',
+    genres: Array.from({ length: 25 }, (_, gi) => ({
+      id: `主类_${gi}`,
+      guidance: `主类_${gi}的核心因果与题材契约要求，保持力量、社会秩序与人物动机前后一致。`,
+      subgenres: Array.from({ length: 10 }, (__, si) => ({
+        id: `细分类_${gi}_${si}`,
+        guidance: `细分类_${gi}_${si}的具体叙事重心、冲突推进节奏与常见失真避坑提示。`
+      }))
+    }))
+  }
+  const fullJson = JSON.stringify(fullCatalogTable, null, 2)
+  assert.ok(fullJson.length > 12000 && Buffer.byteLength(fullJson) < 64 * 1024)
+  validateCreativeAssets(p.manifest, new Map([['method.md', fullJson]]))
+  assert.throws(() => validateCreativeAssets(p.manifest, new Map([['method.md', ` ${'x'.repeat(12001)}`]])))
 })
 
 test('policy source records are detached diagnostics with strict fields and bounded values', () => {

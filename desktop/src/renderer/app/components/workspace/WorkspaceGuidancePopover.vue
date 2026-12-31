@@ -5,7 +5,7 @@ import WorkflowNextStep from '../WorkflowNextStep.vue'
 import StudioIcon from '../../../ui/StudioIcon.vue'
 
 const props = defineProps<{ workflow: WorkflowStatus | null; overview?: ConsistencyOverview | null; busy?: boolean; scope: string }>()
-const emit = defineEmits<{ navigate: [step: WorkflowStep]; selectItem: [item: ConsistencyItem]; write: []; refresh: [] }>()
+const emit = defineEmits<{ navigate: [step: WorkflowStep]; selectItem: [item: ConsistencyItem]; write: []; refresh: []; navigateLeaf: [id: string] }>()
 const open = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const style = ref<Record<string, string>>({})

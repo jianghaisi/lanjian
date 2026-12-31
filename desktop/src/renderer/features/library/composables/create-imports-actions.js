@@ -10,7 +10,6 @@ export function createLibraryImportsActions(ports) {
     if (entry === 'create-from-files') {
       ports.txtImportEntry.value = entry
       ports.txtPreview.value = null
-      ports.txtMaterialPreview.value = null
       ports.importManifest.value = null
       ports.importCreatedProject.value = null
       ports.manifestRoles.value = {}
@@ -32,7 +31,6 @@ export function createLibraryImportsActions(ports) {
     if (!preview) return
     ports.txtImportEntry.value = entry
     ports.txtPreview.value = preview
-    ports.txtMaterialPreview.value = null
     ports.importManifest.value = null
     ports.importCreatedProject.value = null
     ports.manifestRoles.value = {}
@@ -132,7 +130,6 @@ export function createLibraryImportsActions(ports) {
     const manifest = ports.importManifest.value
     const roles = { ...ports.manifestRoles.value }
     const selections = Object.fromEntries(Object.entries(ports.manifestChapterSelections.value).map(([key, items]) => [key, [...items]]))
-    const materialPreview = ports.txtMaterialPreview.value
     const createsWorkItemFromFiles = form.ownership === 'owned' && form.destination === 'new'
     try {
       const result = await ports.guard(async () => {
@@ -199,45 +196,20 @@ export function createLibraryImportsActions(ports) {
                   selectedChapterIndexes: form.ownership === 'owned' ? [...form.selectedChapterIndexes] : undefined
                 })
           if (!current()) return null
-          let importedMaterialCount = 0
-          let materialImportWarning = ''
-          if (createsWorkItemFromFiles && !manifest && materialPreview) {
-            try {
-              const material = await ports.desktop.imports.commitText({
-                expectedWorkItemId,
-                token: materialPreview.token,
-                ownership: 'material',
-                title: materialPreview.suggestedTitle
-              })
-              importedMaterialCount = material.importedSourceIds?.length || 0
-            } catch (error) {
-              materialImportWarning = error?.message || '作品相关 TXT 导入失败'
-            }
-          }
           if (!current()) return null
           await ports.refreshProjects()
           if (!current()) return null
           await ports.loadWorkspace(request)
           if (!current()) return null
-          return {
-            ...imported,
-            importedMaterialCount: importedMaterialCount + (imported.importedSourceIds?.length || 0),
-            materialImportWarning
-          }
+          return imported
         } catch (error) { if (!current()) return null; throw error }
       })
       if (!result || !current()) return
       ports.showTxtImport.value = false
       ports.txtPreview.value = null
-      ports.txtMaterialPreview.value = null
       ports.importManifest.value = null
       ports.importCreatedProject.value = null
       ports.active.value = result.ownership === 'owned' ? 'desk' : 'research'
-      if (createsWorkItemFromFiles && result.materialImportWarning) {
-        ports.active.value = 'research'
-        ports.notice(`正文已经安全建档，但作品相关 TXT 未导入：${result.materialImportWarning}。请在“素材”中重新导入`)
-        return
-      }
       if (result.manifestId) {
         try {
           const analysis = await ports.desktop.imports.generateContinuationAnalysis(result.manifestId)
@@ -262,9 +234,7 @@ export function createLibraryImportsActions(ports) {
       ports.notice(
         result.ownership === 'owned'
           ? `已导入 ${result.importedChapterIds.length} 章，未选片段仍保存在原始 TXT 归档中`
-          : result.ownership === 'material'
-            ? `作品资料已拆为 ${result.importedSourceIds?.length || 0} 张自备资料卡，尚未成为正式设定或事件`
-            : '外部书籍已存入参考资料，未混入正文和模型上下文'
+          : '外部书籍已存入参考资料，未混入正文和模型上下文'
       )
     } finally { submitting = false }
   }

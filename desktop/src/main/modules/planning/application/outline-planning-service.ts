@@ -1,21 +1,14 @@
 import { assertUpstreamReviewHistory, reviewRefinements } from '../domain/upstream-review'
 import { decodeUpstreamReviewArgs, type UpstreamReviewInput, type UpstreamReviewRecord } from '../../../../contracts/planning/upstream-review-contracts'
-import { assertPlanningSources, assertSkeletonHistory, assertSkeletonHistoryAppend, changedPlanningSources, planningHash, skeletonHeads, skeletonRevision, type FormalSkeletonRevision, type PlanningSources } from '../domain/planning-dependencies'
-import { assertChapterEventOutputs, chapterEventOutputItems, chapterContentHash, type ChapterEventAdoption, type ChapterEventInput, type ChapterEventOutput, type ChapterEventStorageSnapshot } from '../domain/chapter-event-adoption'
-import { MAX_CHAPTER_ADOPTION_EVENTS } from '../../../../contracts/planning/chapter-event-contracts'
-import { randomUUID } from 'node:crypto'
-import type { ChapterEventReference, ChapterEventReplacementImpact, FormalSkeletonView, PlanningChapterSkeletonEntry } from '../../../../contracts/planning/types'
+import { assertPlanningSources, changedPlanningSources, planningHash, type PlanningSources } from '../domain/planning-dependencies'
+import type { DeletedOutlineVolume, DeletedPlannedChapter } from '../../../../contracts/planning/types'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { AppError } from '../../../core/errors/app-error'
 import { decodeChapterStoryConstraints, type ChapterStoryConstraints } from '../../../../contracts/planning/chapter-story-contract'
 import { auditChapterOutline, parseChapterOutline } from '../domain/chapter-outline'
 import { auditPlanningOutline } from '../domain/outline-quality'
-import { projectDirectory } from '../../../platform/storage/project-path'
 import type { CanonicalEvent, ChapterOutlineDocument, ChapterOutlineReview, OutlineList, OutlinePlanningStatus, OutlinePlanningVolume, OutlineUpdateResult, OutlineVolume, PlanningOutlineApproval, PlanningOutlineReview, VolumeOutline } from '../../../../contracts/index'
 import { DocumentService } from '../../manuscript/application/document-service'
-import { writeJson } from '../../../platform/storage/json-store'
 import { ProjectService } from '../../library/application/project-service'
 import { ResearchLibraryService } from '../../library/application/research-library-service'
 import type { PlannedChapterStartInput, PlannedChapterStartResult } from '../../../../contracts/index'
@@ -27,8 +20,7 @@ type ChapterPlacement = { chapterId: number; volume: number; assignedAt: string;
 type ManuscriptStart = { chapterId: number; revision: string; volume: number | null; completed: boolean }
 type EventChapterPlacement = { eventId: string; chapterId: number; assignedAt: string; updatedAt: string }
 type ChapterDependency = { sources?: PlanningSources; chapterId: number; volume?: number; basedOnTotalRevision: number; basedOnVolumeRevision?: number; outlineHash: string; savedAt: string }
-type PlanningEventVersion = { eventId: string; versionId: string; phase: NonNullable<PlanningApprovedEvent['phase']> }
-type ChapterConfirmation = { sources?: PlanningSources; chapterId: number; outlineHash: string; basedOnTotalRevision: number; basedOnVolumeRevision?: number; eventIds: string[]; eventVersions?: PlanningEventVersion[]; eventApprovedRevision?: string; confirmedAt: string }
+type ChapterConfirmation = { sources?: PlanningSources; chapterId: number; outlineHash: string; basedOnTotalRevision: number; basedOnVolumeRevision?: number; confirmedAt: string }
 type PlanningReviewAcknowledgement = { scope: OutlineVolume; fingerprint: string; issueCodes: string[]; acknowledgedAt: string }
 type PlanningConfirmation = { scope: OutlineVolume; fingerprint: string; basedOnTotalFingerprint?: string; confirmedAt: string }
 type EffectiveVolume = Omit<OutlinePlanningVolume, 'review' | 'approval'>
@@ -51,15 +43,16 @@ type OutlineState = {
   chapterConfirmations: ChapterConfirmation[]
   outlineReviewAcknowledgements: PlanningReviewAcknowledgement[]
   planningConfirmations: PlanningConfirmation[]
-  formalSkeleton?: FormalSkeletonRevision[]
-  chapterEventOutputs?: ChapterEventOutput[]
   upstreamReviewDecisions?: UpstreamReviewRecord[]
+  deletedVolumes?: DeletedOutlineVolume[]
+  deletedPlannedChapters?: DeletedPlannedChapter[]
+  /** 作者明确把章纲移出所有篇卷的记录；它必须胜过章纲在大纲结构里的父卷。 */
+  unplacedChapterIds?: number[]
+  formalSkeleton?: unknown
+  chapterEventOutputs?: unknown
 }
 
 type FormalOutlinePlanningStatePort = {
-  recoverChapterEvent?(workItemId: string, operationId: string, guard?: () => Promise<void>): Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }>
-  chapterEventSnapshot?(workItemId: string, chapterId: number, volume: number): Promise<ChapterEventStorageSnapshot>
-  adoptChapterEvent?(workItemId: string, input: ChapterEventAdoption, guard?: () => Promise<void>): Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }>
   readOutlinePlanningState?(workItemId: string): Promise<{ content: string; contentHash: string } | null>
   active(workItemId: string): Promise<boolean>
   outlinePlanningStateReady(workItemId: string): Promise<boolean>
@@ -79,12 +72,15 @@ const emptyState = (): OutlineState => ({
   chapters: [],
   chapterConfirmations: [],
   outlineReviewAcknowledgements: [],
-  planningConfirmations: []
+  planningConfirmations: [],
+  deletedVolumes: [],
+  deletedPlannedChapters: [],
+  unplacedChapterIds: []
 })
 
 export class OutlinePlanningService {
   private mutationQueue: Promise<void> = Promise.resolve()
-  private readonly stateSources = new WeakMap<OutlineState, { root: string; contentHash?: string; history?: FormalSkeletonRevision[] }>()
+  private readonly stateSources = new WeakMap<OutlineState, { root: string; contentHash?: string }>()
 
   constructor(
     private readonly projects: ProjectService,
@@ -122,6 +118,66 @@ export class OutlinePlanningService {
     return this.projectStatus(state, chapterId)
   }
 
+  async chapterStatuses(chapterIds: number[]): Promise<Array<NonNullable<OutlinePlanningStatus['chapter']>>> {
+    if (chapterIds.length > 50_000) throw new AppError('INVALID_PROJECT_STATE', '详细章纲状态请求超出读取上限。', { recoverable: true })
+    const state = await this.inspectState()
+    const [outlines, chapterOutlines, projection] = await Promise.all([
+      this.documents.outlines(), this.documents.chapterOutlines(), this.unifiedProjection(this.stateSources.get(state)?.root)
+    ])
+    const outlineMap = new Map(chapterOutlines.map((item) => [item.chapterId, item]))
+    const shared = { outlines, chapterOutlines: outlineMap, projection }
+    const currentIds = chapterIds.filter((chapterId) => outlineMap.get(chapterId)?.content.trim())
+    const ctx = await this.prepareStatusContext(state, shared, currentIds.length > 0)
+    const statusMap = new Map<number, NonNullable<OutlinePlanningStatus['chapter']>>()
+    for (const chapterId of currentIds) {
+      const doc = outlineMap.get(chapterId)!
+      statusMap.set(chapterId, this.evaluateChapterStatus(ctx, chapterId, doc.content, projection))
+    }
+    return chapterIds.map((chapterId) => statusMap.get(chapterId) ?? ({
+      chapterId, hasContent: false, stale: false, reason: 'missing', review: {
+        status: 'missing', canConfirm: false, issues: [], metrics: { beatCount: 0, forbiddenCount: 0, formalEventCount: 0, boundaryCount: 0, foreshadowCount: 0 }
+      }
+    }))
+  }
+
+  async chronicleChapterPlans(): Promise<import('../../../../contracts/planning/chapter-plan').ChronicleChapterPlanProjection> {
+    const state = await this.inspectState()
+    const root = this.stateSources.get(state)?.root
+    const [outlines, outlineDocuments, projection] = await Promise.all([
+      this.documents.outlines(),
+      this.documents.chapterOutlines(),
+      this.unifiedProjection(root)
+    ])
+    if (root && await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，请重新读取纪事计划。', { recoverable: true })
+    const chapterRows = outlines.chapterOutlines ?? []
+    if (chapterRows.length > 10_000 || outlineDocuments.length > 10_000) {
+      throw new AppError('INVALID_PROJECT_STATE', '章节计划数量超出纪事读取上限。', { recoverable: true })
+    }
+    const outlineByChapter = new Map(outlineDocuments.map(outline => [outline.chapterId, outline]))
+    const shared = { outlines, chapterOutlines: outlineByChapter, projection }
+    const ctx = await this.prepareStatusContext(state, shared, chapterRows.length > 0)
+    const baseStatus = ctx.baseStatus
+    const statusByChapter = new Map<number, OutlinePlanningStatus['chapter']>()
+    for (const entry of chapterRows) {
+      const doc = outlineByChapter.get(entry.chapterId)
+      statusByChapter.set(entry.chapterId, this.evaluateChapterStatus(ctx, entry.chapterId, doc?.content ?? '', projection))
+    }
+    const volumeTitles = new Map(baseStatus.volumes.map(volume => [volume.volume, volume.title]))
+    const plans = []
+    let contentLength = 0
+    for (const entry of chapterRows) {
+      const outline = outlineByChapter.get(entry.chapterId)
+      const chapterStatus = statusByChapter.get(entry.chapterId)
+      if (!outline || !chapterStatus || !chapterStatus.hasContent || chapterStatus.stale || chapterStatus.review.status !== 'confirmed') continue
+      contentLength += outline.content.length
+      if (plans.length >= 2_000 || contentLength > 25_000_000) {
+        throw new AppError('INVALID_PROJECT_STATE', '已确认章纲超出纪事单次读取上限，请分批整理后重试。', { recoverable: true })
+      }
+      plans.push({ chapter: entry, outline, status: chapterStatus, ...(chapterStatus.volume ? { volumeTitle: volumeTitles.get(chapterStatus.volume) } : {}) })
+    }
+    return { plans, checkedAt: new Date().toISOString() }
+  }
+
   /** Map guards need saved placement identities, never outline synchronization. */
   async worldMapEventChapterPlacements(): Promise<Pick<OutlinePlanningStatus, 'eventChapterPlacements'>> {
     const state = await this.inspectState()
@@ -131,201 +187,23 @@ export class OutlinePlanningService {
     return { eventChapterPlacements: state.eventChapterPlacements.map(({ eventId, chapterId }) => ({ eventId, chapterId })) }
   }
 
-  async inspectFormalSkeleton(entries: PlanningChapterSkeletonEntry[], volume: number): Promise<FormalSkeletonView> {
-    const state = await this.inspectState()
-    return (await this.skeletonReview(state, entries, volume)).view
-  }
-
-  async adoptFormalSkeleton(entries: PlanningChapterSkeletonEntry[], volume: number, fingerprint: string): Promise<FormalSkeletonView> {
-    return this.serialize(async () => {
-      const state = await this.inspectState()
-      const root = this.stateSources.get(state)!.root
-      const reviewed = await this.skeletonReview(state, entries, volume)
-      if (reviewed.view.fingerprint !== fingerprint || !reviewed.view.canAdopt) {
-        throw new AppError('CONFLICT', '章节安排或正式依据已变化，请重新预览后采用。', { recoverable: true })
-      }
-      // Inspection is zero-write. Initialize the legacy state only after explicit adoption.
-      const writable = await this.state()
-      if (root !== await this.projects.currentPath()
-        || planningHash(writable) !== planningHash(state)) throw new AppError('CONFLICT', '谋篇状态已变化，未采用骨架。', { recoverable: true })
-      if ((await this.skeletonReview(writable, entries, volume)).view.fingerprint !== fingerprint) {
-        throw new AppError('CONFLICT', '正式依据在核对期间变化，请重新预览。', { recoverable: true })
-      }
-      const heads = skeletonHeads(writable.formalSkeleton ?? [])
-      const history = [...(writable.formalSkeleton ?? [])]
-      for (const entry of entries) {
-        const sources = reviewed.sources.get(entry.chapter)!
-        const old = heads.get(entry.chapter)
-        if (old && planningHash(old.entry) === planningHash(entry) && !changedPlanningSources(old.sources, sources).length) continue
-        const previous = old?.revision ?? null
-        history.push({ entryId: `chapter:${entry.chapter}`, revision: skeletonRevision(entry, sources, previous), previous,
-          entry: structuredClone(entry), sources, adoptedAt: new Date().toISOString() })
-      }
-      writable.formalSkeleton = history
-      await this.saveState(writable)
-      return (await this.skeletonReview(writable, entries, volume)).view
-    })
-  }
-
-  private async skeletonReview(state: OutlineState, entries: PlanningChapterSkeletonEntry[], volume: number) {
-    if (!entries.length || entries.length > 50_000 || entries.some(e => e.volume !== volume)
-      || new Set(entries.map(e => e.chapter)).size !== entries.length) throw new AppError('VALIDATION_ERROR', '章节安排的卷或章序无效。', { recoverable: true })
-    const context = await this.sourceContext(state, entries.map(e => e.chapter))
-    const status = await this.projectStatus(state)
-    const formalVolume = status.volumes.find(v => v.volume === volume)
-    const heads = skeletonHeads(state.formalSkeleton ?? [])
-    const sources = new Map(entries.map(entry => [entry.chapter, this.sourcesForChapter(state, entry.chapter, volume, context, true)]))
-    const rows: FormalSkeletonView['entries'] = entries.map(entry => {
-      const old = heads.get(entry.chapter)
-      const reasons = old ? changedPlanningSources(old.sources, sources.get(entry.chapter)!) : []
-      const changed = old && planningHash(old.entry) !== planningHash(entry)
-      return { chapter: entry.chapter, title: entry.title, revision: old?.revision ?? null,
-        status: !old ? 'untracked' : reasons.length ? 'stale' : changed ? 'changed' : 'current', reasons }
-    })
-    const omitted = [...heads.values()].some(h => h.entry.volume === volume && !entries.some(e => e.chapter === h.entry.chapter))
-    const missingEvent = [...sources.values()].some(s => s.events.some(e => e.revision === 'missing'))
-    const canAdopt = status.totalApproval.status === 'confirmed' && formalVolume?.approval.status === 'confirmed' && !omitted && !missingEvent
-    const view: FormalSkeletonView = {
-      volume, canAdopt,
-      fingerprint: planningHash({ state, entries, sources: [...sources], total: status.totalApproval, volume: formalVolume?.approval }),
-      reason: missingEvent ? '关联的正式事件缺失或已归档，请先核对事件归属。'
-        : omitted ? '候选缺少已采用的章节；请保留这些条目，不能通过重新生成删除正式骨架。'
-        : !canAdopt ? '请先确认当前总纲与本卷卷纲，再采用章节安排。' : '逐章保存正式版本；不会改写章纲或正文。',
-      entries: rows,
-      affectedChapterIds: rows.filter(row => row.status !== 'current' && state.chapters.some(c => c.chapterId === row.chapter)).map(row => row.chapter)
-    }
-    if (await this.projects.currentPath() !== this.stateSources.get(state)?.root) throw new AppError('CONFLICT', '作品已切换，请重新读取章节安排。', { recoverable: true })
-    return { view, sources }
-  }
-
-  private async sourceContext(state: OutlineState, chapterIds: number[], providedOutlines?: OutlineList) {
+  private async sourceContext(state: OutlineState, providedOutlines?: OutlineList) {
     const root = this.stateSources.get(state)?.root
     const documents = providedOutlines ?? await this.documents.outlines()
-    const events = state.eventChapterPlacements.some(p => chapterIds.includes(p.chapterId)) ? await this.approvedEvents(root) : []
     if (root && await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，未读取上一部作品的依据。', { recoverable: true })
-    const chapterStages = new Map((documents.chapterOutlines ?? []).map(chapter => [chapter.chapterId, chapter.stage]))
-    const stages = new Map<number, NonNullable<PlanningSources['stage']>>()
-    // StageOutline.stage is display sequence in older books. Resolve stable identity
-    // from each chapter's actual parent, using the stage's explicit child membership.
-    for (const stage of documents.stages ?? []) for (const chapterId of stage.chapterIds) {
-      const id = chapterStages.get(chapterId)
-      if (id) stages.set(chapterId, { id, volume: stage.volume, revision: hashText(`stage-${id}\u0000${stage.title}\u0000${stage.content}`) })
-    }
     return {
       total: hashText(documents.total?.content ?? ''),
-      volumes: new Map(documents.volumes.map(v => [v.volume, planningHash({ content: v.content.replace(/\r\n?/g, '\n'), title: state.volumes.find(p => p.volume === v.volume)?.title ?? v.title })])),
-      stages, chapterStages,
-      events: new Map(events.map(e => [e.id, e.versionId ?? planningHash({ time: e.time, characters: e.characters, location: e.location, event: e.event, result: e.result })]))
+      volumes: new Map(documents.volumes.map(v => [v.volume, planningHash({ content: v.content.replace(/\r\n?/g, '\n'), title: state.volumes.find(p => p.volume === v.volume)?.title ?? v.title })]))
     }
   }
 
-  private sourcesForChapter(state: OutlineState, chapterId: number, volume: number | null, context: Awaited<ReturnType<OutlinePlanningService['sourceContext']>>, skeleton = false): PlanningSources {
-    const outputs = new Set(skeleton ? (state.chapterEventOutputs ?? []).filter(o => o.chapterId === chapterId).flatMap(o => chapterEventOutputItems(o).map(e => e.eventId)) : [])
-    const events = chapterEventIds(state, chapterId).filter(id => !outputs.has(id)).map(id => ({ id, revision: context.events.get(id) ?? 'missing' })).sort((a, b) => a.id.localeCompare(b.id))
-    const stageId = skeleton ? null : context.chapterStages.get(chapterId)
-    const stage = stageId ? context.stages.get(chapterId) : undefined
-    if (stageId && !stage) throw new AppError('INVALID_PROJECT_STATE', '本章所属阶段缺失，请先核对大纲层级。', { recoverable: true })
-    return { total: context.total, volume, volumeHash: volume === null ? null : context.volumes.get(volume) ?? hashText(''), events, ...(stage ? { stage } : {}) }
-  }
-
-  private async skeletonSources(state: OutlineState, entry: PlanningChapterSkeletonEntry, providedOutlines?: OutlineList): Promise<PlanningSources> {
-    return this.sourcesForChapter(state, entry.chapter, entry.volume, await this.sourceContext(state, [entry.chapter], providedOutlines), true)
+  private sourcesForChapter(state: OutlineState, chapterId: number, volume: number | null, context: Awaited<ReturnType<OutlinePlanningService['sourceContext']>>): PlanningSources {
+    return { total: context.total, volume, volumeHash: volume === null ? null : context.volumes.get(volume) ?? hashText(''), events: [] }
   }
 
   private async chapterSources(state: OutlineState, chapterId: number, providedOutlines?: OutlineList): Promise<PlanningSources> {
-    const sources = this.sourcesForChapter(state, chapterId, state.chapterPlacements.find(p => p.chapterId === chapterId)?.volume ?? null, await this.sourceContext(state, [chapterId], providedOutlines))
-    const head = skeletonHeads(state.formalSkeleton ?? []).get(chapterId)
-    return { ...sources, ...(head ? { skeleton: head.revision } : {}) }
-  }
-
-  async prepareChapterEvent(chapterId: number, volume: number, title: string, content: string, event: ChapterEventInput | ChapterEventInput[], constraints?: ChapterStoryConstraints): Promise<{ root: string; command: ChapterEventAdoption; replacementImpact?: ChapterEventReplacementImpact }> {
-    const events = Array.isArray(event) ? event : [event]
-    if (!events.length || events.length > MAX_CHAPTER_ADOPTION_EVENTS) throw new AppError('VALIDATION_ERROR', '请选择 1 到 20 个细节事件。', { recoverable: true })
-    const root = await this.projects.currentPath()
-    if (!this.formalStates?.chapterEventSnapshot || !this.formalStates.adoptChapterEvent) throw new AppError('FEATURE_UNAVAILABLE', '本书暂不支持章纲与事件联合采用。', { recoverable: true })
-    const snapshot = await this.formalStates.chapterEventSnapshot(root, chapterId, volume)
-    const state = normalizeState(JSON.parse(snapshot.planning.content))
-    this.stateSources.set(state, { root, contentHash: snapshot.planning.contentHash })
-    const head = skeletonHeads(state.formalSkeleton ?? []).get(chapterId)
-    const status = await this.projectStatus(state, chapterId)
-    const formalVolume = status.volumes.find(v => v.volume === volume)
-    if (!head || head.entry.volume !== volume || changedPlanningSources(head.sources, await this.skeletonSources(state, head.entry)).length
-      || status.totalApproval.status !== 'confirmed' || formalVolume?.approval.status !== 'confirmed') throw new AppError('CONFLICT', '正式骨架或上游尚未确认，请重新核对。', { recoverable: true })
-    const storedVolume = state.volumes.find(v => v.volume === volume)
-    if (!storedVolume) throw new AppError('CONFLICT', '章纲归卷已变化，请先调整归属。', { recoverable: true })
-    if (events.some(event => event.refines || event.replaces)) {
-      const linked = await this.inspectChapterEvents(chapterId)
-      for (const event of events) {
-        const selected = event.replaces ?? event.refines
-        if (!selected) continue
-        if (!linked.some(source => source.id === selected.eventId && source.version === selected.eventVersionId && source.phase === 'planned'
-          && snapshot.eventHeads.some(head => head.id === source.id && head.revision === source.version)
-          && (!event.replaces || (source.replaceable && snapshot.eventStates?.some(s => s.eventId === source.id && s.latestVersionId === source.version))))) {
-          throw new AppError('CONFLICT', '事件来源已变化或存在待审版本；替代仅限本章联合采纳的细节计划事件，请重新核对。', { recoverable: true })
-        }
-      }
-    }
-    const replaced = new Set(events.flatMap(e => e.replaces ? [e.replaces.eventId] : []))
-    const replacementImpact = replaced.size ? {
-      chapterIds: state.chapters.filter(c => c.chapterId !== chapterId && c.sources?.events.some(e => replaced.has(e.id))).map(c => c.chapterId).sort((a, b) => a - b),
-      skeletonChapterIds: [...skeletonHeads(state.formalSkeleton ?? []).values()].filter(s => s.sources.events.some(e => replaced.has(e.id))).map(s => s.entry.chapter).sort((a, b) => a - b)
-    } : undefined
-    const items = events.map(({ refines, replaces, ...event }) => ({ eventId: replaces?.eventId ?? randomUUID(), eventVersionId: randomUUID(), lifecycleId: randomUUID(), event,
-      ...(refines ? { refines: { ...refines } } : {}),
-      ...(replaces ? { replaces: { ...replaces }, expectedLifecycleId: snapshot.eventStates!.find(s => s.eventId === replaces.eventId)!.lifecycleId } : {}) }))
-    const created = items.filter(e => !e.replaces)
-    const timestamp = new Date().toISOString()
-    const sources = this.sourcesForChapter(state, chapterId, volume, await this.sourceContext(state, [chapterId]))
-    const stageParent = snapshot.parents[2]
-    if (sources.stage?.id !== (stageParent ? Number(stageParent.key.slice(6)) : undefined)
-      || sources.stage?.revision !== stageParent?.revision || (sources.stage && sources.stage.volume !== volume)) {
-      throw new AppError('CONFLICT', '本章阶段在读取中变化，请重新核对。', { recoverable: true })
-    }
-    if (JSON.stringify(sources.events) !== JSON.stringify(snapshot.eventHeads)) throw new AppError('CONFLICT', '事件版本在读取中变化，请重试。', { recoverable: true })
-    sources.skeleton = head.revision
-    sources.events = [...sources.events.filter(e => !replaced.has(e.id)), ...items.map(e => ({ id: e.eventId, revision: e.eventVersionId }))].sort((a, b) => a.id.localeCompare(b.id))
-    if (sources.events.length > 50_000) throw new AppError('VALIDATION_ERROR', '本章事件关联已达上限。', { recoverable: true })
-    state.assignments.push(...created.map(e => ({ eventId: e.eventId, assignedAt: timestamp })))
-    storedVolume.eventIds.push(...created.map(e => e.eventId))
-    state.chapterPlacements = [...state.chapterPlacements.filter(p => p.chapterId !== chapterId), { chapterId, volume, assignedAt: timestamp, updatedAt: timestamp }]
-    state.eventChapterPlacements.push(...created.map(e => ({ chapterId, eventId: e.eventId, assignedAt: timestamp, updatedAt: timestamp })))
-    state.chapters = [...state.chapters.filter(c => c.chapterId !== chapterId), { chapterId, volume, basedOnTotalRevision: state.total.revision,
-      basedOnVolumeRevision: storedVolume.revision, sources, outlineHash: chapterContentHash(content), savedAt: timestamp }]
-    state.chapterConfirmations = state.chapterConfirmations.filter(c => c.chapterId !== chapterId)
-    if (constraints) state.chapterStoryContracts = [...(state.chapterStoryContracts ?? []).filter(c => c.chapterId !== chapterId), { chapterId, outlineHash: chapterContentHash(content), sources, constraints: decodeChapterStoryConstraints(constraints) }]
-    if (await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，请重试。', { recoverable: true })
-    return { root, ...(replacementImpact ? { replacementImpact } : {}), command: { operationId: randomUUID(), chapterId, volume, title: snapshot.chapter?.title ?? title, content,
-      expectedOutlineRevision: snapshot.chapter?.revision ?? null, parents: snapshot.parents, expectedPlanningHash: snapshot.planning.contentHash,
-      planningContent: JSON.stringify(state), expectedOrderId: snapshot.orderId, eventHeads: snapshot.eventHeads,
-      ...items[0], ...(items.length > 1 ? { additionalEvents: items.slice(1) } : {}), orderId: randomUUID(), timestamp } }
-  }
-
-  async recoverChapterEvent(operationId: string) {
-    return this.serialize(async () => {
-      const root = await this.projects.currentPath()
-      if (!this.formalStates?.recoverChapterEvent) throw new AppError('FEATURE_UNAVAILABLE', '联合采用恢复暂不可用。', { recoverable: true })
-      const result = await this.formalStates.recoverChapterEvent(root, operationId, async () => {
-        if (await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，请重新核对。', { recoverable: true })
-      })
-      if (this.unifiedEvents?.sync) {
-        try { if (await this.unifiedEvents.sync(root)) result.mirrorsPending = result.planningMirrorsPending } catch { /* Retain pending status. */ }
-      }
-      return result
-    })
-  }
-
-  async commitChapterEvent(root: string, command: ChapterEventAdoption, guard?: () => Promise<void>): Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }> {
-    return this.serialize(async () => {
-      if (await this.projects.currentPath() !== root || !this.formalStates?.adoptChapterEvent) throw new AppError('CONFLICT', '作品已切换，请重新核对。', { recoverable: true })
-      const result = await this.formalStates.adoptChapterEvent(root, command, async () => {
-        await guard?.()
-        if (await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，请重新核对。', { recoverable: true })
-      })
-      if (this.unifiedEvents?.sync) {
-        try { if (await this.unifiedEvents.sync(root)) result.mirrorsPending = result.planningMirrorsPending } catch { /* Formal commit remains durable. */ }
-      }
-      return result
-    })
+    const volume = state.chapterPlacements.find(p => p.chapterId === chapterId)?.volume ?? null
+    return this.sourcesForChapter(state, chapterId, volume, await this.sourceContext(state, providedOutlines))
   }
 
   private async inspectState(): Promise<OutlineState> {
@@ -333,14 +211,13 @@ export class OutlinePlanningService {
     const formal = await this.formalStates?.readOutlinePlanningState?.(root)
     if (formal) {
       const state = normalizeState(JSON.parse(formal.content))
-      this.stateSources.set(state, { root, contentHash: formal.contentHash, history: structuredClone(state.formalSkeleton ?? []) })
+      this.stateSources.set(state, { root, contentHash: formal.contentHash })
       return state
     }
-    // Compatibility adapters without the read port keep their existing state reader.
-    if (this.formalStates && !this.formalStates.readOutlinePlanningState) return this.state()
-    const legacy = await this.readLegacy(root)
-    this.stateSources.set(legacy.state, { root, history: structuredClone(legacy.state.formalSkeleton ?? []) })
-    return legacy.state
+    if (!this.formalStates || !await this.formalStates.active(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '谋篇工作流需要 SQLite 正式数据源；当前作品尚未完成格式改造。', { recoverable: true })
+    }
+    throw new AppError('FEATURE_UNAVAILABLE', '谋篇工作流尚未完成格式改造，请先执行一次性作品改造。', { recoverable: true })
   }
 
   async validateLedger(): Promise<void> {
@@ -349,9 +226,8 @@ export class OutlinePlanningService {
 
   async startPlannedChapter(input: PlannedChapterStartInput): Promise<PlannedChapterStartResult> {
     const root = await this.projects.currentPath()
-    const file = await projectDirectory(root, join(root, '.webnovel', 'planning', 'outline-state.json'))
     return this.serialize(async () => {
-      const state = await this.state(file)
+      const state = await this.state()
       const source = await this.documents.getPlannedChapter(input.chapterId)
       if (await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，请重新操作。', { recoverable: true })
       let receipt = state.manuscriptStarts.find(item => item.chapterId === input.chapterId)
@@ -434,8 +310,6 @@ export class OutlinePlanningService {
       }
       const dependency = state.chapters.find((item) => item.chapterId === chapterId)
       if (!dependency) throw new AppError('INVALID_PROJECT_STATE', '当前章纲没有可确认的版本记录。', { recoverable: true })
-      const eventIds = chapterEventIds(state, chapterId)
-      const eventSnapshot = await this.chapterEventDependencies(state, chapterId)
       state.chapterConfirmations = state.chapterConfirmations.filter((item) => item.chapterId !== chapterId)
       state.chapterConfirmations.push({
         chapterId,
@@ -443,9 +317,6 @@ export class OutlinePlanningService {
         ...(dependency.sources ? { sources: dependency.sources } : {}),
         basedOnTotalRevision: dependency.basedOnTotalRevision,
         ...(dependency.basedOnVolumeRevision !== undefined ? { basedOnVolumeRevision: dependency.basedOnVolumeRevision } : {}),
-        eventIds,
-        ...(eventSnapshot.eventVersions.length ? { eventVersions: eventSnapshot.eventVersions } : {}),
-        ...(eventSnapshot.approvedRevision ? { eventApprovedRevision: eventSnapshot.approvedRevision } : {}),
         confirmedAt: new Date().toISOString()
       })
       await this.saveState(state)
@@ -878,6 +749,108 @@ export class OutlinePlanningService {
     })
   }
 
+  /**
+   * 删除卷：只隐藏「空卷」，卷纲文件与磁盘内容保持原样，因此可以从回收站完整恢复。
+   * 卷里还有章节或正式事件时拒绝删除，避免悄悄丢内容。
+   */
+  async deleteVolume(volumeNumber: number): Promise<OutlinePlanningStatus> {
+    if (!Number.isInteger(volumeNumber) || volumeNumber < 1 || volumeNumber > 1_000) throw new AppError('VALIDATION_ERROR', '卷号必须在 1 到 1000 之间。', { recoverable: true })
+    return this.serialize(async () => {
+      const state = await this.state()
+      const snapshot = await this.totalSnapshot(state)
+      await this.reconcileState(state, snapshot)
+      const volumes = await this.effectiveVolumes(state)
+      const target = volumes.find((item) => item.volume === volumeNumber)
+      if (!target) throw new AppError('NOT_FOUND', '要删除的篇卷不存在。', { recoverable: true })
+      if (target.eventIds.length) throw new AppError('CONFLICT', '这一卷还有正式事件，请先把事件移出本卷再删除。', { recoverable: true })
+      const outlines = await this.documents.outlines()
+      const placedChapterIds = new Set(state.chapterPlacements.filter((item) => item.volume === volumeNumber).map((item) => item.chapterId))
+      const outlineChapterIds = new Set((outlines.chapterOutlines || [])
+        .filter((entry) => !entry.hasManuscript && (entry.volume === volumeNumber || placedChapterIds.has(entry.chapterId)))
+        .map((entry) => entry.chapterId))
+      if (placedChapterIds.size || outlineChapterIds.size) throw new AppError('CONFLICT', '这一卷还有章节，请先把章节移出或删除，再删除这一卷。', { recoverable: true })
+      const now = new Date().toISOString()
+      state.volumes = state.volumes.filter((item) => item.volume !== volumeNumber)
+      state.chapterPlacements = state.chapterPlacements.filter((item) => item.volume !== volumeNumber)
+      state.outlineReviewAcknowledgements = state.outlineReviewAcknowledgements.filter((item) => item.scope !== volumeNumber)
+      state.planningConfirmations = state.planningConfirmations.filter((item) => item.scope !== volumeNumber)
+      state.deletedVolumes = [
+        ...(state.deletedVolumes || []).filter((item) => item.volume !== volumeNumber),
+        { volume: volumeNumber, title: target.title, deletedAt: now }
+      ]
+      await this.saveState(state)
+      return this.projectStatus(state)
+    })
+  }
+
+  async restoreVolume(volumeNumber: number): Promise<OutlinePlanningStatus> {
+    if (!Number.isInteger(volumeNumber) || volumeNumber < 1 || volumeNumber > 1_000) throw new AppError('VALIDATION_ERROR', '卷号必须在 1 到 1000 之间。', { recoverable: true })
+    return this.serialize(async () => {
+      const state = await this.state()
+      const record = (state.deletedVolumes || []).find((item) => item.volume === volumeNumber)
+      if (!record) throw new AppError('NOT_FOUND', '回收站里没有这一卷。', { recoverable: true })
+      const snapshot = await this.totalSnapshot(state)
+      await this.reconcileState(state, snapshot)
+      const now = new Date().toISOString()
+      state.deletedVolumes = (state.deletedVolumes || []).filter((item) => item.volume !== volumeNumber)
+      if (!state.volumes.some((item) => item.volume === volumeNumber)) {
+        const content = (await this.documents.outline(volumeNumber)).content
+        const restored = volumeSnapshot(undefined, content)
+        state.volumes.push({ volume: volumeNumber, title: record.title, eventIds: [], revision: restored.revision, outlineHash: restored.hash, createdAt: now, updatedAt: now })
+      }
+      await this.saveState(state)
+      return this.projectStatus(state)
+    })
+  }
+
+  /** 删除章纲条目：只处理还没写成正文的独立章纲；已有正文的章节请到书稿里删除。 */
+  async deletePlannedChapter(chapterId: number): Promise<OutlinePlanningStatus> {
+    if (!Number.isInteger(chapterId) || chapterId < 1 || chapterId > 1_000_000) throw new AppError('VALIDATION_ERROR', '章节编号无效。', { recoverable: true })
+    return this.serialize(async () => {
+      const state = await this.state()
+      const snapshot = await this.totalSnapshot(state)
+      await this.reconcileState(state, snapshot)
+      const outlines = await this.documents.outlines()
+      const entry = (outlines.chapterOutlines || []).find((item) => item.chapterId === chapterId)
+      const written = (await this.documents.chapters()).some((item) => item.id === chapterId)
+      if (written) throw new AppError('CONFLICT', '这一章已经有正文，请到书稿里删除。', { recoverable: true })
+      if (!entry) throw new AppError('NOT_FOUND', '要删除的章纲不存在。', { recoverable: true })
+      if (entry.hasManuscript) throw new AppError('CONFLICT', '这一章已经有正文，请到书稿里删除。', { recoverable: true })
+      const placement = state.chapterPlacements.find((item) => item.chapterId === chapterId)
+      const now = new Date().toISOString()
+      state.chapterPlacements = state.chapterPlacements.filter((item) => item.chapterId !== chapterId)
+      state.chapters = state.chapters.filter((item) => item.chapterId !== chapterId)
+      state.chapterConfirmations = state.chapterConfirmations.filter((item) => item.chapterId !== chapterId)
+      if (state.chapterStoryContracts) state.chapterStoryContracts = state.chapterStoryContracts.filter((item) => item.chapterId !== chapterId)
+      state.unplacedChapterIds = (state.unplacedChapterIds ?? []).filter((id) => id !== chapterId)
+      state.deletedPlannedChapters = [
+        ...(state.deletedPlannedChapters || []).filter((item) => item.chapterId !== chapterId),
+        { chapterId, volume: placement?.volume ?? entry.volume ?? null, title: entry.title, deletedAt: now }
+      ]
+      await this.saveState(state)
+      return this.projectStatus(state)
+    })
+  }
+
+  async restorePlannedChapter(chapterId: number): Promise<OutlinePlanningStatus> {
+    if (!Number.isInteger(chapterId) || chapterId < 1 || chapterId > 1_000_000) throw new AppError('VALIDATION_ERROR', '章节编号无效。', { recoverable: true })
+    return this.serialize(async () => {
+      const state = await this.state()
+      const record = (state.deletedPlannedChapters || []).find((item) => item.chapterId === chapterId)
+      if (!record) throw new AppError('NOT_FOUND', '回收站里没有这一条章纲。', { recoverable: true })
+      const snapshot = await this.totalSnapshot(state)
+      await this.reconcileState(state, snapshot)
+      const volumes = await this.effectiveVolumes(state)
+      const now = new Date().toISOString()
+      state.deletedPlannedChapters = (state.deletedPlannedChapters || []).filter((item) => item.chapterId !== chapterId)
+      if (record.volume !== null && volumes.some((item) => item.volume === record.volume) && !state.chapterPlacements.some((item) => item.chapterId === chapterId)) {
+        state.chapterPlacements.push({ chapterId, volume: record.volume, assignedAt: now, updatedAt: now })
+      }
+      await this.saveState(state)
+      return this.projectStatus(state)
+    })
+  }
+
   async placeEvent(eventId: string, volumeNumber: number | null): Promise<OutlinePlanningStatus> {
     return this.serialize(async () => {
       const state = await this.state()
@@ -929,7 +902,10 @@ export class OutlinePlanningService {
       if (receipt) {
         receipt.completed = true
       }
-      if (previous?.volume === volumeNumber || (!previous && volumeNumber === null)) {
+      // 章纲在大纲结构里的父卷只是归属回退；作者显式取消归卷时必须能盖过它。
+      const outlineVolume = (await this.documents.outlines()).chapterOutlines?.find((entry) => entry.chapterId === chapterId)?.volume ?? null
+      const fallbackVolume = outlineVolume && (await this.effectiveVolumes(state)).some((item) => item.volume === outlineVolume) ? outlineVolume : null
+      if (previous?.volume === volumeNumber || (!previous && volumeNumber === null && fallbackVolume === null)) {
         // Even an explicit no-op unassignment cancels any pending automatic placement.
         if (receipt) await this.saveState(state)
         return this.projectStatus(state, chapterId)
@@ -939,6 +915,10 @@ export class OutlinePlanningService {
         const now = new Date().toISOString()
         state.chapterPlacements.push({ chapterId, volume: volumeNumber, assignedAt: previous?.assignedAt || now, updatedAt: now })
       }
+      const unplacedChapterIds = new Set(state.unplacedChapterIds ?? [])
+      if (volumeNumber === null) unplacedChapterIds.add(chapterId)
+      else unplacedChapterIds.delete(chapterId)
+      state.unplacedChapterIds = [...unplacedChapterIds].sort((left, right) => left - right)
       const linkedEventIds = state.eventChapterPlacements.filter((item) => item.chapterId === chapterId).map((item) => item.eventId)
       if (linkedEventIds.length) {
         state.volumes.forEach((volume) => { volume.eventIds = volume.eventIds.filter((eventId) => !linkedEventIds.includes(eventId)) })
@@ -993,22 +973,6 @@ export class OutlinePlanningService {
     return ids.map((id) => events.get(id)!)
   }
 
-  async inspectChapterEvents(chapterId: number): Promise<ChapterEventReference[]> {
-    const state = await this.inspectState()
-    const root = this.stateSources.get(state)?.root
-    const ids = chapterEventIds(state, chapterId)
-    if (ids.length > 200) throw new AppError('VALIDATION_ERROR', '本章关联事件超过单次核对上限，请在纪事中核对。', { recoverable: true })
-    const events = ids.length ? new Map((await this.approvedEvents(root)).map(event => [event.id, event])) : new Map<string, PlanningApprovedEvent>()
-    if (root !== await this.projects.currentPath()) throw new AppError('CONFLICT', '作品已切换，请重新核对。', { recoverable: true })
-    return ids.map(id => {
-      const event = events.get(id)
-      if (!event) throw new AppError('INVALID_PROJECT_STATE', '本章关联的正式事件缺失或已归档，请先核对纪事。', { recoverable: true })
-      return { id, version: event.versionId ?? null, phase: event.phase ?? 'legacy-unknown', time: event.time,
-        replaceable: event.phase === 'planned' && event.granularity === 'chapter-detail' && (state.chapterEventOutputs ?? []).some(o => o.chapterId === chapterId && chapterEventOutputItems(o).some(e => e.eventId === id)),
-        characters: [...event.characters], location: event.location, event: event.event, result: event.result ?? null }
-    })
-  }
-
   async chapterVolumeContext(chapterId: number, statusSnapshot?: OutlinePlanningStatus): Promise<{ volume: number; title: string; content: string } | null> {
     if (statusSnapshot?.chapter?.chapterId !== undefined && statusSnapshot.chapter.chapterId !== chapterId)
       throw new AppError('CONFLICT', '章节规划在上下文读取期间发生变化，请重新预览。', { recoverable: true })
@@ -1020,8 +984,16 @@ export class OutlinePlanningService {
     return { volume: volumeNumber, title: volume.title, content: (await this.documents.outline(volumeNumber)).content }
   }
 
-  private async projectStatus(state: OutlineState, chapterId?: number): Promise<OutlinePlanningStatus> {
-    const outlineDocuments = await this.documents.outlines()
+  private async prepareStatusContext(
+    state: OutlineState,
+    shared?: {
+      outlines: OutlineList
+      chapterOutlines: Map<number, ChapterOutlineDocument>
+      projection: UnifiedEventProjection | null
+    },
+    includeChapterContext = false
+  ) {
+    const outlineDocuments = shared?.outlines ?? await this.documents.outlines()
     const snapshot = await this.totalSnapshot(state, outlineDocuments.total?.content || '')
     const totalRevision = snapshot.revision
     const effectiveVolumes = await this.effectiveVolumes(state, outlineDocuments.volumes)
@@ -1040,9 +1012,16 @@ export class OutlinePlanningService {
       ],
       { volumeCount: effectiveVolumes.length, unplacedEventCount: unplacedEventIds.length }
     )
+    const chapterIdsByVolume = new Map<number, number[]>()
+    for (const item of state.chapterPlacements) {
+      const list = chapterIdsByVolume.get(item.volume)
+      if (list) list.push(item.chapterId)
+      else chapterIdsByVolume.set(item.volume, [item.chapterId])
+    }
+    const volumeContentByNumber = new Map(outlineDocuments.volumes.map((item) => [item.volume, item.content]))
     const reviewedVolumes = effectiveVolumes.map((volume) => {
-      const chapterIds = state.chapterPlacements.filter((item) => item.volume === volume.volume).map((item) => item.chapterId)
-      const content = outlineDocuments.volumes.find((item) => item.volume === volume.volume)?.content || ''
+      const chapterIds = chapterIdsByVolume.get(volume.volume) ?? []
+      const content = volumeContentByNumber.get(volume.volume) || ''
       return {
         ...volume,
         content,
@@ -1057,7 +1036,21 @@ export class OutlinePlanningService {
       ...volume,
       approval: planningApproval(state, volume.volume, Boolean(content.trim()), volume.review, totalApproval, totalApproval.fingerprint, hashText(JSON.stringify({ scope: volume.volume, title: volume.title, content: hashText(content) })))
     }))
-    const status: OutlinePlanningStatus = {
+    // 章纲在正式大纲结构里的父卷就是作者的显式归属。恢复或导入的旧稿可能还没有
+    // 谋篇状态，此时按该归属回退，正文目录与章纲目录才会落在同一卷里。
+    const placedChapterVolumes = new Map(state.chapterPlacements.map((item) => [item.chapterId, item.volume]))
+    const knownVolumeNumbers = new Set(volumes.map((item) => item.volume))
+    const explicitlyUnplaced = new Set(state.unplacedChapterIds ?? [])
+    const effectiveChapterPlacements: Array<{ chapterId: number; volume: number }> = [...placedChapterVolumes]
+      .map(([chapterId, volume]) => ({ chapterId, volume }))
+    for (const entry of outlineDocuments.chapterOutlines ?? []) {
+      const volume = entry.volume
+      if (volume && knownVolumeNumbers.has(volume) && !placedChapterVolumes.has(entry.chapterId)
+        && !explicitlyUnplaced.has(entry.chapterId)) {
+        effectiveChapterPlacements.push({ chapterId: entry.chapterId, volume })
+      }
+    }
+    const baseStatus: OutlinePlanningStatus = {
       totalRevision,
       totalOutlineExists: Boolean(snapshot.content.trim()),
       externalChangeDetected: snapshot.externalChange,
@@ -1066,17 +1059,95 @@ export class OutlinePlanningService {
       assignedEventIds: state.assignments.map((item) => item.eventId),
       unplacedEventIds,
       volumes,
-      chapterPlacements: state.chapterPlacements.map(({ chapterId, volume }) => ({ chapterId, volume })),
-      eventChapterPlacements: state.eventChapterPlacements.map(({ eventId, chapterId }) => ({ eventId, chapterId }))
+      chapterPlacements: effectiveChapterPlacements,
+      eventChapterPlacements: state.eventChapterPlacements.map(({ eventId, chapterId }) => ({ eventId, chapterId })),
+      deletedVolumes: state.deletedVolumes ?? [],
+      deletedPlannedChapters: state.deletedPlannedChapters ?? []
     }
-    if (!chapterId) return status
-    const chapter = await this.documents.chapterOutline(chapterId)
-    const dependency = state.chapters.find((item) => item.chapterId === chapterId)
-    const placement = state.chapterPlacements.find((item) => item.chapterId === chapterId)
-    const placedVolume = placement ? volumes.find((item) => item.volume === placement.volume) : undefined
-    const hasContent = Boolean(chapter.content.trim())
+    if (!includeChapterContext) {
+      return {
+        state,
+        outlineDocuments,
+        snapshot,
+        totalRevision,
+        totalApproval,
+        volumes,
+        effectiveChapterPlacements,
+        baseStatus,
+        sourceCtx: null as Awaited<ReturnType<OutlinePlanningService['sourceContext']>> | null,
+        stateVolumeByChapter: null as Map<number, number> | null,
+        placementByChapter: null as Map<number, { chapterId: number; volume: number }> | null,
+        volumeByNumber: null as Map<number, OutlinePlanningVolume> | null,
+        dependencyByChapter: null as Map<number, ChapterDependency> | null,
+        contractByChapter: null as Map<number, NonNullable<OutlineState['chapterStoryContracts']>[number]> | null,
+        confirmationByChapter: null as Map<number, ChapterConfirmation> | null,
+        eventIdsByChapter: null as Map<number, string[]> | null
+      }
+    }
+
+    const sourceCtx = await this.sourceContext(state, outlineDocuments)
+    const stateVolumeByChapter = new Map<number, number>()
+    for (const item of state.chapterPlacements) {
+      if (!stateVolumeByChapter.has(item.chapterId)) stateVolumeByChapter.set(item.chapterId, item.volume)
+    }
+    const placementByChapter = new Map<number, { chapterId: number; volume: number }>()
+    for (const item of effectiveChapterPlacements) {
+      if (!placementByChapter.has(item.chapterId)) placementByChapter.set(item.chapterId, item)
+    }
+    const volumeByNumber = new Map(volumes.map((item) => [item.volume, item]))
+    const dependencyByChapter = new Map<number, ChapterDependency>()
+    for (const item of state.chapters) {
+      if (!dependencyByChapter.has(item.chapterId)) dependencyByChapter.set(item.chapterId, item)
+    }
+    const contractByChapter = new Map<number, NonNullable<OutlineState['chapterStoryContracts']>[number]>()
+    for (const item of state.chapterStoryContracts ?? []) {
+      if (!contractByChapter.has(item.chapterId)) contractByChapter.set(item.chapterId, item)
+    }
+    const confirmationByChapter = new Map<number, ChapterConfirmation>()
+    for (const item of state.chapterConfirmations) {
+      if (!confirmationByChapter.has(item.chapterId)) confirmationByChapter.set(item.chapterId, item)
+    }
+    const eventIdsByChapter = new Map<number, string[]>()
+    for (const item of state.eventChapterPlacements) {
+      const list = eventIdsByChapter.get(item.chapterId)
+      if (list) list.push(item.eventId)
+      else eventIdsByChapter.set(item.chapterId, [item.eventId])
+    }
+
+    return {
+      state,
+      outlineDocuments,
+      snapshot,
+      totalRevision,
+      totalApproval,
+      volumes,
+      effectiveChapterPlacements,
+      baseStatus,
+      sourceCtx,
+      stateVolumeByChapter,
+      placementByChapter,
+      volumeByNumber,
+      dependencyByChapter,
+      contractByChapter,
+      confirmationByChapter,
+      eventIdsByChapter
+    }
+  }
+
+  private evaluateChapterStatus(
+    ctx: Awaited<ReturnType<OutlinePlanningService['prepareStatusContext']>>,
+    chapterId: number,
+    chapterContent: string,
+    projection: UnifiedEventProjection | null
+  ): NonNullable<OutlinePlanningStatus['chapter']> {
+    const { state, snapshot, totalRevision, totalApproval } = ctx
+    const dependency = ctx.dependencyByChapter!.get(chapterId)
+    const placement = ctx.placementByChapter!.get(chapterId)
+    const placedVolume = placement ? ctx.volumeByNumber!.get(placement.volume) : undefined
+    const hasContent = Boolean(chapterContent.trim())
+    const outlineHash = hashText(chapterContent)
     const legacyBaseline = hasContent && state.total.revision === 0 && snapshot.revision > 0
-    const contentChangedOutsideApp = Boolean(dependency && dependency.outlineHash !== hashText(chapter.content))
+    const contentChangedOutsideApp = Boolean(dependency && dependency.outlineHash !== outlineHash)
     const basedOnTotalRevision = dependency?.basedOnTotalRevision ?? (legacyBaseline ? totalRevision : undefined)
     const volumeChanged = dependency?.volume !== placement?.volume
     const volumeStale = Boolean(placement && (
@@ -1084,45 +1155,34 @@ export class OutlinePlanningService {
       || dependency.basedOnVolumeRevision !== placedVolume.revision
       || placedVolume.externalChangeDetected
     ))
-    // One status uses the outlines it just read; independent mutations still
-    // acquire fresh sources and every event/root check remains in the helpers.
-    const currentSources = await this.chapterSources(state, chapterId, outlineDocuments)
+    const stateVolume = ctx.stateVolumeByChapter!.get(chapterId) ?? null
+    const currentSources = this.sourcesForChapter(state, chapterId, stateVolume, ctx.sourceCtx!)
     const sourceReasons = dependency?.sources ? changedPlanningSources(dependency.sources, currentSources) : []
-    const skeleton = skeletonHeads(state.formalSkeleton ?? []).get(chapterId)
-    if (skeleton) {
-      const latestSkeletonSources = await this.skeletonSources(state, skeleton.entry, outlineDocuments)
-      if (changedPlanningSources(skeleton.sources, latestSkeletonSources).length) sourceReasons.push('本章正式骨架的上游已变化，请先复核章节安排')
-    }
     const stale = hasContent && (dependency?.sources
       ? sourceReasons.length > 0 || contentChangedOutsideApp
       : (basedOnTotalRevision === undefined || basedOnTotalRevision !== totalRevision || snapshot.externalChange || contentChangedOutsideApp || volumeChanged || volumeStale))
-    const eventIds = chapterEventIds(state, chapterId)
-    const eventSnapshot = await this.chapterEventDependencies(state, chapterId)
-    const record = state.chapterStoryContracts?.find(c => c.chapterId === chapterId)
-    const contractCurrent = record && record.outlineHash === hashText(chapter.content) && !changedPlanningSources(record.sources, currentSources).length
-    const parsed = parseChapterOutline(chapter.content)
+    const record = ctx.contractByChapter!.get(chapterId)
+    const contractCurrent = record && record.outlineHash === outlineHash && !changedPlanningSources(record.sources, currentSources).length
+    const parsed = parseChapterOutline(chapterContent)
     const legacy = !record && Boolean(parsed.entryState || parsed.exitState || parsed.allowedFacts.length || parsed.forbiddenEvents.length)
-    const audit = auditChapterOutline(chapter.content, eventIds.length, contractCurrent ? record.constraints : undefined)
+    const audit = auditChapterOutline(chapterContent, 0, contractCurrent ? record.constraints : undefined)
     if (hasContent && !contractCurrent && !legacy) audit.issues = [{ code: 'STORY_CONTRACT_REQUIRED', level: 'error', message: record ? '故事章纲或其依据已变化，请重新准备并核对写作约束。' : '请准备并核对写作约束；故事章纲无需添加机器标签。' }]
     const upstreamIssue = totalApproval.status !== 'confirmed'
       ? { code: 'TOTAL_OUTLINE_UNCONFIRMED', level: 'error' as const, message: '请先确认当前总纲版本，再确认章纲。' }
       : placement && placedVolume?.approval.status !== 'confirmed'
         ? { code: 'VOLUME_OUTLINE_UNCONFIRMED', level: 'error' as const, message: '请先确认当前卷纲版本，再确认本章章纲。' }
         : null
-    const projection = await this.unifiedProjection(this.stateSources.get(state)?.root)
-    const upstream = reviewRefinements({ chapterId, outlineHash: hashText(chapter.content), sources: currentSources,
-      eventIds, approved: projection?.approved ?? [], history: state.upstreamReviewDecisions ?? [] })
-    const upstreamPending = upstream.findings.some(f => f.status !== 'clear' && f.status !== 'no-conflict')
-    const reviewIssue = upstreamPending ? [{ code: 'UPSTREAM_REVIEW_REQUIRED', level: 'error' as const, message: '本章细化事件与来源需要作者复核；请在上行复核中记录判断。' }] : []
-    const issues = [ ...audit.issues, ...reviewIssue, ...(upstreamIssue ? [upstreamIssue] : []), ...sourceReasons.map(message => ({ code: 'PLANNING_SOURCE_CHANGED', level: 'error' as const, message })) ]
-    const confirmation = state.chapterConfirmations.find((item) => item.chapterId === chapterId)
+    const chapterEventIds = ctx.eventIdsByChapter!.get(chapterId) ?? []
+    const upstream = reviewRefinements({ chapterId, outlineHash, sources: currentSources,
+      eventIds: chapterEventIds, approved: projection?.approved ?? [], history: state.upstreamReviewDecisions ?? [] })
+    // Planned-event refinement is retained as optional provenance/navigation data.
+    // It must not block confirming the chapter plan or starting prose in V3.
+    const issues = [ ...audit.issues, ...(upstreamIssue ? [upstreamIssue] : []), ...sourceReasons.map(message => ({ code: 'PLANNING_SOURCE_CHANGED', level: 'error' as const, message })) ]
+    const confirmation = ctx.confirmationByChapter!.get(chapterId)
     const confirmationCurrent = Boolean(confirmation && dependency
-      && confirmation.outlineHash === hashText(chapter.content)
+      && confirmation.outlineHash === outlineHash
       && (confirmation.sources ? changedPlanningSources(confirmation.sources, currentSources).length === 0 : confirmation.basedOnTotalRevision === totalRevision)
-      && confirmation.basedOnVolumeRevision === dependency.basedOnVolumeRevision
-      && sameStrings(confirmation.eventIds, eventIds)
-      && sameEventVersions(confirmation.eventVersions ?? [], eventSnapshot.eventVersions)
-      && !upstreamIssue && !upstreamPending)
+      && confirmation.basedOnVolumeRevision === dependency.basedOnVolumeRevision)
     const hasAuditErrors = audit.issues.some((item) => item.level === 'error')
     const reviewStatus: ChapterOutlineReview['status'] = !hasContent
       ? 'missing'
@@ -1132,29 +1192,26 @@ export class OutlinePlanningService {
           ? 'confirmed'
           : stale || confirmation
             ? 'stale'
-            : upstreamIssue || upstreamPending ? 'needs-changes' : 'ready'
+            : 'ready'
     const contractVersion = confirmationCurrent && !stale && !hasAuditErrors && confirmation ? {
       ...(contractCurrent ? { storyConstraints: structuredClone(record.constraints) } : {}),
       totalFingerprint: totalApproval.fingerprint,
       ...(placedVolume ? { volumeFingerprint: placedVolume.approval.fingerprint } : {}),
       outlineHash: confirmation.outlineHash,
-      eventIds: [...eventIds].sort(),
-      ...(eventSnapshot.eventVersions.length ? { eventVersions: eventSnapshot.eventVersions.map((item) => ({ ...item })) } : {}),
-      ...(eventSnapshot.approvedRevision ? { eventApprovedRevision: eventSnapshot.approvedRevision } : {}),
+      eventIds: [],
       confirmedAt: confirmation.confirmedAt,
       fingerprint: hashText(JSON.stringify({
         chapterId,
         totalFingerprint: totalApproval.fingerprint,
         volumeFingerprint: placedVolume?.approval.fingerprint || '',
         outlineHash: confirmation.outlineHash,
-        eventIds: [...eventIds].sort(),
-        eventVersions: eventSnapshot.eventVersions,
+        eventIds: [],
         sources: currentSources,
         ...(contractCurrent ? { storyConstraints: record.constraints } : {}),
         confirmedAt: confirmation.confirmedAt
       }))
     } : undefined
-    status.chapter = {
+    return {
       chapterId,
       hasContent,
       ...(placement ? { volume: placement.volume, volumeRevision: placedVolume?.revision } : {}),
@@ -1164,7 +1221,7 @@ export class OutlinePlanningService {
       reason: !hasContent ? 'missing' : (!dependency && !legacyBaseline) || contentChangedOutsideApp ? 'untracked' : stale ? 'upstream-changed' : 'current',
       review: {
         status: reviewStatus,
-        canConfirm: hasContent && !stale && !hasAuditErrors && !upstreamIssue && !upstreamPending,
+        canConfirm: hasContent && !stale && !hasAuditErrors && !upstreamIssue,
         ...(upstream.findings.length || upstream.history.length ? { upstream } : {}),
         issues,
         metrics: audit.metrics,
@@ -1172,7 +1229,23 @@ export class OutlinePlanningService {
       },
       ...(contractVersion ? { contractVersion } : {})
     }
-    return status
+  }
+
+  private async projectStatus(state: OutlineState, chapterId?: number, shared?: {
+    outlines: OutlineList
+    chapterOutlines: Map<number, ChapterOutlineDocument>
+    projection: UnifiedEventProjection | null
+  }): Promise<OutlinePlanningStatus> {
+    const ctx = await this.prepareStatusContext(state, shared, Boolean(chapterId))
+    if (!chapterId) return ctx.baseStatus
+    const [chapter, projection] = await Promise.all([
+      shared?.chapterOutlines.get(chapterId) ?? this.documents.chapterOutline(chapterId),
+      shared && 'projection' in shared ? Promise.resolve(shared.projection) : this.unifiedProjection(this.stateSources.get(state)?.root)
+    ])
+    return {
+      ...ctx.baseStatus,
+      chapter: this.evaluateChapterStatus(ctx, chapterId, chapter.content, projection)
+    }
   }
 
   private async approvedEvent(eventId: string, expectedRoot?: string): Promise<PlanningApprovedEvent> {
@@ -1203,24 +1276,6 @@ export class OutlinePlanningService {
     return events
   }
 
-  private async chapterEventDependencies(state: OutlineState, chapterId: number): Promise<{ approvedRevision: string | null; eventVersions: PlanningEventVersion[] }> {
-    const ids = chapterEventIds(state, chapterId)
-    if (!ids.length) return { approvedRevision: null, eventVersions: [] }
-    const expectedRoot = this.stateSources.get(state)?.root
-    const unified = await this.unifiedProjection(expectedRoot)
-    if (!unified) return { approvedRevision: null, eventVersions: [] }
-    const events = new Map(unified.approved.map((item) => [item.eventId, item]))
-    const missing = ids.filter((id) => !events.has(id))
-    if (missing.length) throw new AppError('INVALID_PROJECT_STATE', '本章引用的正式事件已归档、缺失或损坏，请先在谋篇中核对。', { recoverable: true, details: { eventIds: missing } })
-    return {
-      approvedRevision: unified.approvedRevision,
-      eventVersions: ids.map((eventId) => {
-        const event = events.get(eventId)!
-        return { eventId, versionId: event.versionId, phase: event.phase }
-      })
-    }
-  }
-
   private async unifiedProjection(expectedRoot?: string): Promise<UnifiedEventProjection | null> {
     const projection = await this.unifiedEvents?.read() ?? null
     if (expectedRoot && await this.projects.currentPath() !== expectedRoot) throw new AppError('CONFLICT', '作品已切换，请重新操作。', { recoverable: true })
@@ -1230,8 +1285,9 @@ export class OutlinePlanningService {
   private async effectiveVolumes(state: OutlineState, existingOutlines?: VolumeOutline[]): Promise<EffectiveVolume[]> {
     const existing = existingOutlines ?? (await this.documents.outlineTree()).volumes
     const planned = new Map(state.volumes.map((item) => [item.volume, item]))
+    const deletedVolumes = new Set((state.deletedVolumes ?? []).map((item) => item.volume))
     const numbers = new Set([...state.volumes.map((item) => item.volume), ...existing.map((item) => item.volume)])
-    return [...numbers].sort((left, right) => left - right).map((volume) => {
+    return [...numbers].filter((volume) => !deletedVolumes.has(volume)).sort((left, right) => left - right).map((volume) => {
       const stored = planned.get(volume)
       const legacy = existing.find((item) => item.volume === volume)
       const snapshot = volumeSnapshot(stored, legacy?.content || '')
@@ -1297,57 +1353,36 @@ export class OutlinePlanningService {
     }
   }
 
-  private async state(file?: string): Promise<OutlineState> {
+  private async state(): Promise<OutlineState> {
     const root = await this.projects.currentPath()
-    if (this.formalStates && await this.formalStates.active(root)) {
-      if (!await this.formalStates.outlinePlanningStateReady(root)) {
-        const legacy = await this.readLegacy(root, file)
-        await this.formalStates.importOutlinePlanningState(root, JSON.stringify(legacy.state), legacy.observedHash)
-      }
-      const formal = await this.formalStates.outlinePlanningState(root)
-      let state: OutlineState
-      try { state = normalizeState(JSON.parse(formal.content)) }
-      catch (error) {
-        if (error instanceof AppError) throw error
-        throw new AppError('INVALID_PROJECT_STATE', 'SQLite 中的谋篇工作流损坏，已停止写入。', { recoverable: false })
-      }
-      this.stateSources.set(state, { root, contentHash: formal.contentHash, history: structuredClone(state.formalSkeleton ?? []) })
-      return state
+    if (!this.formalStates || !await this.formalStates.active(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '谋篇工作流需要 SQLite 正式数据源；当前作品尚未完成格式改造。', { recoverable: true })
     }
-    const legacy = await this.readLegacy(root, file)
-    this.stateSources.set(legacy.state, { root, history: structuredClone(legacy.state.formalSkeleton ?? []) })
-    return legacy.state
-  }
-
-  private async readLegacy(root: string, file?: string): Promise<{ state: OutlineState; observedHash?: string }> {
-    try {
-      const raw = await readFile(file ?? await this.file(root), 'utf8')
-      return { state: normalizeState(JSON.parse(raw)), observedHash: hashText(raw) }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: emptyState() }
+    if (!await this.formalStates.outlinePlanningStateReady(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '谋篇工作流尚未完成格式改造，请先执行一次性作品改造。', { recoverable: true })
+    }
+    const formal = await this.formalStates.outlinePlanningState(root)
+    let state: OutlineState
+    try { state = normalizeState(JSON.parse(formal.content)) }
+    catch (error) {
       if (error instanceof AppError) throw error
-      throw new AppError('INVALID_PROJECT_STATE', '大纲版本账本损坏，已停止写入以保护现有总纲与章纲。', { recoverable: true })
+      throw new AppError('INVALID_PROJECT_STATE', 'SQLite 中的谋篇工作流损坏，已停止写入。', { recoverable: false })
     }
+    this.stateSources.set(state, { root, contentHash: formal.contentHash })
+    return state
   }
 
   private async saveState(state: OutlineState): Promise<void> {
     const source = this.stateSources.get(state)
     const root = source?.root ?? await this.projects.currentPath()
     if (await this.projects.currentPath() !== root) throw new AppError('CONFLICT', '作品已切换，未写入上一部作品的谋篇状态。', { recoverable: true })
-    assertSkeletonHistoryAppend(source?.history ?? [], state.formalSkeleton ?? [])
-    const content = JSON.stringify(state)
-    if (this.formalStates && await this.formalStates.active(root)) {
-      const expectedContentHash = source?.contentHash ?? hashText(content)
-      const saved = await this.formalStates.replaceOutlinePlanningState(root, expectedContentHash, content)
-      this.stateSources.set(state, { root, contentHash: saved.contentHash, history: structuredClone(state.formalSkeleton ?? []) })
-      return
+    if (!this.formalStates || !await this.formalStates.active(root) || !await this.formalStates.outlinePlanningStateReady(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '谋篇工作流需要先完成 SQLite 格式改造，未写入旧作品文件。', { recoverable: true })
     }
-    await writeJson(await this.file(root), state)
-  }
-
-  private async file(selectedRoot?: string): Promise<string> {
-    const root = selectedRoot ?? await this.projects.currentPath()
-    return projectDirectory(root, join(root, '.webnovel', 'planning', 'outline-state.json'))
+    const content = JSON.stringify(state)
+    const expectedContentHash = source?.contentHash ?? hashText(content)
+    const saved = await this.formalStates.replaceOutlinePlanningState(root, expectedContentHash, content)
+    this.stateSources.set(state, { root, contentHash: saved.contentHash })
   }
 
   private async serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -1513,29 +1548,22 @@ function normalizeState(value: unknown): OutlineState {
   const chapters = candidate.chapters as ChapterDependency[]
   for (const item of chapters) if (item.sources !== undefined) assertPlanningSources(item.sources)
   if (candidate.upstreamReviewDecisions !== undefined) assertUpstreamReviewHistory(candidate.upstreamReviewDecisions)
-  if (candidate.formalSkeleton !== undefined) assertSkeletonHistory(candidate.formalSkeleton)
-  if (candidate.chapterEventOutputs !== undefined) assertChapterEventOutputs(candidate.chapterEventOutputs)
   const rawConfirmations = candidate.chapterConfirmations === undefined ? [] : candidate.chapterConfirmations
   if (!Array.isArray(rawConfirmations) || !rawConfirmations.every((item) => (
     item && Number.isInteger(item.chapterId) && item.chapterId > 0
     && typeof item.outlineHash === 'string' && /^[a-f0-9]{64}$/.test(item.outlineHash)
     && Number.isInteger(item.basedOnTotalRevision) && item.basedOnTotalRevision >= 0
     && (item.basedOnVolumeRevision === undefined || (Number.isInteger(item.basedOnVolumeRevision) && item.basedOnVolumeRevision >= 0))
-    && Array.isArray(item.eventIds) && item.eventIds.every((id) => typeof id === 'string' && id.length > 0)
-    && new Set(item.eventIds).size === item.eventIds.length
-    && (item.eventVersions === undefined || (Array.isArray(item.eventVersions)
-      && item.eventVersions.every((entry) => entry && typeof entry.eventId === 'string' && item.eventIds.includes(entry.eventId)
-        && typeof entry.versionId === 'string' && entry.versionId.length > 0
-        && (entry.phase === 'planned' || entry.phase === 'realized' || entry.phase === 'deviated' || entry.phase === 'legacy-unknown'))
-      && new Set(item.eventVersions.map((entry) => entry.eventId)).size === item.eventVersions.length))
-    && (item.eventApprovedRevision === undefined || (typeof item.eventApprovedRevision === 'string' && /^[a-f0-9]{64}$/.test(item.eventApprovedRevision)))
     && typeof item.confirmedAt === 'string' && !Number.isNaN(Date.parse(item.confirmedAt))
   ))) throw corruptState()
   for (const item of rawConfirmations) if (item.sources !== undefined) assertPlanningSources(item.sources)
   const chapterConfirmations = rawConfirmations.map((item) => ({
-    ...item,
-    eventIds: [...item.eventIds].sort(),
-    ...(item.eventVersions ? { eventVersions: [...item.eventVersions].sort((left, right) => left.eventId.localeCompare(right.eventId)) } : {})
+    chapterId: item.chapterId,
+    outlineHash: item.outlineHash,
+    basedOnTotalRevision: item.basedOnTotalRevision,
+    ...(item.sources ? { sources: item.sources } : {}),
+    ...(item.basedOnVolumeRevision !== undefined ? { basedOnVolumeRevision: item.basedOnVolumeRevision } : {}),
+    confirmedAt: item.confirmedAt
   })) as ChapterConfirmation[]
   if (new Set(chapterConfirmations.map((item) => item.chapterId)).size !== chapterConfirmations.length) throw corruptState()
   const rawAcknowledgements = candidate.outlineReviewAcknowledgements === undefined ? [] : candidate.outlineReviewAcknowledgements
@@ -1571,6 +1599,28 @@ function normalizeState(value: unknown): OutlineState {
   const eventVolume = new Map(volumes.flatMap((volume) => volume.eventIds.map((eventId) => [eventId, volume.volume] as const)))
   const chapterVolume = new Map(chapterPlacements.map((item) => [item.chapterId, item.volume]))
   if (eventChapterPlacements.some((item) => eventVolume.get(item.eventId) !== chapterVolume.get(item.chapterId))) throw corruptState()
+  const rawDeletedVolumes = candidate.deletedVolumes === undefined ? [] : candidate.deletedVolumes
+  if (!Array.isArray(rawDeletedVolumes) || !rawDeletedVolumes.every((item) => (
+    item && Number.isInteger(item.volume) && item.volume > 0 && item.volume <= 1_000
+    && typeof item.title === 'string' && item.title.trim().length > 0 && item.title.length <= 120
+    && typeof item.deletedAt === 'string' && !Number.isNaN(Date.parse(item.deletedAt))
+  ))) throw corruptState()
+  const deletedVolumes = rawDeletedVolumes as DeletedOutlineVolume[]
+  if (new Set(deletedVolumes.map((item) => item.volume)).size !== deletedVolumes.length) throw corruptState()
+  const rawDeletedPlannedChapters = candidate.deletedPlannedChapters === undefined ? [] : candidate.deletedPlannedChapters
+  if (!Array.isArray(rawDeletedPlannedChapters) || !rawDeletedPlannedChapters.every((item) => (
+    item && Number.isInteger(item.chapterId) && item.chapterId > 0 && item.chapterId <= 1_000_000
+    && (item.volume === null || (Number.isInteger(item.volume) && item.volume > 0 && item.volume <= 1_000))
+    && typeof item.title === 'string' && item.title.length <= 200
+    && typeof item.deletedAt === 'string' && !Number.isNaN(Date.parse(item.deletedAt))
+  ))) throw corruptState()
+  const deletedPlannedChapters = rawDeletedPlannedChapters as DeletedPlannedChapter[]
+  if (new Set(deletedPlannedChapters.map((item) => item.chapterId)).size !== deletedPlannedChapters.length) throw corruptState()
+  const rawUnplacedChapterIds = candidate.unplacedChapterIds === undefined ? [] : candidate.unplacedChapterIds
+  if (!Array.isArray(rawUnplacedChapterIds) || rawUnplacedChapterIds.length > 50_000 || !rawUnplacedChapterIds.every((id) => (
+    Number.isInteger(id) && id > 0 && id <= 1_000_000
+  ))) throw corruptState()
+  const unplacedChapterIds = [...new Set(rawUnplacedChapterIds)].sort((left, right) => left - right)
   return {
     version: 1,
     total: {
@@ -1588,6 +1638,9 @@ function normalizeState(value: unknown): OutlineState {
     ...(records !== undefined ? { chapterStoryContracts: records } : {}),
     outlineReviewAcknowledgements,
     planningConfirmations,
+    deletedVolumes,
+    deletedPlannedChapters,
+    unplacedChapterIds,
     ...(candidate.upstreamReviewDecisions !== undefined ? { upstreamReviewDecisions: candidate.upstreamReviewDecisions } : {}),
     ...(candidate.formalSkeleton !== undefined ? { formalSkeleton: candidate.formalSkeleton } : {}),
     ...(candidate.chapterEventOutputs !== undefined ? { chapterEventOutputs: candidate.chapterEventOutputs } : {})
@@ -1638,19 +1691,8 @@ function bumpTotalRevision(state: OutlineState): void {
   state.total.updatedAt = new Date().toISOString()
 }
 
-function chapterEventIds(state: OutlineState, chapterId: number): string[] {
-  return state.eventChapterPlacements.filter((item) => item.chapterId === chapterId).map((item) => item.eventId).sort()
-}
 
 function sameStrings(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
-function sameEventVersions(left: PlanningEventVersion[], right: PlanningEventVersion[]): boolean {
-  const normalized = (items: PlanningEventVersion[]) => [...items].sort((a, b) => a.eventId.localeCompare(b.eventId))
-  const leftItems = normalized(left), rightItems = normalized(right)
-  return leftItems.length === rightItems.length && leftItems.every((item, index) => {
-    const other = rightItems[index]
-    return other?.eventId === item.eventId && other.versionId === item.versionId && other.phase === item.phase
-  })
-}

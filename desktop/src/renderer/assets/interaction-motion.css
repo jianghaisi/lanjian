@@ -93,7 +93,7 @@ dialog:is(.local-appearance-dialog,.planning-dialog,.manuscript-export-dialog)[o
 /* Navigation follows the committed page, retaining the old marker until measured. */
 .narrative-terminal.redesigned-studio .activitybar:has(>.workspace-navigation-rail){position:relative}
 .narrative-terminal.redesigned-studio .activitybar:has(>.workspace-navigation-rail[data-ready=true])>button.selected{box-shadow:none}
-dialog.quick-chapter-open[open]{animation:surface-arrive 220ms var(--interaction-ease) both}
+dialog.quick-chapter-open[open]{animation:surface-arrive 240ms var(--interaction-ease) both}
 dialog.quick-chapter-open[open]::backdrop{animation:backdrop-arrive 160ms ease both}
 /* Persistent native hosts can retire after close without keeping focus/input. */
 dialog:is(.quick-chapter-open,.planning-dialog) {

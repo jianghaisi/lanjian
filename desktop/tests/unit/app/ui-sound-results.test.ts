@@ -3,6 +3,23 @@ import test from 'node:test'
 import { ref } from 'vue'
 const { createAppFeedbackActions } = await import(new URL('../../../src/renderer/app/composables/create-feedback-actions.js', import.meta.url).href)
 
+test('overlapping guards keep busy until the last operation settles', async () => {
+  const toast = ref(''), busy = ref(false)
+  const original = globalThis.window
+  globalThis.window = { setTimeout: () => 1 } as unknown as Window & typeof globalThis
+  try {
+    const actions = createAppFeedbackActions({ toast, busy, beginSoundResult: () => undefined })
+    let finishA!: () => void, finishB!: () => void
+    const first = actions.guard(() => new Promise<void>(resolve => { finishA = resolve }))
+    const second = actions.guard(() => new Promise<void>(resolve => { finishB = resolve }))
+    assert.equal(busy.value, true)
+    finishB(); await second
+    assert.equal(busy.value, true)
+    finishA(); await first
+    assert.equal(busy.value, false)
+  } finally { globalThis.window = original }
+})
+
 test('explicit action result follows resolution/rejection; ordinary notices and background guards stay silent', async () => {
   const sounds: string[] = [], toast = ref(''), busy = ref(false)
   const original = globalThis.window

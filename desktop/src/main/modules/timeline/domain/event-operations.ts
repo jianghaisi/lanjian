@@ -1,5 +1,5 @@
 import { AppError } from '../../../core/errors/app-error'
-import { assertStoryIdentifier, storyEventVersionPayload, type StoryEventContent } from './story-event-version'
+import { assertStoryIdentifier, storyEventContentPayload, type StoryEventContent } from './story-event-version'
 import type { EventSourceSnapshot } from './event-source-snapshot'
 
 type ExpectedEvent = { eventId: string; expectedVersionId: string; expectedLifecycleId: string }
@@ -138,13 +138,14 @@ export function decodeEventOperation(value: unknown): EventOperation {
     if (input.kind === 'create' || input.kind === 'edit') {
       if (!(input.kind === 'edit' ? ['macro', 'chapter-detail', 'legacy-unknown'] : ['macro', 'chapter-detail']).includes(String(input.granularity))) invalid()
       const content = record(input.content)
-      exact(content, ['time', 'characters', 'location', 'event', 'evidenceRefs', 'confidence',
-        ...['title', 'rawCharacters', 'result'].filter(key => Object.hasOwn(content, key))])
+      // 身份只认一套：显式 subjectIds（稳定 ID）或历史姓名文本，二者不得同时出现。
+      const identity = Object.hasOwn(content, 'subjectIds') ? [] : ['characters', 'location']
+      exact(content, ['time', 'event', 'evidenceRefs', 'confidence', ...identity,
+        ...['title', 'rawCharacters', 'result', 'subjectIds'].filter(key => Object.hasOwn(content, key))])
       if (!Array.isArray(content.evidenceRefs)) invalid()
       for (const evidence of content.evidenceRefs) exact(record(evidence), ['sourceId', 'excerpt'])
       // Check content shape before the owner resolves exact material revisions.
-      input.content = storyEventVersionPayload({ content: content as StoryEventContent, status: 'approved', creator: 'author',
-        phase: 'legacy-unknown', granularity: 'legacy-unknown', sources: [] }).content
+      input.content = storyEventContentPayload(content as StoryEventContent)
     }
   }
   if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 16_776_000) invalid()

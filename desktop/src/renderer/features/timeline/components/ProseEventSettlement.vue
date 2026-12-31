@@ -106,11 +106,11 @@ const fieldNames={time:'时间',characters:'人物',location:'地点',event:'事
 .settlement-toggle{width:100%;text-align:left;padding:12px;font-weight:650;background:transparent;color:inherit;border:0;border-radius:10px;cursor:pointer}
 .settlement-content{display:grid;gap:12px;padding:0 12px 14px;min-width:0;overflow-wrap:anywhere}
 .settlement-content p{font-size:12px;line-height:1.65;margin:6px 0}
-.settlement-content label{display:grid;gap:5px;font-size:12px;margin:8px 0}
-.settlement-content label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:7px}
+.settlement-content label{display:grid;gap:4px;font-size:12px;margin:8px 0}
+.settlement-content label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:6px}
 .settlement-content input:not([type=checkbox]),.settlement-content textarea,.settlement-content select{width:100%;box-sizing:border-box;background:var(--color-surface);color:var(--color-ink);border:1px solid var(--color-line);border-radius:6px;padding:8px;min-width:0;font:inherit}
 .settlement-content textarea{resize:vertical;line-height:1.65}
-.settlement-content button{border:1px solid var(--color-line);border-radius:6px;padding:6px 9px;background:var(--color-surface);color:var(--color-ink);font-size:12px}
+.settlement-content button{border:1px solid var(--color-line);border-radius:6px;padding:6px 8px;background:var(--color-surface);color:var(--color-ink);font-size:12px}
 .settlement-content button:disabled{opacity:.5}
 .settlement-actions{display:flex;gap:8px;flex-wrap:wrap}
 .settlement-content fieldset{border:0;padding:0;margin:0;min-width:0}

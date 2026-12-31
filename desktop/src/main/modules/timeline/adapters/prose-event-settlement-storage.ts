@@ -6,6 +6,7 @@ import { decodeSettlementDraft,decodeSettlementDecision,decodeSettlementReceipt,
 import { settlementConflict as conflict,settlementHash as hash,settlementEligibility,validateSettlementEvidence,fieldsOf,
  type SettlementCommand,type SettlementReadPort } from '../domain/prose-event-settlement'
 import { CanonicalEventVersions } from './canonical-event-versions'
+import { resolveEventSubjects } from './event-subject-refs'
 import type { StoryEventVersion,StorySourceEdge } from '../domain/story-event-version'
 type Row=Record<string,SQLOutputValue>
 type Owner={ projectId:string; identity():string; id():string; now():string; chapter(id:number):WorkspaceChapterRecord|undefined; read():WorkspaceEventReadPort;
@@ -36,22 +37,9 @@ export class ProseEventSettlementStorage implements SettlementReadPort{
    if(ids.length>200 || new Set(ids).size!==ids.length || ids.some(x=>typeof x!=='string'))integrity()
    const confirmation=ledger.chapterConfirmations.find((x:{chapterId:number})=>x.chapterId===chapterId)
    if(confirmation){
+    // V3 confirmations bind only the confirmed outline and upstream sources.
+    // Planned events remain optional placement context and are read separately above.
     contract=hash(confirmation)
-    if(!Array.isArray(confirmation.eventIds) || confirmation.eventIds.length>200 || confirmation.eventIds.some((id:unknown)=>typeof id!=='string'||!id) ||
-      new Set(confirmation.eventIds).size!==confirmation.eventIds.length)integrity()
-    const versions:unknown=confirmation.eventVersions??[]
-    if(!Array.isArray(versions))integrity()
-    const refs=new Map<string,string>()
-    for(const item of versions){
-     if(!item || typeof item.eventId!=='string' || typeof item.versionId!=='string' || !item.versionId ||
-       !confirmation.eventIds.includes(item.eventId) || refs.has(item.eventId))integrity()
-     refs.set(item.eventId,item.versionId)
-    }
-    for(const eventId of [...confirmation.eventIds].sort()){
-     const versionId=refs.get(eventId)??null,version=versionId?this.event(eventId,versionId):null
-     contractEvents.push({eventId,versionId,content:version?fieldsOf(version):null,current:Boolean(version && ids.includes(eventId) &&
-       read.canonicalEventVersionHeads(eventId)?.approvedVersionId===versionId && state.lifecycles.some(l=>l.eventId===eventId&&l.state==='active'))})
-    }
    }
   }
   for(const id of ids.sort()){
@@ -168,7 +156,9 @@ export class ProseEventSettlementStorage implements SettlementReadPort{
     }
     if(item.previous)checkPrevious(item.previous,item.expectedEventHead!)
     const eventId=item.previous?.eventId??this.owner.id(),fields=item.draft.fields
-    const content={...fields,evidenceRefs:[],confidence:1}
+    // 正文提炼确认的事件同样只按稳定 ID 存人物/地点；名称在写入时绑定成实体。
+    const subjects=resolveEventSubjects(this.db,this.project,()=>this.owner.id(),{...fields,evidenceRefs:[],confidence:1},timestamp)
+    const content={...fields,evidenceRefs:[],confidence:1,subjectIds:subjects.subjectIds}
     const sources:StorySourceEdge[]=[{relation:'derived-from',source:{kind:'manuscript',id:command.source.basis.documentId,revision:command.source.basis.bodyVersionId}},
       ...item.plans.map(p=>({relation:item.selection.outcome==='realizes'?'realizes' as const:'deviates-from' as const,source:{kind:'event' as const,id:p.eventId,revision:p.versionId}}))]
     if(item.previous)sources.push({relation:'supersedes',source:{kind:'event',id:eventId,revision:item.expectedEventHead!}})

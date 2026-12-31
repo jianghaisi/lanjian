@@ -51,7 +51,7 @@ test('files-v1 imports append distinct chapters and preserve both ledger records
 
 test('accepted manifest remains in its original files-v1 book after navigation', async t => {
   const f = await fixture(t)
-  const imports = new BookImportService(f.projects, f.documents, undefined, async () => { await f.projects.switch(f.b.path) })
+  const imports = new BookImportService(f.projects, f.documents, async () => { await f.projects.switch(f.b.path) })
   const preview = await imports.previewFiles([await f.source('原书来源')])
   const result = await imports.commitManifest({ id: preview.id, files: preview.files.map(file => ({ token: file.token,
     title: file.suggestedTitle, ownership: 'owned', creationMethod: 'human' })) })
@@ -168,7 +168,7 @@ test('different books progress independently while an accepted manifest waits', 
   const f = await fixture(t)
   let entered!: () => void, release!: () => void
   const arrived = new Promise<void>(r => { entered = r }), barrier = new Promise<void>(r => { release = r })
-  const imports = new BookImportService(f.projects, f.documents, undefined, async () => { entered(); await barrier })
+  const imports = new BookImportService(f.projects, f.documents, async () => { entered(); await barrier })
   const preview = await imports.previewFiles([await f.source('后台甲')])
   const pending = imports.commitManifest({ id: preview.id, files: preview.files.map(file => ({ token: file.token, ownership: 'owned', title: '甲' })) })
   try {
@@ -185,7 +185,7 @@ test('different books progress independently while an accepted manifest waits', 
 test('replacement of the captured root rejects publication and leaves the replacement untouched', async t => {
   const f = await fixture(t)
   const moved = join(f.root, 'moved-original')
-  const imports = new BookImportService(f.projects, f.documents, undefined, async () => {
+  const imports = new BookImportService(f.projects, f.documents, async () => {
     await rename(f.a.path, moved); await mkdir(f.a.path)
     await writeFile(join(f.a.path, 'sentinel.txt'), '新目录不是原作品')
   })
@@ -297,7 +297,7 @@ test('resume cannot overlap the original active manifest commit', async t => {
   const f = await fixture(t)
   let entered!: () => void, release!: () => void
   const arrived = new Promise<void>(resolve => { entered = resolve }), barrier = new Promise<void>(resolve => { release = resolve })
-  const imports = new BookImportService(f.projects, f.documents, undefined, async () => { entered(); await barrier })
+  const imports = new BookImportService(f.projects, f.documents, async () => { entered(); await barrier })
   const preview = await imports.previewFiles([await f.source('恢复互斥')])
   const pending = imports.commitManifest({ id: preview.id, files: [{ token: preview.files[0].token, title: '正文', ownership: 'owned' }] })
   try { await arrived; await assert.rejects(imports.resumeManifest(preview.id), { code: 'CONFLICT' }) }

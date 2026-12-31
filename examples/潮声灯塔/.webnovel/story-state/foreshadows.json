@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "authority": "sqlite-foreshadow-ledger",
+  "notice": "foreshadows 是当前投影，actions 是不可改删的动作历史。",
+  "foreshadows": [
+    {
+      "id": "9477a7bf-e992-493f-8166-9b57acbab2ee",
+      "title": "白鸥号邮戳上的反盖时刻",
+      "normalizedTitle": "白鸥号邮戳上的反盖时刻",
+      "status": "open",
+      "plantedChapterId": 1,
+      "payoffChapterId": null,
+      "dataJson": "{}",
+      "createdAt": "2026-12-31T05:02:28.504Z",
+      "updatedAt": "2026-12-31T05:02:28.504Z"
+    }
+  ],
+  "actions": [
+    {
+      "id": "92ebcbe6-290e-479c-a706-ea8a7ee03d09",
+      "operationKey": "11111111-2222-4333-8444-555555555555",
+      "foreshadowId": "9477a7bf-e992-493f-8166-9b57acbab2ee",
+      "foreshadowTitle": "白鸥号邮戳上的反盖时刻",
+      "chapterId": 1,
+      "action": "plant",
+      "description": "旧信封背面的潮汐日戳年份字钉倒装，暗示寄信人在船只失联当晚曾登过岸上缆井。",
+      "evidence": "日戳墨迹边缘渗着只有老缆井铁箱才有的红丹防锈漆微粒。",
+      "sourceType": "manual",
+      "createdAt": "2026-12-31T05:02:28.504Z"
+    }
+  ]
+}

@@ -23,7 +23,7 @@ export function updateFieldScope(workItemId: string | null, pageId: string, page
   Object.assign(fieldScope,{workItemId,pageId,pageLabel})
 }
 export function requestFieldAssistant(key: string) { fieldAssistantIntent.key=key;fieldAssistantIntent.serial++ }
-export const availableFields = computed(() => [...fieldRegistry.values()].filter(e => e.alive && e.target.workItemId === fieldScope.workItemId && (!e.binding.available || e.binding.available()) && (!e.element || e.element.isConnected && !e.element.matches(':disabled,[readonly]') && e.element.getClientRects().length > 0)))
+export const availableFields = computed(() => [...fieldRegistry.values()].filter(e => e.alive && (e.target.workItemId === fieldScope.workItemId || e.target.workItemId === null) && (!e.binding.available || e.binding.available()) && (!e.element || e.element.isConnected && !e.element.matches(':disabled,[readonly]') && e.element.getClientRects().length > 0)))
 
 export function registerAssistantField(binding: FieldBinding, element?: HTMLElement, persistent = false) {
   const spec=assistantFieldCatalog[binding.id]
@@ -41,7 +41,7 @@ export function registerAssistantField(binding: FieldBinding, element?: HTMLElem
     const entity=binding.identity?.()
     const name=entity && typeof entity==='object' ? String((entity as {name?:string;title?:string}).name || (entity as {title?:string}).title || '').slice(0,60) : ''
     const label=binding.label?.() || `${spec.label}${name ? ` · ${name}` : ''}`
-    entry.target={fieldId:binding.id,instanceId,editorSessionId:session,workItemId:fieldScope.workItemId,pageId:persistent?'profile':fieldScope.pageId,label:label.slice(0,240),revision,value,...(options?{options}: {})}
+    entry.target={fieldId:binding.id,instanceId,editorSessionId:session,workItemId:spec.scope==='application'?null:fieldScope.workItemId,pageId:persistent||spec.scope==='application'?'profile':fieldScope.pageId,label:label.slice(0,240),revision,value,...(options?{options}: {})}
     fieldRegistry.set(key,{...entry})
   },{immediate:true,flush:'sync'})
   entry.stop=()=>{entry.alive=false;stop();fieldRegistry.delete(key)}

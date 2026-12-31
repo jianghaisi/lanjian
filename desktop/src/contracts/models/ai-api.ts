@@ -18,6 +18,7 @@ export type DirectCompletionOperation = 'timeline'
 
 export type DesktopAiApi = {
   backgroundTasks: () => Promise<BookTaskSummary[]>
+  dismissVolumePlanTask: (taskId: string) => Promise<boolean>
   getSettings: () => Promise<AiSettings>
   updateSettings: (input: AiSettingsUpdate) => Promise<AiSettings>
   listModels: (draft?: AiConnectionDraft) => Promise<{ models: string[] }>

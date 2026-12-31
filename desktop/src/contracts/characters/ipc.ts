@@ -4,7 +4,6 @@ import {
   boundedInteger,
   boundedString,
   exactArgs,
-  exactRecord,
   invalid,
   record,
   rejectUnknown,
@@ -13,17 +12,6 @@ import {
 } from '../core/validation'
 import { chapterLimits } from '../manuscript/validation'
 
-export const decodeCharacterAliasesArgs: ArgsDecoder<[{ canonicalName: string; aliases: string[] }]> = (args) => {
-  exactArgs(args, 1)
-  const value = exactRecord(args[0], 'characterAliases', ['canonicalName', 'aliases'])
-  if (!Array.isArray(value.aliases) || value.aliases.length > 100) invalid('characterAliases.aliases', '数量无效')
-  return [
-    {
-      canonicalName: requiredString(value.canonicalName, 'characterAliases.canonicalName', 160),
-      aliases: value.aliases.map((item, index) => requiredString(item, `characterAliases.aliases[${index}]`, 160))
-    }
-  ]
-}
 
 export const decodeStoryEntityArgs: ArgsDecoder<
   [
@@ -175,7 +163,73 @@ export const decodeForeshadowActionArgs: ArgsDecoder<
   return [result]
 }
 
+export const decodeRequiredStoryEntityIdArgs: ArgsDecoder<[string]> = (args) => {
+  exactArgs(args, 1)
+  return [uuid(args[0], 'storyEntity.id')]
+}
+
 export const decodeOptionalStoryEntityIdArgs: ArgsDecoder<[string | undefined]> = (args) => {
   if (args.length > 1) invalid('args', '参数数量无效')
   return [args.length === 0 || args[0] === undefined ? undefined : uuid(args[0], 'storyEntity.id')]
+}
+
+export const decodeChapterLedgerChapterArgs: ArgsDecoder<[number]> = (args) => {
+  exactArgs(args, 1)
+  return [boundedInteger(args[0], 'chapterLedger.chapterId', 1, chapterLimits.maxId)]
+}
+
+export const decodeChapterLedgerPlanArgs: ArgsDecoder<[number, Array<{ resourceEntityId: string; delta: number; note?: string }>]> = (args) => {
+  exactArgs(args, 2)
+  const chapterId = boundedInteger(args[0], 'chapterLedger.chapterId', 1, chapterLimits.maxId)
+  if (!Array.isArray(args[1]) || args[1].length > 200) invalid('chapterLedger.entries', '数量无效')
+  const entries = args[1].map((raw: unknown, index: number) => {
+    const path = `chapterLedger.entries[${index}]`
+    const value = record(raw, path)
+    rejectUnknown(value, path, ['resourceEntityId', 'delta', 'note'])
+    const delta = boundedInteger(value.delta, `${path}.delta`, -1_000_000_000, 1_000_000_000)
+    if (delta === 0) invalid(`${path}.delta`, '不能为零')
+    const entry: { resourceEntityId: string; delta: number; note?: string } = {
+      resourceEntityId: uuid(value.resourceEntityId, `${path}.resourceEntityId`),
+      delta
+    }
+    if (value.note !== undefined) entry.note = boundedString(value.note, `${path}.note`, 2_000).trim()
+    return entry
+  })
+  return [chapterId, entries]
+}
+
+/** 面板截至章节：`undefined` 表示全书已记录范围，给出时必须是真实章节序。 */
+export const decodeChapterPanelArgs: ArgsDecoder<[number | undefined]> = (args) => {
+  if (args.length > 1) invalid('args', '参数数量无效')
+  if (args.length === 0 || args[0] === undefined || args[0] === null) return [undefined]
+  return [boundedInteger(args[0], 'chapterPanel.throughPosition', 1, chapterLimits.maxId)]
+}
+/**
+ * 章纲四槽位引用的入参：槽位只接受四类对象，对象 ID 只接受本作品档案的 UUID，
+ * 名称永不进入入参——引用按稳定 ID 建立，显示名由主进程按当前正式名解析。
+ */
+export const decodeChapterOutlineRefsArgs: ArgsDecoder<
+  [number, Array<{ slot: 'character' | 'location' | 'item' | 'organization'; entityId: string }>]
+> = (args) => {
+  exactArgs(args, 2)
+  const chapterId = boundedInteger(args[0], 'chapterOutlineRefs.chapterId', 1, chapterLimits.maxId)
+  if (!Array.isArray(args[1]) || args[1].length > 200) invalid('chapterOutlineRefs.refs', '引用数量无效')
+  const refs = args[1].map((raw: unknown, index: number) => {
+    const path = `chapterOutlineRefs.refs[${index}]`
+    const value = record(raw, path)
+    rejectUnknown(value, path, ['slot', 'entityId'])
+    const slot = requiredString(value.slot, `${path}.slot`, 32)
+    if (!['character', 'location', 'item', 'organization'].includes(slot)) invalid(`${path}.slot`, '不是受支持的槽位')
+    return {
+      slot: slot as 'character' | 'location' | 'item' | 'organization',
+      entityId: uuid(value.entityId, `${path}.entityId`)
+    }
+  })
+  if (new Set(refs.map((ref) => ref.entityId)).size !== refs.length) invalid('chapterOutlineRefs.refs', '同一对象不能重复引用')
+  return [chapterId, refs]
+}
+
+export const decodeChapterOutlineRefsChapterArgs: ArgsDecoder<[number]> = (args) => {
+  exactArgs(args, 1)
+  return [boundedInteger(args[0], 'chapterOutlineRefs.chapterId', 1, chapterLimits.maxId)]
 }

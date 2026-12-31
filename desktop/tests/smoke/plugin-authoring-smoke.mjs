@@ -293,7 +293,7 @@ try {
   const pendingSource = `${sourceFile.content}\n// 中文切页测试：未完成的源码 🌙  `, beforeSource = await readDraft(derived.id)
   await beginUnfinishedInput(sourceControl, pendingSource)
   await page.waitForTimeout(900); assert.deepEqual(await readDraft(derived.id), beforeSource)
-  await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click()
   await editor().waitFor({ state: 'detached' })
   await page.waitForFunction(async ({ id, path, text }) => (await window.novelDesktop.writingPlugins.listDrafts()).find(d => d.id === id)?.files.find(f => f.path === path)?.content === text, { id: derived.id, path: sourceFile.path, text: pendingSource })
   await settings(); await page.getByTestId('plugins-nav-personal').click(); await draftTabs().nth(derivedTab).click()
@@ -619,7 +619,7 @@ try {
   assert.deepEqual(overflows, [], 'Plugin authoring and all layout ancestors must fit the supported compact window')
   await page.screenshot({ path: join(evidence, 'authoring-ui-compact.png') })
   await workflow.scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'workflow-form-compact.png') })
-  await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click(); await page.getByTestId('theme-moye').check(); await settings()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click(); await page.getByTestId('theme-moye').check(); await settings()
   await page.getByTestId('plugins-nav-personal').click(); await page.getByTestId('personal-plugins').getByRole('button', { name: /派生/ }).click(); await editor().locator(':scope > header').scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'authoring-ui-dark.png') })
   await personal.getByRole('button', { name: /我的交互流程/ }).click(); await workflow.scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'workflow-form-dark.png') })
   // A valid external archive may have a UTF-8 signature in both JSON files.

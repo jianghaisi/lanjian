@@ -8,6 +8,7 @@ export type ModelManifest = {
   samplingDefaults?: LocalSamplingDefaults
   promptProfile?: LocalPromptProfile
   publisher?: string; publisherKind?: 'official' | 'community'; developmentStatus?: 'tested' | 'unverified'
+  repoId?: string; downloads?: number; likes?: number; updatedAt?: string
   files: Array<{ relativePath: string; bytes: number; sha256: string; url: string }>
 }
 export type VerifiedModelFiles = { modelPath: string; fingerprint: string }

@@ -4,12 +4,18 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ChapterLifecycleState, WritingAgentInsertionAnchor, WritingAgentSkillId } from '../../../../contracts/index'
 import { measureManuscript } from '../../../../contracts/manuscript/manuscript-metrics'
 import { formatManuscriptParagraphs } from '../services/manuscript-formatting'
-import { formatOutlineWhitespace } from '../../planning/services/outline-formatting'
+import { formatOutlineParagraphs, formatOutlineWhitespace, hasOutlineStructure } from '../../planning/services/outline-formatting'
 import type { DocumentKind } from '../../../../contracts/document-review/types'
 import type { FieldBinding } from '../../assistant/services/assistant-field-registry'
 import { ManuscriptEditHistory, type ManuscriptEditSnapshot } from '../services/manuscript-edit-history'
 import { useEditorPreferences, type EditorGuideStyle } from '../composables/editor-preferences'
+
+// 字体族是封闭枚举；AI 写入的是任意文本，先收窄再赋值，避免把设置写坏。
+const editorFontFamilies = ['serif', 'song', 'kai', 'sans'] as const
+const isEditorFontFamily = (value: unknown): value is (typeof editorFontFamilies)[number] =>
+  (editorFontFamilies as readonly unknown[]).includes(value)
 import StudioIcon from '../../../ui/StudioIcon.vue'
+import UiButton from '../../../ui/UiButton.vue'
 import WorkspaceStorageStatus from '../../../app/components/workspace/WorkspaceStorageStatus.vue'
 import PlainTextEditor from '../../../ui/PlainTextEditor.vue'
 import { useDocumentReview } from '../../document-review/use-document-review'
@@ -27,9 +33,11 @@ const props = defineProps<{
   saveErrorMessage?: string
   documentKind?: DocumentKind
   documentLabel?: string
+  documentRevision?: string
   titlePrefix?: string
   titleReadOnly?: boolean
   titleAriaLabel?: string
+  titlePlaceholder?: string
   contentAriaLabel?: string
   placeholder?: string
   savedLabel?: string
@@ -49,6 +57,7 @@ const props = defineProps<{
   } | null
   lastSavedAt?: Date | string | null
   readOnly?: boolean
+  transientPreview?: boolean
   storageMode?: 'files' | 'sqlite'
   textAuthority?: 'legacy-sqlite' | 'files-v1'
   mirrorStatus?: 'pending' | 'synced' | 'conflict' | 'failed'
@@ -56,6 +65,9 @@ const props = defineProps<{
   lifecycleStatus?: ChapterLifecycleState
   hasUnconfirmedChanges?: boolean
   chapterConfirming?: boolean
+  chromeTools?: boolean
+  customDocumentKey?: string
+  hideHistory?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -83,14 +95,17 @@ const emit = defineEmits<{
 
 const readOnly = computed(() => Boolean(props.readOnly || window.novelDesktop?.app.hosted?.readOnly))
 const isOutline = computed(() => Boolean(props.documentKind && props.documentKind !== 'body'))
+/** Book-wide and volume outlines read as prose: they share the manuscript indent and paragraph
+ * rules. An outline that still carries Markdown structure only loses redundant blank lines. */
+const usesProseLayout = computed(() => props.documentKind === 'total' || props.documentKind === 'volume')
 const savedInfoUnknown = computed(() => !isOutline.value && props.storageMode === 'sqlite' && props.mirrorStatus === undefined)
 const toolPrefix = computed(() => isOutline.value ? 'outline' : 'manuscript')
 const documentLabel = computed(() => props.documentLabel || (isOutline.value ? '大纲' : '正文'))
-const documentIdentity = computed(() => JSON.stringify([props.workItemId, props.documentKind || 'body', props.chapterId]))
+const documentIdentity = computed(() => JSON.stringify([props.workItemId, props.documentKind || 'body', props.chapterId, props.customDocumentKey || '']))
+const wasTransientPreview = ref(false)
 const titleDraft = ref(props.title)
 const contentDraft = ref(props.content)
-const titleFieldId = computed(() => props.documentKind === 'stage' ? 'AppShell.stageTitle'
-  : props.documentKind === 'chapter-outline' ? 'PlannedChapterEditor.title' : 'ManuscriptEditor.titleDraft')
+const titleFieldId = computed(() => props.documentKind === 'chapter-outline' ? 'PlannedChapterEditor.title' : 'ManuscriptEditor.titleDraft')
 const editor = ref<InstanceType<typeof PlainTextEditor> | null>(null)
 const selectionText = ref('')
 const annotationSelection = ref<{ start: number; end: number; text: string } | null>(null)
@@ -141,10 +156,21 @@ let syncTimer: number | null = null
 let centerFrame: number | null = null
 let layoutPlacementObserver: ResizeObserver | null = null
 const compositionFlushWaiters = new Set<() => void>()
+let undoingOrRedoing = false
 const editHistory = new ManuscriptEditHistory(100)
 const historyRevision = ref(0)
-const canUndo = computed(() => { historyRevision.value; return editHistory.canUndo })
-const canRedo = computed(() => { historyRevision.value; return editHistory.canRedo })
+const canUndo = computed(() => { historyRevision.value; return Boolean(editor.value?.canUndo) || editHistory.canUndo })
+const canRedo = computed(() => { historyRevision.value; return Boolean(editor.value?.canRedo) || editHistory.canRedo })
+
+// “一键排版”必须让作者看见结果：没有可整理的内容时也要给一句反馈，
+// 否则按钮看起来像没有生效。
+const formatFeedback = ref('')
+let formatFeedbackTimer: number | null = null
+function announceFormat(message: string) {
+  formatFeedback.value = message
+  if (formatFeedbackTimer !== null) window.clearTimeout(formatFeedbackTimer)
+  formatFeedbackTimer = window.setTimeout(() => { formatFeedback.value = '' }, 3600)
+}
 
 const manuscriptPageStyle = computed(() => {
   const scale = Number.isFinite(fontScale.value) ? fontScale.value : 1
@@ -220,12 +246,14 @@ watch(documentIdentity, () => {
   annotationSelection.value = null
 })
 
-watch(() => [props.title, props.content] as const, ([title, content]) => {
-  if (syncPending.value || composing.value || (title === titleDraft.value && content === contentDraft.value)) return
-  if (content !== contentDraft.value || (!props.titleReadOnly && title !== titleDraft.value)) {
+watch(() => [props.title, props.content, props.transientPreview] as const, ([title, content, transientPreview]) => {
+  if (syncPending.value || composing.value) return
+  if (title === titleDraft.value && content === contentDraft.value) { wasTransientPreview.value = Boolean(transientPreview); return }
+  if (!transientPreview && !wasTransientPreview.value && (content !== contentDraft.value || (!props.titleReadOnly && title !== titleDraft.value))) {
     editHistory.record(currentEditSnapshot(), { group: 'external', coalesceMs: 50 })
     historyRevision.value += 1
   }
+  wasTransientPreview.value = Boolean(transientPreview)
   titleDraft.value = title
   contentDraft.value = content
 })
@@ -270,10 +298,11 @@ function syncNow() {
 }
 
 async function flush() {
-  await review.settled()
+  if (review.active.value) await review.settled()
   if (composing.value) await new Promise<void>((resolve) => compositionFlushWaiters.add(resolve))
+  const hadPending = syncPending.value || titleDraft.value !== props.title || contentDraft.value !== props.content
   syncNow()
-  await nextTick()
+  if (hadPending) await nextTick()
 }
 
 function beginComposition() {
@@ -340,14 +369,37 @@ function onTitleKeydown(event: KeyboardEvent) {
 
 function onContentInput() {
   const target = editor.value
-  if (!isOutline.value && !review.busy.value && !composing.value && firstLineIndent.value && target && contentDraft.value && !contentDraft.value.startsWith('　　')) {
+  if (
+    !undoingOrRedoing &&
+    !isOutline.value &&
+    !review.busy.value &&
+    !composing.value &&
+    firstLineIndent.value &&
+    target &&
+    contentDraft.value &&
+    contentDraft.value.length <= 4 &&
+    !contentDraft.value.startsWith('　　')
+  ) {
     const cursor = target.selectionStart
     contentDraft.value = `　　${contentDraft.value}`
     void nextTick(() => target.setSelectionRange(cursor + 2, cursor + 2))
   }
+  historyRevision.value += 1
   emit('manual-edit')
   scheduleSync()
   requestCursorCenter()
+}
+
+/** Prose paragraph continuation only applies to plain narrative lines, never to
+ * list, heading, table or fenced rows that the outline structure relies on. */
+function cursorLineIsProse(): boolean {
+  const target = editor.value
+  if (!target) return false
+  const cursor = target.selectionStart
+  const lineStart = contentDraft.value.lastIndexOf('\n', cursor - 1) + 1
+  const lineEnd = contentDraft.value.indexOf('\n', cursor)
+  const line = contentDraft.value.slice(lineStart, lineEnd < 0 ? contentDraft.value.length : lineEnd)
+  return !hasOutlineStructure(line)
 }
 
 function onEditorKeydown(event: KeyboardEvent) {
@@ -385,10 +437,10 @@ function onEditorKeydown(event: KeyboardEvent) {
   }
   if (event.key === 'Tab' && !modifier && !event.altKey) {
     event.preventDefault()
-    insertText(isOutline.value ? '\t' : '　　')
+    insertText(isOutline.value && !usesProseLayout.value ? '\t' : '　　')
     return
   }
-  if (!isOutline.value && event.key === 'Enter' && !modifier && !event.altKey && !event.shiftKey && !event.isComposing) {
+  if ((!isOutline.value || (usesProseLayout.value && cursorLineIsProse())) && event.key === 'Enter' && !modifier && !event.altKey && !event.shiftKey && !event.isComposing) {
     event.preventDefault()
     insertText(`${paragraphSpacing.value ? '\n\n' : '\n'}${firstLineIndent.value ? '　　' : ''}`)
     return
@@ -402,13 +454,26 @@ function onEditorKeydown(event: KeyboardEvent) {
 
 function formatParagraphs() {
   if (readOnly.value || composing.value || review.busy.value || !contentDraft.value.trim()) return
-  const formatted = isOutline.value ? formatOutlineWhitespace(contentDraft.value) : formatManuscriptParagraphs(contentDraft.value, {
-    firstLineIndent: firstLineIndent.value, paragraphSpacing: paragraphSpacing.value
-  })
-  if (formatted === contentDraft.value) return
-  recordCommand('format')
-  contentDraft.value = formatted
+  const formatted = isOutline.value
+    ? usesProseLayout.value
+      ? formatOutlineParagraphs(contentDraft.value, { firstLineIndent: firstLineIndent.value, paragraphSpacing: paragraphSpacing.value })
+      : formatOutlineWhitespace(contentDraft.value)
+    : formatManuscriptParagraphs(contentDraft.value, {
+      firstLineIndent: firstLineIndent.value, paragraphSpacing: paragraphSpacing.value
+    })
+  const structured = isOutline.value && (!usesProseLayout.value || hasOutlineStructure(contentDraft.value))
+  if (formatted === contentDraft.value) {
+    announceFormat(structured ? '排版已整齐：没有多余的空白行需要整理' : '排版已整齐：缩进和段间空行都符合当前版式')
+    return
+  }
+  if (!editor.value?.replaceContent(formatted)) {
+    recordCommand('format')
+    contentDraft.value = formatted
+  }
   scheduleSync(0)
+  announceFormat(structured
+    ? '已整理大纲中的多余空行，结构与文字保持不变'
+    : `已按当前版式整理 ${measureManuscript(formatted).paragraphCount} 段`)
   void nextTick(() => {
     editor.value?.focus()
     requestCursorCenter()
@@ -418,6 +483,13 @@ function formatParagraphs() {
 function insertText(value: string) {
   const target = editor.value
   if (!target || readOnly.value || composing.value || review.busy.value) return false
+  if (target.insertText(value)) {
+    historyRevision.value += 1
+    emit('manual-edit')
+    scheduleSync()
+    requestCursorCenter()
+    return true
+  }
   const start = target.selectionStart
   const end = target.selectionEnd
   recordCommand('insert')
@@ -479,8 +551,11 @@ function replaceCurrent() {
   if (readOnly.value || composing.value || review.busy.value) return
   if (!matches.value.length) return
   const start = matches.value[currentMatch.value] ?? matches.value[0]
-  recordCommand('replace')
-  contentDraft.value = `${contentDraft.value.slice(0, start)}${replaceText.value}${contentDraft.value.slice(start + findQuery.value.length)}`
+  const next = `${contentDraft.value.slice(0, start)}${replaceText.value}${contentDraft.value.slice(start + findQuery.value.length)}`
+  if (!editor.value?.replaceContent(next, start + replaceText.value.length)) {
+    recordCommand('replace')
+    contentDraft.value = next
+  }
   scheduleSync(0)
   void nextTick(() => selectMatch(Math.min(currentMatch.value, matches.value.length - 1)))
 }
@@ -489,8 +564,11 @@ function replaceAll() {
   if (readOnly.value || composing.value || review.busy.value) return
   if (!matches.value.length) return
   const pattern = new RegExp(escapeRegExp(findQuery.value), 'giu')
-  recordCommand('replace-all')
-  contentDraft.value = contentDraft.value.replace(pattern, () => replaceText.value)
+  const next = contentDraft.value.replace(pattern, () => replaceText.value)
+  if (!editor.value?.replaceContent(next, 0)) {
+    recordCommand('replace-all')
+    contentDraft.value = next
+  }
   scheduleSync(0)
   currentMatch.value = 0
   editor.value?.focus()
@@ -565,12 +643,38 @@ function applyHistorySnapshot(snapshot: ManuscriptEditSnapshot, direction: 'undo
 
 function undoEdit() {
   if (readOnly.value || review.busy.value || composing.value) return
+  undoingOrRedoing = true
+  try {
+    if (editor.value?.undo()) {
+      historyRevision.value += 1
+      emit('manual-edit')
+      emit('history-restore', 'undo')
+      scheduleSync(0)
+      requestCursorCenter(true)
+      return
+    }
+  } finally {
+    undoingOrRedoing = false
+  }
   const snapshot = editHistory.undo(currentEditSnapshot())
   if (snapshot) applyHistorySnapshot(snapshot, 'undo')
 }
 
 function redoEdit() {
   if (readOnly.value || review.busy.value || composing.value) return
+  undoingOrRedoing = true
+  try {
+    if (editor.value?.redo()) {
+      historyRevision.value += 1
+      emit('manual-edit')
+      emit('history-restore', 'redo')
+      scheduleSync(0)
+      requestCursorCenter(true)
+      return
+    }
+  } finally {
+    undoingOrRedoing = false
+  }
   const snapshot = editHistory.redo(currentEditSnapshot())
   if (snapshot) applyHistorySnapshot(snapshot, 'redo')
 }
@@ -752,11 +856,16 @@ async function saveReviewedDraft(value: { title?: string; content: string }) {
 }
 function restoreContent(content: string) {
   if (readOnly.value || composing.value || review.busy.value) return false
-  recordCommand('restore-version'); contentDraft.value = content; scheduleSync(0)
+  if (!editor.value?.replaceContent(content, 0)) {
+    recordCommand('restore-version')
+    contentDraft.value = content
+  }
+  scheduleSync(0)
   return true
 }
 defineExpose({ flush, insertText, restoreContent, hasReview: (taskId: string) => review.reviews.value.some(item => item.source.taskId === taskId), openReview: review.open, saveReviewedDraft, focus: () => editor.value?.focus(), locateText, selectionSnapshot, insertionAnchorSnapshot,
   viewSnapshot: () => editor.value?.viewSnapshot(),
+  formatParagraphs,
   restoreView: (snapshot: Parameters<NonNullable<typeof editor.value>['restoreView']>[0]) => editor.value?.restoreView(snapshot)
 })
 
@@ -772,40 +881,46 @@ onBeforeUnmount(() => {
   emit('focus-mode', false)
   if (centerFrame !== null) cancelAnimationFrame(centerFrame)
   layoutPlacementObserver?.disconnect()
+  if (formatFeedbackTimer !== null) window.clearTimeout(formatFeedbackTimer)
 })
 </script>
 
 <template>
-  <article class="manuscript-editor" :class="{ 'is-focus-mode': focusMode, 'is-typewriter-mode': typewriterMode, 'is-read-only': readOnly, 'has-conflict': Boolean(conflict), 'editor-guides-hidden': guideStyle === 'off' }" :data-guide-style="guideStyle" :data-testid="toolPrefix + '-editor'" :data-document-kind="documentKind || 'body'">
+  <article class="manuscript-editor" :class="{ 'is-focus-mode': focusMode, 'is-typewriter-mode': typewriterMode, 'is-read-only': readOnly, 'has-conflict': Boolean(conflict), 'editor-guides-hidden': guideStyle === 'off', 'tools-in-window-chrome': chromeTools }" :data-guide-style="guideStyle" :data-testid="toolPrefix + '-editor'" :data-document-kind="documentKind || 'body'">
     <header ref="manuscriptHead" class="manuscript-head">
-      <nav class="writing-toolbar" :aria-label="documentLabel + '编辑工具'">
+      <Teleport to=".studio > .workbench:not(.group-window) > .floating-window-chrome > .floating-window-tools" :disabled="!chromeTools">
+      <nav class="writing-toolbar" :class="{ 'is-in-window-chrome': chromeTools }" :aria-label="documentLabel + '编辑工具'">
         <div class="writing-tool-group">
-          <EditorToolbar :prefix="toolPrefix" :read-only="readOnly || review.busy.value" :composing="composing" :can-undo="canUndo" :can-redo="canRedo" :empty="!contentDraft.trim()" :find-open="findOpen" :format-title="isOutline ? '一键排版：整理多余空白，保留大纲结构' : '一键排版：按当前版式统一段落缩进和段间空行'" @undo="undoEdit" @redo="redoEdit" @find="findOpen ? closeFind() : openFind()" @format="formatParagraphs" />
+          <EditorToolbar :prefix="toolPrefix" :read-only="readOnly || review.busy.value" :composing="composing" :can-undo="canUndo" :can-redo="canRedo" :empty="!contentDraft.trim()" :find-open="findOpen" :format-title="isOutline && !usesProseLayout ? '一键排版：整理多余空白，保留大纲结构' : '一键排版：按当前版式统一段落缩进和段间空行'" @undo="undoEdit" @redo="redoEdit" @find="findOpen ? closeFind() : openFind()" @format="formatParagraphs" />
           <button ref="layoutTrigger" type="button" class="direct-layout-action" :data-testid="toolPrefix + '-layout'" title="调整字体、行距、行宽和纸张" :aria-label="documentLabel + '版式'" :class="{ active: layoutOpen }" :aria-expanded="layoutOpen" :aria-controls="toolPrefix + '-layout-panel'" @click="toggleLayoutPanel"><StudioIcon name="panel" :size="16"/><span>版式</span><i aria-hidden="true"></i></button>
           <button type="button" :data-testid="toolPrefix + '-annotations'" :aria-expanded="review.annotationOpen.value" :disabled="composing" title="批注（Ctrl+Shift+M）" @click="review.annotationOpen.value = !review.annotationOpen.value">批注</button>
           <button type="button" :data-testid="toolPrefix + '-typewriter'" title="让当前输入行保持在视野中央" aria-label="跟随输入" :class="{ active: typewriterMode }" :aria-pressed="typewriterMode" @click="toggleTypewriterFromMenu"><StudioIcon name="events" :size="17"/><span class="tool-label">跟随输入</span></button>
           <button type="button" :data-testid="toolPrefix + '-focus'" title="专注模式（Esc 退出）" aria-label="专注模式" :class="{ active: focusMode }" :aria-pressed="focusMode" @click="toggleFocusFromMenu"><StudioIcon name="panel" :size="17"/><span class="tool-label">{{ focusMode ? '退出专注' : '专注模式' }}</span></button>
+          <button v-if="!hideHistory" type="button" class="vsc-toolbar-history-btn" title="查看文档历史版本" aria-label="查看历史版本" @click="openHistoryFromMenu"><StudioIcon name="history" :size="15"/><span class="tool-label">历史版本</span></button>
         </div>
+        <span class="vsc-toolbar-live-meta" aria-live="polite">{{ wordCount.toLocaleString() }} 字 · {{ visibleSaveState === 'saving' ? '保存中…' : visibleSaveState === 'dirty' ? '待自动保存' : visibleSaveState === 'error' ? '保存异常' : '已自动保存' }}</span>
         <button v-if="focusMode" type="button" data-testid="manuscript-focus-assistant" class="focus-assistant-toggle" :aria-pressed="assistantOpen" @click="toggleAssistantFromMenu">{{ assistantOpen ? '收起智能助笔' : '打开智能助笔' }}</button>
           <button v-if="focusMode" type="button" data-testid="focus-workspace-guidance" aria-label="写作指引" aria-haspopup="dialog" aria-controls="workspace-guidance-panel" aria-expanded="false" @click="emit('guidance', $event)"><StudioIcon name="outline" :size="16"/>写作指引</button>
+        <div v-if="$slots['toolbar-actions'] || $slots['toolbar-actions-inline']" class="writing-toolbar-actions"><slot name="toolbar-actions-inline" /><slot name="toolbar-actions" /></div>
       </nav>
+      </Teleport>
       <Transition name="editor-layout" @before-enter="enterEditorTool" @before-leave="leaveEditorTool">
       <section v-if="layoutOpen" :id="toolPrefix + '-layout-panel'" ref="layoutPanel" class="writing-layout-popover" role="dialog" :aria-label="documentLabel + '版式'" :style="layoutPanelStyle" @change="saveLayoutPreferences" @keydown="onToolKeydown($event, 'layout')">
         <header><div><b>{{ documentLabel }}版式</b><span>只改变阅读与输入方式；“一键排版”才会整理文字。</span></div><button type="button" aria-label="关闭版式" @click="closeLayoutPanel(true)">关闭</button></header>
         <div class="layout-control-grid">
-          <label class="layout-font"><span>字体</span><select v-assist-field="{ id: 'ManuscriptEditor.fontFamily', read: () => fontFamily, write: value => { fontFamily = String(value) } }" v-model="fontFamily"><option value="serif">岚笺宋体</option><option value="song">系统宋体</option><option value="kai">系统楷体</option><option value="sans">系统黑体</option></select></label>
+          <label class="layout-font"><span>字体</span><select v-assist-field="{ id: 'ManuscriptEditor.fontFamily', read: () => fontFamily, write: value => { const next = String(value); if (isEditorFontFamily(next)) fontFamily = next } }" v-model="fontFamily"><option value="serif">岚笺宋体</option><option value="song">系统宋体</option><option value="kai">系统楷体</option><option value="sans">系统黑体</option></select></label>
           <label><span>字号 <em>{{ Math.round(fontScale * 16) }} px</em></span><input v-assist-field="{ id: 'ManuscriptEditor.fontScale', read: () => fontScale, write: value => { fontScale = Number(value); saveLayoutPreferences() } }" v-model.number="fontScale" type="range" min="0.85" max="1.25" step="0.05" @input="saveLayoutPreferences"></label>
           <label><span>行距 <em>{{ editorLeading.toFixed(2) }}</em></span><input v-assist-field="{ id: 'ManuscriptEditor.editorLeading', read: () => editorLeading, write: value => { editorLeading = Number(value); saveLayoutPreferences() } }" v-model.number="editorLeading" type="range" min="1.6" max="2.5" step="0.05" @input="saveLayoutPreferences"></label>
           <label><span>行宽 <em>{{ pageWidth }} px</em></span><input v-assist-field="{ id: 'ManuscriptEditor.pageWidth', read: () => pageWidth, write: value => { pageWidth = Number(value); saveLayoutPreferences() } }" v-model.number="pageWidth" type="range" min="620" max="980" step="20" @input="saveLayoutPreferences"></label>
         </div>
-        <div v-if="!isOutline" class="layout-switches">
+        <div v-if="!isOutline || usesProseLayout" class="layout-switches">
           <label><input v-assist-field="{ id: 'ManuscriptEditor.paragraphSpacing', read: () => paragraphSpacing, write: value => { paragraphSpacing = Boolean(value) } }" v-model="paragraphSpacing" type="checkbox"><span>段间空行</span></label>
           <label><input v-assist-field="{ id: 'ManuscriptEditor.firstLineIndent', read: () => firstLineIndent, write: value => { firstLineIndent = Boolean(value) } }" v-model="firstLineIndent" type="checkbox"><span>首行缩进</span></label>
         </div>
         <div class="layout-choice-row"><span>横线</span><div class="line-choice" role="group" aria-label="横线辅助样式"><button v-for="item in guideStyleOptions" :key="item.id" type="button" :class="{ selected: guideStyle === item.id }" :aria-pressed="guideStyle === item.id" @click="setGuideStyle(item.id)"><i :class="item.id"></i>{{ item.label }}</button></div></div>
 
         <div class="layout-choice-row"><span>背景</span><div class="paper-choice" role="group" aria-label="编辑背景"><button v-for="item in [{ id: 'theme', label: '跟随主题' }, { id: 'rice', label: '米纸' }, { id: 'green', label: '护眼' }, { id: 'gray', label: '雾灰' }, { id: 'night', label: '夜墨' }]" :key="item.id" type="button" :class="[item.id, { selected: paperTheme === item.id }]" :aria-pressed="paperTheme === item.id" @click="paperTheme = item.id; saveLayoutPreferences()"><i></i>{{ item.label }}</button></div></div>
-        <footer><span>{{ isOutline ? '排版保留标题、列表和缩进；回车使用普通换行。' : '回车会按当前“段间空行 / 首行缩进”继续下一段。' }}</span><button type="button" @click="resetLayoutPreferences">恢复默认</button></footer>
+        <footer><span>{{ isOutline && !usesProseLayout ? '排版保留标题、列表和缩进；回车使用普通换行。' : '回车会按当前“段间空行 / 首行缩进”继续下一段。' }}</span><button type="button" @click="resetLayoutPreferences">恢复默认</button></footer>
       </section>
       </Transition>
       <Transition name="editor-find" @before-enter="enterEditorTool" @before-leave="leaveEditorTool">
@@ -825,14 +940,14 @@ onBeforeUnmount(() => {
     </header>
 
     <ReviewStatus :context="review" :pending="review.pending.value" :staged="review.staged.value" :busy="review.busy.value" :error="review.error.value" :recovery="review.recovery.value" @retry="review.retry" @restore="review.restore" />
-    <div class="manuscript-page" :class="[`paper-${paperTheme}`]" :style="manuscriptPageStyle">
+    <div class="manuscript-page" :class="[`paper-${paperTheme}`, { 'without-title': titleReadOnly }]" :style="manuscriptPageStyle">
       <div v-if="props.readOnly" class="manuscript-read-only" data-testid="manuscript-order-read-only">{{ isOutline ? '当前文档暂不可编辑，请先处理上方提示。' : '章序账本待核对：当前仅按稳定文件编号列出正文，叙事顺序未知，所有改写动作已暂停。' }}</div>
-      <label class="manuscript-title-row">
+      <label v-if="!titleReadOnly" class="manuscript-title-row">
         <span :key="documentIdentity" class="manuscript-chapter-label">{{ titlePrefix || (isOutline ? documentLabel : '第 ' + position + ' 章') }}</span>
-        <input v-assist-field="{ id: titleFieldId, read: () => titleDraft, write: value => writeTitleFromAssistant(String(value)), identity: () => documentIdentity }" v-model="titleDraft" :data-testid="toolPrefix + '-title-input'" :aria-label="titleAriaLabel || '章节标题'" :title="titleReadOnly ? titleDraft : '修改标题'" :maxlength="documentKind === 'chapter-outline' ? 200 : 120" autocomplete="off" placeholder="填写章节标题" :readonly="readOnly || titleReadOnly || review.busy.value" @beforeinput="recordBeforeInput($event, 'title')" @input="onTitleInput" @keydown="onTitleKeydown" @compositionstart="beginComposition" @compositionend="endTitleComposition">
+        <input v-assist-field="{ id: titleFieldId, read: () => titleDraft, write: value => writeTitleFromAssistant(String(value)), identity: () => documentIdentity }" v-model="titleDraft" :data-testid="toolPrefix + '-title-input'" :aria-label="titleAriaLabel || '章节标题'" :title="titleReadOnly ? titleDraft : '修改标题'" :maxlength="documentKind === 'chapter-outline' ? 200 : 120" autocomplete="off" :placeholder="titlePlaceholder || '填写章节标题'" :readonly="readOnly || titleReadOnly || review.busy.value" @beforeinput="recordBeforeInput($event, 'title')" @input="onTitleInput" @keydown="onTitleKeydown" @compositionstart="beginComposition" @compositionend="endTitleComposition">
       </label>
       <div class="manuscript-annotated-row">
-      <PlainTextEditor ref="editor" v-model="contentDraft" annotation-tools :annotations="review.annotationMarks.value" :annotation-open="review.annotationOpen.value" @annotation-toggle="review.annotationOpen.value = !review.annotationOpen.value" @annotation-select="selectAnnotation" :reviews="review.items.value" :interaction-locked="review.busy.value" @review-action="review.decide" @document-change="review.changed" :document-key="documentIdentity" :assistant-field="assistantField" class="manuscript" :style="manuscriptPageStyle" :test-id="toolPrefix + '-input'" :aria-label="contentAriaLabel || '章节正文'" :title="isOutline ? '选中文字可添加批注，或交给智能助笔' : '选中文字后按 Ctrl+Shift+A，或右键交给智能助笔'" :placeholder="placeholder || '从这里开始写……'" :read-only="readOnly" :native-search="false" comfortable-caret external-history @beforeinput="interceptContentHistory" @before-change="recordContentChange" @update:model-value="onContentInput" @keydown="onEditorKeydown" @selection="reportSelection(); requestCursorCenter()" @contextmenu="openSelectionAiMenu" @composition-start="beginComposition" @composition-end="endContentComposition" />
+      <PlainTextEditor ref="editor" v-model="contentDraft" :transient-preview="transientPreview || wasTransientPreview" annotation-tools :annotations="review.annotationMarks.value" :annotation-open="review.annotationOpen.value" @annotation-toggle="review.annotationOpen.value = !review.annotationOpen.value" @annotation-select="selectAnnotation" :reviews="review.items.value" :interaction-locked="review.busy.value" @review-action="review.decide" @document-change="review.changed" :document-key="documentIdentity" :assistant-field="assistantField" class="manuscript" :style="manuscriptPageStyle" :test-id="toolPrefix + '-input'" :ariaLabel="contentAriaLabel || '章节正文'" :title="isOutline ? '选中文字可添加批注，或交给智能助笔' : '选中文字后按 Ctrl+Shift+A，或右键交给智能助笔'" :placeholder="placeholder || '从这里开始写……'" :read-only="readOnly" :native-search="false" comfortable-caret @update:model-value="onContentInput" @keydown="onEditorKeydown" @selection="reportSelection(); requestCursorCenter()" @contextmenu="openSelectionAiMenu" @composition-start="beginComposition" @composition-end="endContentComposition" />
       <AnnotationPanel ref="annotationPanel" :review="review" :selection="annotationSelection" :read-only="readOnly || composing || review.busy.value" @locate="(start, end) => { editor?.setSelectionRange(start, end); editor?.focus(); editor?.centerSelection() }" />
       </div>
     </div>
@@ -852,16 +967,17 @@ onBeforeUnmount(() => {
     </section>
 
     <footer class="editor-foot">
-      <WorkspaceStorageStatus :label="saveLabel" :state="visibleSaveState" />
+      <WorkspaceStorageStatus :label="saveLabel" :state="visibleSaveState" :title="isOutline ? savedLabel : undefined" />
+      <span v-if="formatFeedback" class="format-feedback" role="status" aria-live="polite">{{ formatFeedback }}</span>
       <span v-if="isOutline && savedWarning" class="outline-storage-warning" role="status">{{ savedLabel }}</span>
-      <div class="manuscript-metrics" :aria-label="documentLabel + '统计'"><span>{{ isOutline ? documentLabel : '第 ' + position + ' 章' }}</span><i></i><span>{{ isOutline ? '本篇' : '本章' }} {{ wordCount.toLocaleString() }} 字</span><template v-if="selectedWordCount"><i></i><span class="selection-count" data-testid="manuscript-selection-word-count">选区 {{ selectedWordCount.toLocaleString() }} 字</span></template><template v-if="!isOutline"><i></i><span class="project-count" data-testid="manuscript-project-word-count">全书 {{ projectWordCount.toLocaleString() }} 字</span></template><i></i><span>{{ paragraphCount }} 段</span><em v-if="focusMode">按 Esc 退出专注</em></div>
+      <div class="manuscript-metrics" :aria-label="documentLabel + '统计'"><template v-if="documentRevision"><span class="document-revision" data-testid="manuscript-document-revision">{{ documentRevision }}</span><i></i></template><span>{{ isOutline ? documentLabel : '第 ' + position + ' 章' }}</span><i></i><span>{{ isOutline ? '本篇' : '本章' }} {{ wordCount.toLocaleString() }} 字</span><template v-if="selectedWordCount"><i></i><span class="selection-count" data-testid="manuscript-selection-word-count">选区 {{ selectedWordCount.toLocaleString() }} 字</span></template><template v-if="!isOutline"><i></i><span class="project-count" data-testid="manuscript-project-word-count">全书 {{ projectWordCount.toLocaleString() }} 字</span></template><i></i><span>{{ paragraphCount }} 段</span><em v-if="focusMode">按 Esc 退出专注</em></div>
       <div class="manuscript-actions">
-        <details v-if="isOutline && savedLabel" class="manuscript-more-actions outline-storage-details"><summary>存储详情</summary><div><p>{{ savedLabel }}</p></div></details>
+
         <button v-if="savedInfoUnknown" class="history-action" type="button" data-testid="check-manuscript-save" :disabled="visibleSaveState === 'saving'" @click="emit('check-saved-info')">核对文件状态</button>
         <span class="editor-save-state sr-only" :class="visibleSaveState" :data-testid="toolPrefix + '-save-state'">{{ saveLabel }}</span>
         <details v-if="!isOutline" class="manuscript-more-actions"><summary aria-label="更多正文操作" title="章节确认与删除">…</summary><div><button class="danger-link" type="button" :disabled="readOnly" @click="emit('delete')">移至回收站</button><button v-if="lifecycleStatus" class="history-action chapter-confirm-action" type="button" data-testid="confirm-current-chapter" :class="{ confirmed: lifecycleStatus === 'CONFIRMED' && !hasUnconfirmedChanges }" :disabled="readOnly || chapterConfirming || !contentDraft.trim() || (lifecycleStatus === 'CONFIRMED' && !hasUnconfirmedChanges)" @click="emit('confirm')">{{ confirmationLabel }}</button></div></details>
-        <button class="history-action archive-history-action" type="button" :data-testid="'open-' + toolPrefix + '-history'" aria-label="历史版本" title="历史版本" @click="openHistoryFromMenu"><StudioIcon name="history" :size="17"/><span>历史版本</span></button>
-        <button class="control-button primary editor-save-button save-action" :data-testid="saveButtonId || 'save-manuscript'" :data-save-action="visibleSaveState === 'error' ? 'retry' : 'save'" type="button" :disabled="readOnly || saveDisabled || composing || review.busy.value || visibleSaveState === 'saving'" @click="saveManuscript"><StudioIcon name="save" :size="17"/>{{ visibleSaveState === 'saving' ? '正在保存…' : visibleSaveState === 'error' ? '重试保存' : '立即保存' }}</button>
+        <UiButton variant="secondary" :data-testid="'open-' + toolPrefix + '-history'" aria-label="历史版本" title="历史版本" @click="openHistoryFromMenu"><StudioIcon name="history" :size="18"/><span>历史版本</span></UiButton>
+        <UiButton variant="primary" :data-testid="saveButtonId || 'save-manuscript'" :data-save-action="visibleSaveState === 'error' ? 'retry' : 'save'" :disabled="readOnly || saveDisabled || composing || review.busy.value" :loading="visibleSaveState === 'saving'" @click="saveManuscript"><StudioIcon name="save" :size="18"/>{{ visibleSaveState === 'saving' ? '正在保存…' : visibleSaveState === 'error' ? '重试保存' : '立即保存' }}</UiButton>
       </div>
     </footer>
   </article>
@@ -870,6 +986,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .outline-storage-warning { color:var(--color-danger); font:400 var(--type-meta)/1.5 var(--sans); overflow-wrap:anywhere; }
 .manuscript-editor { display:flex; flex-direction:column; height:100%; }
+.format-feedback { color:var(--jade); font:400 var(--type-meta)/1.5 var(--sans); overflow-wrap:anywhere; }
 .manuscript-head, .editor-foot { flex:none; }
 .manuscript-page { flex:1; height:auto; }
 .manuscript-annotated-row { display:flex; min-height:0; min-width:0; overflow:hidden; }
@@ -894,7 +1011,6 @@ onBeforeUnmount(() => {
 .paper-choice { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: .375rem; }
 .paper-choice button { block-size: auto; min-block-size: 3rem; padding: .375rem; font-size: .75rem; }
 .writing-layout-popover > footer { gap: 1rem; margin-block-start: 1rem; padding-block: .5rem; }
-.focus-assistant-toggle { margin-block-start: .75rem; padding: .5rem .75rem; border: 1px solid var(--line); color: var(--ink); background: var(--surface); font: .8125rem var(--sans); }
 .direct-layout-action > i { transition:transform 180ms var(--interaction-ease); }
 .writing-layout-popover { transform-origin:var(--layout-origin, center top); }
 .editor-layout-enter-active { transition:opacity 200ms ease,transform 200ms var(--interaction-ease); }
@@ -913,4 +1029,7 @@ onBeforeUnmount(() => {
   .editor-find-enter-active,.editor-find-leave-active { transition:none; }
   .editor-layout-enter-from,.editor-layout-leave-to { transform:none; }
 }
+.writing-toolbar-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.375rem; margin-inline-start:auto; min-width:0; }
+.manuscript-head .writing-toolbar:has(> .writing-toolbar-actions) > .writing-tool-group { margin-inline-start:0; }
+.document-revision { color:var(--muted); }
 </style>

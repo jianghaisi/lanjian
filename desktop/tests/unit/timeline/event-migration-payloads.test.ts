@@ -6,7 +6,7 @@ import { eventMigrationMirrorAcknowledgements, reviewEventMigrationDecisions, ty
 import { prepareEventMigrationPayloads } from '../../../src/main/modules/timeline/domain/event-migration-payloads'
 import { inspectEventMigrationSources, type EventMigrationReviewPage } from '../../../src/main/modules/timeline/domain/event-migration-review'
 import { decodeEventSourceDocument, EVENT_SOURCE_KINDS, type EventSourceKind, type EventSourceSnapshot } from '../../../src/main/modules/timeline/domain/event-source-snapshot'
-import { storyEventVersionPayload, type StoryEventVersion } from '../../../src/main/modules/timeline/domain/story-event-version'
+import { storyEventNamedContent, storyEventVersionPayload, type StoryEventVersion } from '../../../src/main/modules/timeline/domain/story-event-version'
 import { eventSourceFingerprint } from '../../../src/main/modules/timeline/adapters/event-source-snapshot'
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -56,7 +56,8 @@ function convert(retained: EventSourceSnapshot, input = decisions(retained)) {
 function historyRecord(): StoryEventVersion {
   const payload = storyEventVersionPayload({ content: canonical, status: canonical.status,
     phase: 'legacy-unknown', granularity: 'legacy-unknown', creator: 'legacy-unknown', sources: [] })
-  return { ...payload, eventId: canonical.id, id: 'baseline-version', projectId: 'project', version: 1,
+  return { ...payload, content: storyEventNamedContent(payload.content), eventId: canonical.id, id: 'baseline-version',
+    projectId: 'project', version: 1,
     previousVersionId: null, contentHash: hash(JSON.stringify(payload)), createdAt: stamp }
 }
 

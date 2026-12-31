@@ -3,6 +3,7 @@ import type {
   ContextBudgetPreferences,
   FoundationData,
   FoundationDraftProposal,
+  FoundationSectionDraft,
   FoundationStatus,
   PromptProfileView,
   RealmLevel,
@@ -32,6 +33,9 @@ export const workspaceConfigIpcValueDecoders: Readonly<Record<string, IpcValueDe
   ...Object.fromEntries(systemTemplateChannels.map((channel) => [channel, systemTemplate])),
   ...Object.fromEntries(promptProfileChannels.map((channel) => [channel, promptProfile])),
   'workspace:generate-foundation-draft': foundationDraft,
+  'workspace:generate-foundation-section': foundationSectionDraft,
+  'workspace:cancel-foundation-section': (value, path) => { if (typeof value !== 'boolean') fail(path); return value },
+  'workspace:get-foundation-generation-preview': foundationGenerationPreview,
   'workspace:get-foundation-status': foundationStatus,
   'workspace:recover-damaged-prompt-profile': promptProfileRecovery,
   'workspace:reveal-bootstrap-issue': bootstrapIssueReveal
@@ -79,7 +83,7 @@ function contextBudgetPreferences(value: unknown, path: string): ContextBudgetPr
 function foundation(value: unknown, path: string): FoundationData {
   const result = object(value, path)
   oneOf(result.creationPath, ['research', 'materials'], `${path}.creationPath`)
-  safeText(result.sourceNotes, `${path}.sourceNotes`, 100_000)
+  if (result.characters !== undefined) boundedArray(result.characters, `${path}.characters`, 200).forEach((item, i) => { const c = object(item, `${path}.characters[${i}]`); safeText(c.id, `${path}.characters[${i}].id`, 100); requiredText(c.name, `${path}.characters[${i}].name`, 120); safeText(c.introduction, `${path}.characters[${i}].introduction`, 2_000) })
   safeText(result.worldView, `${path}.worldView`, 100_000)
   bool(result.useRealms, `${path}.useRealms`)
   bool(result.useSystem, `${path}.useSystem`)
@@ -100,6 +104,33 @@ function foundationDraft(value: unknown, path: string): FoundationDraftProposal 
   return value as FoundationDraftProposal
 }
 
+/** 按块起草结果：只校验本次分块涉及的内容，其余字段留空。 */
+function foundationSectionDraft(value: unknown, path: string): FoundationSectionDraft {
+  const result = object(value, path)
+  const section = oneOf(result.section, ['worldView', 'characters', 'realms', 'systemTemplate'], `${path}.section`)
+  requiredText(result.rationale, `${path}.rationale`, 20_000)
+  if (section === 'worldView') {
+    requiredText(result.worldView, `${path}.worldView`, 100_000)
+    return value as FoundationSectionDraft
+  }
+  if (section === 'characters') {
+    const characters = boundedArray(result.characters, `${path}.characters`, 200)
+    characters.forEach((item, index) => { const c = object(item, `${path}.characters[${index}]`); requiredText(c.name, `${path}.characters[${index}].name`, 120); safeText(c.introduction, `${path}.characters[${index}].introduction`, 2_000) })
+    return value as FoundationSectionDraft
+  }
+  if (section === 'realms') {
+    const useRealms = bool(result.useRealms, `${path}.useRealms`)
+    const levels = boundedArray(result.realms, `${path}.realms`, 100)
+    levels.forEach((level, index) => realm(level, `${path}.realms[${index}]`))
+    if (useRealms && levels.length === 0) fail(`${path}.realms`)
+    return value as FoundationSectionDraft
+  }
+  const useSystem = bool(result.useSystem, `${path}.useSystem`)
+  const template = text(result.systemTemplate, `${path}.systemTemplate`, 100_000)
+  if (useSystem && !template.trim()) fail(`${path}.systemTemplate`)
+  return value as FoundationSectionDraft
+}
+
 function foundationStatus(value: unknown, path: string): FoundationStatus {
   const result = object(value, path)
   const readyForChapterOutline = bool(result.readyForChapterOutline, `${path}.readyForChapterOutline`)
@@ -107,6 +138,20 @@ function foundationStatus(value: unknown, path: string): FoundationStatus {
   const missing = stringArray(result.missing, `${path}.missing`, 100, 1_000)
   if (readyForProse && (!readyForChapterOutline || missing.length > 0)) fail(path)
   return value as FoundationStatus
+}
+
+function foundationGenerationPreview(value: unknown, path: string): unknown {
+  if (value === null) return null
+  const result = object(value, path)
+  requiredText(result.operationId, `${path}.operationId`, 100)
+  requiredText(result.workItemId, `${path}.workItemId`, 32_767)
+  oneOf(result.kind, ['text', 'named-items', 'structured'], `${path}.kind`)
+  oneOf(result.transport, ['stream', 'staged'], `${path}.transport`)
+  bool(result.streamUnavailable, `${path}.streamUnavailable`)
+  oneOf(result.phase, ['preparing', 'generating', 'parsing'], `${path}.phase`)
+  text(result.message, `${path}.message`, 500)
+  text(result.content, `${path}.content`, 200_000)
+  return value
 }
 
 function timelineEnvelope(value: unknown, path: string): unknown {

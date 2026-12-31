@@ -14,7 +14,8 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
       await new Promise(resolve => setTimeout(resolve, 250))
       const expected = await window.webContents.executeJavaScript(`(()=>{
         const r=document.querySelector('[data-testid="book-length-plan"]').getBoundingClientRect();
-        return {x:r.right-6,y:r.bottom-6,width:innerWidth,height:innerHeight,color:getComputedStyle(document.querySelector('.profile-editor')).backgroundColor.match(/\\d+/g).slice(0,3).map(Number)};
+        // 作品定义现在是一块功能一张卡：采样点落在卡片之间的空隙上，取的仍是页面底色。
+        return {x:r.right-20,y:r.bottom+8,width:innerWidth,height:innerHeight,color:getComputedStyle(document.querySelector('.profile-editor')).backgroundColor.match(/\\d+/g).slice(0,3).map(Number)};
       })()`)
       const shot = await window.capturePage(undefined, { stayHidden: true, stayAwake: true })
       const size = shot.getSize(1), pixels = shot.toBitmap({scaleFactor:1})
@@ -52,8 +53,8 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
     await wait(500);
     document.querySelector('[data-activity="world"]')?.click();await wait(200);
     document.querySelector('[data-activity="profile"]')?.click();
-    for(let i=0;i<80&&!document.querySelector('.character-alias-form');i++)await wait(100);
-    if(!document.querySelector('.character-alias-form'))throw new Error('Alias form missing');
+    for(let i=0;i<80&&!document.querySelector('[data-testid="book-length-plan"]');i++)await wait(100);
+    if(!document.querySelector('[data-testid="book-length-plan"]'))throw new Error('Definition form missing');
     return true;
   })()`)
   if(process.env.LANJIAN_SMOKE_ASSISTANT_VISUAL_ONLY==='1')return runGlobalFieldAssistantSmoke(window,capturePath)
@@ -82,30 +83,30 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
           const wait=ms=>new Promise(r=>setTimeout(r,ms));
           document.documentElement.dataset.theme=${JSON.stringify(theme)};
           document.documentElement.style.colorScheme=${JSON.stringify(theme === 'moye' ? 'dark' : 'light')};
-          let form=document.querySelector('.character-alias-form');
-          if(!form){document.querySelector('[data-activity="profile"]')?.click();for(let i=0;i<100&&!form;i++){await wait(100);form=document.querySelector('.character-alias-form')}}
-          if(!form)throw new Error('Alias form disappeared: '+document.querySelector('[data-page]')?.getAttribute('data-page')+' '+document.body.innerText.slice(-1800));
+          let grid=document.querySelector('.profile-grid');
+          if(!grid){document.querySelector('[data-activity="profile"]')?.click();for(let i=0;i<100&&!grid;i++){await wait(100);grid=document.querySelector('.profile-grid')}}
+          if(!grid)throw new Error('Definition form disappeared: '+document.querySelector('[data-page]')?.getAttribute('data-page')+' '+document.body.innerText.slice(-1800));
           for(let i=0;i<180&&(document.querySelector('[data-testid="workspace-loading"]')||document.querySelector('.app-frame[inert]'));i++)await wait(100);
           for(let i=0;i<100;i++){
-            form=document.querySelector('.character-alias-form');
-            if(form?.isConnected&&form.getBoundingClientRect().width>0)break;
+            grid=document.querySelector('.profile-grid');
+            if(grid?.isConnected&&grid.getBoundingClientRect().width>0)break;
             document.querySelector('[data-nav-parent="definition"]')?.click();await wait(200);
           }
-          form=document.querySelector('.character-alias-form');
-          if(!form?.getBoundingClientRect().width)throw new Error('Definition navigation did not settle');
-          form.scrollIntoView({block:'center'});
+          grid=document.querySelector('.profile-grid');
+          if(!grid?.getBoundingClientRect().width)throw new Error('Definition navigation did not settle');
+          grid.scrollIntoView({block:'center'});
           await wait(400);
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-          const inputs=[...form.querySelectorAll('input')]; const rect=el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}};
-          const [a,b]=inputs.map(rect);const button=rect(form.querySelector('button'));
-          const sameRow=Math.abs(a.y-b.y)<1;
-          if(sameRow&&Math.abs(a.y-button.y)>1)throw new Error('Alias action is not aligned');
-          if(!sameRow&&!(a.bottom<=b.y&&b.bottom<=button.y))throw new Error('Alias fields overlap');
-          if(a.height!==b.height)throw new Error('Different input heights');
-          if(inputs.some(el=>getComputedStyle(el).fontFamily!==getComputedStyle(inputs[0]).fontFamily))throw new Error('Different input font');
-          if([a,b,button].some(r=>r.x<0||r.right>innerWidth+1))throw new Error('Alias input clipped');
-          if(inputs.some(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==el}))throw new Error('Alias inputs are covered: '+JSON.stringify({viewport:[innerWidth,innerHeight],a,b,hits:inputs.map(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,350)})}));
-          return {a,b,button,sameRow,font:getComputedStyle(inputs[0]).font,fontSize:getComputedStyle(inputs[0]).fontSize};
+          const rect=el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}};
+          const premise=document.querySelector('.profile-premise'),kind=document.querySelector('.profile-kind'),
+            plan=document.querySelector('[data-testid="book-length-plan"]'),brief=document.querySelector('[data-testid="book-writing-constraints"]');
+          if(!premise||!kind||!plan||!brief)throw new Error('Definition layout blocks missing');
+          const a=rect(premise),card=rect(kind),lengthCard=rect(plan),briefCard=rect(brief),gridRect=rect(grid),gridStyle=getComputedStyle(grid),contentWidth=gridRect.width-parseFloat(gridStyle.paddingLeft)-parseFloat(gridStyle.paddingRight);
+          // 与设置页一致：一块功能一张卡，各占一整行、纵向排列。
+          if([a,card,lengthCard,briefCard].some(r=>Math.abs(r.width-contentWidth)>3))throw new Error('Definition cards are not one per row: '+JSON.stringify({content:contentWidth,a:a.width,card:card.width,lengthCard:lengthCard.width,briefCard:briefCard.width}));
+          if(!(a.y<card.y&&card.y<lengthCard.y&&lengthCard.y<briefCard.y))throw new Error('Definition cards are not stacked in order: '+JSON.stringify({a:a.y,card:card.y,lengthCard:lengthCard.y,briefCard:briefCard.y}));
+          if([a,card,lengthCard,briefCard].some(r=>r.x<0||r.right>innerWidth+1))throw new Error('Definition blocks clipped');
+          return {a,card,lengthCard,briefCard};
         })()`).catch(async error=>{await writeFile(join(dirname(capturePath),'definition-visibility-failure.png'),(await window.capturePage()).toPNG());throw error})
         await writeFile(join(dirname(capturePath), `definition-${width}-${zoom}-${theme}.png`), (await window.capturePage()).toPNG())
         const lengthGeometry = await window.webContents.executeJavaScript(`(async()=>{
@@ -122,13 +123,20 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
           if(!output||!output.textContent.includes('1,540,000')||output.querySelector('input'))throw new Error('Length is not a derived output');
           const rect=el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}};
           const controls=fields.map(rect);
-          if(controls.some(r=>r.width<90||r.width>128||r.x<0||r.right>innerWidth))throw new Error('Number input width/clipping: '+JSON.stringify(controls));
+          if(controls.some(r=>r.width<60||r.x<0||r.right>innerWidth))throw new Error('Number input width/clipping: '+JSON.stringify(controls));
           if(fields.some(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==el}))throw new Error('Number input covered');
+          // 宽容器里三项数字与派生结果同排一行；窄容器按 2×2 / 4×1 降级，四项始终填满一个矩形。
+          const editorWidth=document.querySelector('.profile-editor').getBoundingClientRect().width;
+          const rows=[...plan.querySelectorAll('.profile-row')].map(rect);
+          if(rows.length!==4)throw new Error('Length plan rows missing: '+rows.length);
+          const rowCount=new Set(rows.map(r=>Math.round(r.y))).size,columnCount=new Set(rows.map(r=>Math.round(r.x))).size;
+          if(rowCount*columnCount!==rows.length)throw new Error('Length plan items do not fill a rectangle: '+JSON.stringify({rowCount,columnCount,rows}));
+          if(editorWidth>=720&&rowCount!==1)throw new Error('Length plan is not on one row at '+editorWidth+'px: '+JSON.stringify(rows));
           const summary=rect(output);
           if(summary.right>innerWidth||plan.scrollWidth>plan.clientWidth+1)throw new Error('Length summary overflows');
           const durations=[...document.querySelectorAll('.profile-duration-input input')].map(rect);
           if(durations.some(r=>r.width>128))throw new Error('Duration inputs still stretched');
-          return {controls,summary,durations,total:output.textContent};
+          return {controls,summary,rows,durations,total:output.textContent};
         })()`)
         measurements.push({ width, height, zoom, actualSize, viewport, theme, geometry, lengthGeometry })
         await writeFile(join(dirname(capturePath), `definition-length-${width}-${zoom}-${theme}.png`), await captureLength())
@@ -140,6 +148,8 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
   window.webContents.setZoomFactor(1)
   const lengthInteraction = await window.webContents.executeJavaScript(`(async()=>{
     const wait=ms=>new Promise(r=>setTimeout(r,ms)),api=window.novelDesktop;
+    // 自动保存：先让上一轮排队的写入落定，再记录基线，避免把它算成"隐式写入"。
+    await wait(900);
     const before=await api.workspace.getBookProfile();
     const volume=document.querySelector('[data-testid="book-planned-volumes"]');
     const output=()=>document.querySelector('[data-testid="book-target-total-words"]').textContent;
@@ -149,14 +159,14 @@ export async function runDefinitionFormConsistencySmoke(window: BrowserWindow, c
     await set(9);if(!output().includes('1,732,500'))throw new Error('Total did not recalculate');
     if(JSON.stringify(await api.workspace.getBookProfile())!==JSON.stringify(before))throw new Error('Editing length wrote formal state implicitly');
     await set(8);
-    document.querySelector('.profile-editor .save-action').click();
-    for(let i=0;i<100;i++){await wait(100);if(document.querySelector('.statusbar [data-testid="workspace-storage-status"]')?.textContent.includes('已保存'))break}
+    // 作品定义已改为自动保存：没有保存按钮也没有状态文字，直接读回正式记录等它落盘。
+    for(let i=0;i<100;i++){const p=await api.workspace.getBookProfile();if(p.plannedVolumes===8&&p.targetWords===1540000)break;await wait(100)}
     const saved=await api.workspace.getBookProfile();
     if(saved.plannedVolumes!==8||saved.chaptersPerVolume!==55||saved.targetWordsPerChapter!==3500||saved.targetWords!==1540000)throw new Error('Length save differs from the displayed plan');
     if((await api.workspace.bootstrap()).bookProfile.targetWords!==1540000)throw new Error('Reloaded length differs');
     document.documentElement.dataset.theme='qingzhou';
     document.documentElement.style.colorScheme='light';
-    return {ok:true,empty:true,liveCalculation:true,explicitSave:true,reload:true,total:saved.targetWords};
+    return {ok:true,empty:true,liveCalculation:true,autoSave:true,reload:true,total:saved.targetWords};
   })()`)
   const sidebarInteraction=await window.webContents.executeJavaScript(`(async()=>{
     const wait=ms=>new Promise(r=>setTimeout(r,ms));

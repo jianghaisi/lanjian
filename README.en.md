@@ -1,34 +1,48 @@
 # Lanjian · 岚笺
 
-[中文（主要文档）](README.md)
+[中文主文档 (Primary Documentation)](README.md) · [Sample Novel (`examples/潮声灯塔`)](examples/README.md)
 
-A local desktop workspace for long-form fiction: references, worldbuilding, event timelines, layered outlines and manuscripts.
+A **local-first `.md` desktop writing workbench** for long-form web novels and genre fiction — combining a single-window VS Code × Astryx Markdown explorer, SQLite revision authority with real-time readable `.md` mirrors, a 25-category / 267-subgenre Qidian genre playbook system, Magpie-style API Providers Pool & task routing, GGUF local model hub, Open-Skydive voice control, and a dual-transport MCP Server.
 
-**Version 0.1.6 is a development preview**, not acceptance of every V3 capability.
-
-- [Try the hosted application](https://lanjian.jiangai.space/)
-- [Download the Windows x64 installer](https://github.com/jianghaisi/lanjian/releases/tag/v0.1.6)
-- [Chinese installation and development guide](README.md#快速开始)
-- [Deployment](docs/DEPLOYMENT.md)
+- [Download the Windows x64 installer](https://github.com/jianghaisi/lanjian/releases)
+- [Explore the bundled V3 sample novel (`examples/潮声灯塔`)](examples/README.md)
+- [Try the hosted web preview](https://lanjian.jiangai.space/)
+- [Development & verification guide](docs/DEVELOPMENT.md)
+- [Deployment guide](docs/DEPLOYMENT.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## Sponsors
 
 | Partner | Introduction |
 | --- | --- |
-| [<img src="desktop/src/renderer/assets/sponsors/fastaitoken.png" width="48" height="48" alt="FastAIToken Logo">](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)<br>**[FastAIToken](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)**<br>AI API platform | Thank you to FastAIToken for supporting Lanjian! FastAIToken offers aggregated AI API access for developers, including OpenAI, Claude and Gemini models. **[Register through Lanjian’s referral link ↗](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)** |
+| [<img src="desktop/src/renderer/assets/sponsors/fastaitoken.png" width="48" height="48" alt="FastAIToken Logo">](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)<br>**[FastAIToken](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)**<br>AI API platform | Thank you to FastAIToken for supporting Lanjian! FastAIToken offers aggregated AI API access for developers, including OpenAI, Claude and Gemini models (built into Lanjian's one-click API vendor presets). **[Register through Lanjian’s referral link ↗](https://www.fastaitoken.com/register?aff=YD326MA7UYAU)** |
 
 *Sponsored placement · Available models, channels and prices are determined by the provider. Third-party purchases do not add credits to Lanjian.*
 
-![Installed desktop 0.1.0 — library with demonstration books](docs/assets/desktop-library.png)
-![Installed desktop 0.1.0 — manuscript editor and writing assistant](docs/assets/desktop-editor.png)
+## Highlights
 
-These are actual Windows desktop 0.1.0 screenshots captured on 2026-10-12 with a separate demonstration library. They contain no private manuscripts or simulated model responses. The [Chinese README](README.md#看看桌面端) includes the project motivation and a walkthrough of eleven desktop modules and views.
+- **Single-Window `.md` Writing Workbench**: `1:1` virtual Markdown folder tree (`作品定义`, `设定/`, `素材/`, `总纲.md`, `卷纲/`, `章纲/`, `正文/`), multi-tab & side-by-side split editor (`Chapter Outline ↔ Prose` one-click pairing), and right-hand `.md` Writing Agent (`Agent` / `Plan` / `Ask` modes with `@` file mentions).
+- **Author-Driven Layered Creation**: Pure manual writing works completely offline with zero API keys. When using AI, authors trigger Total Outline, Volume Outlines, per-volume Detailed Chapter Outlines (with bundled chapter chronicle plans), Prose candidates, and non-blocking on-demand Prose Consistency Checks at their own pace.
+- **Full 25-Category Qidian Genre Taxonomy**: 15 Male-Channel + 10 Female-Channel primary categories and 267 subgenres with dedicated 4-stage writing playbooks. Slice-of-life or historical books without golden fingers/systems simply leave `设定/金手指与系统模板.md` and `设定/境界与力量.md` blank.
+- **Magpie-Style API Providers Pool & Unified Settings**: Clean 4-level sans-serif Settings typography (`16px / 14px / 13px / 12px`), 15 one-click provider presets (DeepSeek, SiliconFlow, OpenRouter, Google Gemini, Anthropic Claude, OpenAI, Kimi, Zhipu GLM, DashScope Qwen, Volcengine Ark, MiniMax, FastAIToken, Ollama, LM Studio), searchable model probe table, horizontal `Task → Provider / Model` routing, Plugin Marketplace, and live GGUF Model Store.
+- **Open-Skydive Voice & Standard MCP Server**: Unified `LanjianToolBus` with Tier-2 confirmation gates for destructive/overwrite actions, exposed over both local HTTP MCP and `stdio` MCP for external AI clients.
+- **Ready-to-Open Sample Novel**: Import [`examples/潮声灯塔`](examples/README.md) (*Tidewater Lighthouse*, an original harbor mystery novel with zero personal data) straight from the Bookshelf to explore a populated V3 workspace immediately.
 
-Lanjian brings manuscripts, notes, characters and outlines into one book workspace, so long-form writing involves less searching across documents and chat histories. Manual writing works without an AI connection. When using AI, candidates require author review, and current outlines must be explicitly confirmed before corresponding prose generation.
+## Quick Development Setup
 
-Use Node.js 24 LTS to develop. Build the shared packages before installing and starting desktop; exact commands are maintained in the Chinese README. End users do not need Node.js.
+Requires **Node.js 24 LTS + npm** (and **Python 3.10+** standard library for the full test suite; no model weights download required):
 
-The full test suite also requires Python 3.10+ (3.12 in CI), using only the standard library. Set `LANJIAN_TEST_PYTHON` to an interpreter path when needed; no model downloads are required for tests.
+```powershell
+npm --prefix packages/hosted-contracts ci && npm --prefix packages/hosted-contracts run build
+npm --prefix packages/writing-plugin-contracts ci && npm --prefix packages/writing-plugin-contracts run build
+npm --prefix packages/writing-plugin-package ci && npm --prefix packages/writing-plugin-package run build
+npm --prefix services/plugin-marketplace ci && npm --prefix services/plugin-marketplace run build
+npm --prefix desktop ci
+npm --prefix desktop run desktop:dev
+```
 
-Original source code is under [MIT](LICENSE). Third-party software and non-code assets retain their own terms; see [asset scope](ASSETS.md) and [third-party notices](desktop/licenses/THIRD-PARTY-NOTICES.md).
+Run `node scripts/ci.mjs check` from the repository root to execute full cross-package typechecks, architecture boundary checks, unit/integration tests, and production builds.
+
+## License
+
+Original source code is licensed under [MIT](LICENSE). Third-party software and non-code assets retain their respective licenses; see [ASSETS.md](ASSETS.md) and [desktop/licenses/THIRD-PARTY-NOTICES.md](desktop/licenses/THIRD-PARTY-NOTICES.md).

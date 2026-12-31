@@ -59,14 +59,7 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
             if (!eventIssue?.textContent?.includes('正式事件账本需要人工核对') || !document.body.textContent.includes('事件账本损坏仍可手写')) {
               return { ok: false, step: 'damaged-event-ledger-visible-with-manuscript', issue: eventIssue?.textContent || '', body: document.body.textContent.slice(0, 700) }
             }
-            document.querySelector('[data-activity="research"]')?.click()
-            await wait(180)
-            document.querySelector('[data-testid="material-tab-events"]')?.click()
-            await wait(120)
-            const eventLock = document.querySelector('[data-testid="material-event-ledger-locked"]')
-            if (!eventLock?.textContent?.includes('没有把损坏账本当作零条事件') || document.querySelector('[data-testid="material-events-view"]')) {
-              return { ok: false, step: 'damaged-event-ledger-material-lock', lock: eventLock?.textContent || '', eventEditorVisible: Boolean(document.querySelector('[data-testid="material-events-view"]')) }
-            }
+            // 素材页已没有事件入口；损坏账本的写入门禁仍由主进程校验。
             let damagedEventWriteRejected = false
             try {
               await window.novelDesktop.research.createEventCandidate({ sourceId: '3196f6f7-2fe9-4ff0-982e-1860e283ed72', time: '第二日', characters: ['作者'], location: '书房', event: '不得写入候选' })
@@ -248,7 +241,7 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
             const modal = document.querySelector('.modal')
             const name = modal?.querySelector('input:not([readonly])')
             const parent = modal?.querySelector('.path-row input')
-            if (!modal || !name || !parent || modal.querySelector('textarea, select')) return { ok: false, step: 'create-modal' }
+            if (!modal || !name || !parent || modal.querySelector('textarea') || modal.querySelectorAll('select').length !== 2 || !modal.querySelector('[data-testid="create-book-category-row"]')) return { ok: false, step: 'create-modal' }
             name.value = '点击链路新书'
             name.dispatchEvent(new Event('input', { bubbles: true }))
             parent.value = ${JSON.stringify(createParent)}
@@ -328,10 +321,10 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
                 workbenchRight: settingsWorkbenchRect?.right,
                 viewportRight: window.innerWidth
             }
-            const settingsNavigation = Array.from(document.querySelectorAll('[data-testid^="settings-nav-"]'))
-            const expectedSettings = ['connection', 'routing', 'context', 'writing', 'story', 'prompts', 'research', 'appearance', 'project']
-            if (!expectedSettings.every((id) => document.querySelector('[data-testid="settings-nav-' + id + '"]')) || !document.querySelector('[data-testid="settings-page-connection"]')) return { ok: false, step: 'settings-navigation-stable-ids', count: settingsNavigation.length }
-            document.querySelector('[data-testid="settings-nav-writing"]')?.click()
+            const navCategories = Array.from(document.querySelectorAll('[data-floating-window=navigation] [data-window-tab]')).map((element) => element.dataset.windowTab)
+            const expectedCategories = ['common', 'ai', 'writing', 'data', 'advanced']
+            if (JSON.stringify(navCategories) !== JSON.stringify(expectedCategories) || !document.querySelector('[data-testid="settings-page-connection"]')) return { ok: false, step: 'settings-navigation-categories-only', navCategories }
+            document.querySelector('[data-floating-window=navigation] [data-window-tab="writing"]')?.click()
             await wait(100)
             const writingPreferences = document.querySelector('[data-testid="settings-page-writing-preferences"]')
             if (!writingPreferences
@@ -339,7 +332,7 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
               || !writingPreferences.textContent.includes('平衡审校')
               || !writingPreferences.querySelector('[data-testid="save-writing-preferences"]')) return { ok: false, step: 'writing-preferences-route' }
             if (!writingPreferences.querySelector('[data-testid="chapter-generation-reviewed"]')) return { ok: false, step: 'reviewed-generation-control' }
-            document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+            document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]')?.click()
             await wait(100)
             const connectionTestAction = document.querySelector('[data-testid="test-ai-connection"]')
             const connectionSaveAction = document.querySelector('[data-testid="settings-page-connection"] .connection-command-actions .save-action')
@@ -369,18 +362,22 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
               || !connectionSaveAction.classList.contains('save-action')
               || connectionSaveAction.querySelectorAll('svg').length !== 1
               || document.querySelector('.settings-editor .seal-action')) return { ok: false, step: 'settings-connection-test-action' }
-            for (const [id, title, page, saveLabel] of [
-              ['routing', '任务模型', 'settings-page-routing', '保存任务模型'],
-              ['prompts', '题材提示词', 'prompt-workshop', '保存本书提示词'],
-              ['research', '联网采风', 'settings-page-research', '保存联网采风'],
-              ['appearance', '界面偏好', 'settings-page-appearance', ''],
-              ['project', '项目数据', 'settings-page-project', ''],
-              ['about', '关于岚笺', 'settings-page-about', '']
+            for (const [id, category, title, page, saveLabel] of [
+              ['routing', 'ai', 'AI 与模型', 'settings-page-routing', '保存任务模型'],
+              ['prompts', 'writing', '写作', 'prompt-workshop', '保存本书提示词'],
+              ['advanced', 'advanced', '高级', 'settings-page-research', '保存联网采风'],
+              ['appearance', 'common', '常用', 'settings-page-appearance', ''],
+              ['project', 'data', '数据与备份', 'settings-page-project', '']
             ]) {
-              document.querySelector('[data-testid="settings-nav-' + id + '"]')?.click()
+              // 设置只有一层：先点分类（直达该分类首个 section），再用内容区标签切子页。
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="' + category + '"]')?.click()
               await wait(80)
-              if (!document.querySelector('.pane-title span')?.textContent?.includes(title)
-                || !document.querySelector('[data-testid="' + page + '"]')) return { ok: false, step: 'settings-page-' + id }
+              if (id !== category) {
+                document.querySelector('[data-testid="settings-section-tab-' + id + '"]')?.click()
+                await wait(80)
+              }
+              const windowTitle = document.querySelector('[data-floating-window=main] .floating-window-title')?.textContent?.trim()
+              if (windowTitle !== title || !document.querySelector('[data-testid="' + page + '"]')) return { ok: false, step: 'settings-page-' + id, windowTitle }
               if (id === 'routing') {
                 const modelSelect = document.querySelector('[data-testid="shared-model-select"]')
                 if (modelSelect?.tagName !== 'BUTTON'
@@ -388,12 +385,15 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
                   || !modelSelect.getAttribute('data-model')
                   || !modelSelect.getAttribute('data-connection-id')) return { ok: false, step: 'settings-model-select' }
               }
-              if (id === 'about') {
+              if (id === 'advanced') {
+                // The advanced category is one page: the research card and the about card coexist.
+                const research = document.querySelector('[data-testid="settings-page-research"]')
                 const about = document.querySelector('[data-testid="settings-page-about"]')
-                if (!about?.textContent?.includes('版本 0.0.0')
+                if (!research?.textContent?.includes('方舟联网连接')
+                  || !about?.textContent?.includes('版本 0.0.0')
                   || !about.textContent.includes('SQLite 保存正式数据')
                   || !about.textContent.includes('不保证小说好看、商业成功、零冲突或没有“AI 味”')
-                  || !about.textContent.includes('AI 或网络不可用时仍可手写、保存和恢复版本')) return { ok: false, step: 'settings-about-boundary', text: about?.textContent || '' }
+                  || !about.textContent.includes('AI 或网络不可用时仍可手写、保存和恢复版本')) return { ok: false, step: 'settings-advanced-cards', text: about?.textContent || '' }
               }
               if (saveLabel) {
                 const saveAction = Array.from(document.querySelectorAll('.settings-editor button')).find((item) => item.textContent?.includes(saveLabel))
@@ -436,19 +436,13 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
             if (!document.querySelector('.pane-title span')?.textContent?.includes('作品定义')) return { ok: false, step: 'profile-route' }
             const definition = document.querySelector('[data-testid="book-definition-fields"]')
             const definitionText = document.querySelector('.profile-editor')?.textContent || ''
-            const nextStepAction = document.querySelector('[data-testid="profile-next-step"] .control-button')
-            const nextStepActionStyle = nextStepAction ? getComputedStyle(nextStepAction) : null
             if (!definition
               || document.querySelector('[data-testid="planning-run"]')
               || document.querySelector('[data-testid="continuation-analysis"]')
               || document.querySelector('.assistant-panel')
               || definitionText.includes('人物种子')
               || definitionText.includes('总纲候选')
-              || !document.querySelector('[data-testid="profile-next-step"]')?.textContent?.includes('下一步 · 准备素材')
-              || !nextStepActionStyle
-              || nextStepAction.getBoundingClientRect().height < 40
-              || nextStepActionStyle.backgroundColor === 'rgba(0, 0, 0, 0)'
-              || nextStepActionStyle.borderTopWidth === '0px') return { ok: false, step: 'profile-information-architecture', definitionText }
+              || document.querySelector('[data-testid="profile-next-step"]')) return { ok: false, step: 'profile-information-architecture', definitionText }
             const rootStyle = getComputedStyle(document.documentElement)
             const requiredTokens = ['--font-sans', '--font-serif', '--ink-strong', '--ink-soft', '--ink-muted', '--line-soft', '--paper', '--seal', '--archive-gold', '--motion-standard']
             const missingTokens = requiredTokens.filter((token) => !rootStyle.getPropertyValue(token).trim())
@@ -457,28 +451,28 @@ export function runCreateUiPassedScenario({ window, expectedLibraryWords, create
               document.querySelector('.activitybar .creation-activity span'),
               document.querySelector('.profile-grid input'),
               document.querySelector('.profile-grid select'),
-              document.querySelector('.profile-editor .control-button.primary')
+              document.querySelector('.profile-grid .profile-row-label')
             ].filter(Boolean).map((item) => ({ node: item.tagName, font: getComputedStyle(item).fontFamily, lineHeight: getComputedStyle(item).lineHeight }))
             if (controlTypography.length !== 4 || controlTypography.some((item) => !item.font.includes('LanjianSans') || (item.node !== 'SELECT' && item.lineHeight === 'normal'))) return { ok: false, step: 'control-typography-role', controlTypography }
-            const profileAction = document.querySelector('.profile-editor .control-button.primary')
-            const profileActionStyle = profileAction ? getComputedStyle(profileAction) : null
+            const profileRowLabel = document.querySelector('.profile-grid .profile-row-label')
             const profileInputStyle = getComputedStyle(document.querySelector('.profile-grid input'))
             const profileSelectStyle = getComputedStyle(document.querySelector('.profile-grid select'))
-            if (!profileActionStyle
-              || profileActionStyle.display !== 'flex'
-              || profileActionStyle.alignItems !== 'center'
-              || profileActionStyle.justifyContent !== 'center'
+            if (!profileRowLabel
+              || !profileRowLabel.getBoundingClientRect().width
               || profileInputStyle.paddingTop !== profileInputStyle.paddingBottom
-              || profileSelectStyle.paddingTop !== profileSelectStyle.paddingBottom) return { ok: false, step: 'control-vertical-alignment', actionAlignment: profileActionStyle ? [profileActionStyle.display, profileActionStyle.alignItems, profileActionStyle.justifyContent] : [], inputPadding: [profileInputStyle.paddingTop, profileInputStyle.paddingBottom], selectPadding: [profileSelectStyle.paddingTop, profileSelectStyle.paddingBottom] }
+              || profileSelectStyle.paddingTop !== profileSelectStyle.paddingBottom) return { ok: false, step: 'control-vertical-alignment', rowLabelWidth: profileRowLabel ? profileRowLabel.getBoundingClientRect().width : 0, inputPadding: [profileInputStyle.paddingTop, profileInputStyle.paddingBottom], selectPadding: [profileSelectStyle.paddingTop, profileSelectStyle.paddingBottom] }
             const profileCapturePath = ${JSON.stringify(process.env.LANJIAN_PROFILE_CAPTURE_PATH || '')}
             if (profileCapturePath) await wait(80)
             const subgenre = document.querySelector('[data-testid="book-subgenre"]')
             if (!subgenre) return { ok: false, step: 'profile-form' }
             subgenre.value = '东方玄幻'
             subgenre.dispatchEvent(new Event('change', { bubbles: true }))
-            document.querySelector('.profile-editor > header .control-button.primary')?.click()
-            await wait(300)
-            const savedProfile = await window.novelDesktop.workspace.getBookProfile()
+            // 作品定义改为自动保存：没有保存按钮也没有状态文字，直接读回正式记录。
+            let savedProfile = await window.novelDesktop.workspace.getBookProfile()
+            for (let index = 0; index < 60 && savedProfile.subgenre !== '东方玄幻'; index += 1) {
+              await wait(100)
+              savedProfile = await window.novelDesktop.workspace.getBookProfile()
+            }
             if (savedProfile.subgenre !== '东方玄幻') return { ok: false, step: 'profile-save' }
             return { ok: true, step: 'profile-save' }
           })()`)

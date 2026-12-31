@@ -23,12 +23,6 @@ export function createCharactersState(ports) {
 
   const foreshadowDraft = ref({ action: 'plant', title: '', foreshadowId: '', legacyChapterId: '', description: '' })
 
-  const characterAliases = ref([])
-
-  const characterAliasDraft = ref({ canonicalName: '', aliasesText: '' })
-
-  const characterAliasesLoaded = ref(false)
-
   const storyEntities = ref([])
 
   const storyEntityRelations = ref([])
@@ -91,9 +85,6 @@ export function createCharactersState(ports) {
     foreshadowLedgerLoaded,
     selectedForeshadowId,
     foreshadowDraft,
-    characterAliases,
-    characterAliasDraft,
-    characterAliasesLoaded,
     storyEntities,
     storyEntityRelations,
     storyEntitiesLoaded,

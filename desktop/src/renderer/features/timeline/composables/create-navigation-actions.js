@@ -5,10 +5,12 @@ export function createTimelineNavigationActions(ports) {
   async function selectTimelineMode(mode) {
     if (mode !== ports.timelineMode.value && !ports.worldMapWorkspace.canLeave()) return
     if (ports.timelineMode.value === 'map' && mode !== 'map') ports.worldMapWorkspace.cancelRead()
+    // 旧入口只保留导航兼容，不再展示第二套人物状态界面。
+    if (mode === 'characters') mode = 'archive'
     ports.timelineMode.value = mode
+    if (mode === 'plans') await ports.loadChapterPlans()
     if (mode === 'map') await ports.worldMapWorkspace.load()
-    if (mode === 'characters') await ports.loadCharacterLines(true)
-    if (mode === 'volumes') await ports.ensureTimelineVolumeSelected()
+    if (mode === 'archive') await ports.loadStoryEntities()
     if (mode === 'foreshadows') await ports.loadForeshadowLedger(true)
   }
 

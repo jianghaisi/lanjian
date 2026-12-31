@@ -32,13 +32,13 @@ export function projectTaskCenterItem(task: WorkspaceTaskRunRecord, hasContinuat
   const legacy = isLegacyTaskContract(task.taskContract)
   const continuedPause = status === 'paused' && hasContinuation
   const actions: TaskCenterItem['actions'] = ['view']
-  if (active && taskType !== 'other') {
+  if (active && taskType !== 'other' && !taskType.startsWith('planning_')) {
     if (taskType === 'writing_agent' && !legacy) actions.unshift('pause')
     actions.push('cancel')
   } else if (status === 'paused' && !continuedPause && taskType === 'writing_agent') {
     if (!legacy) actions.unshift('resume')
     actions.push('cancel')
-  } else if (!legacy && ['failed', 'interrupted', 'cancelled'].includes(status) && taskType !== 'other'
+  } else if (!legacy && ['failed', 'interrupted', 'cancelled'].includes(status) && taskType !== 'other' && !taskType.startsWith('planning_')
     && !(taskType === 'writing_agent' && status === 'interrupted' && hasContinuation)) {
     actions.unshift('retry')
   }
@@ -58,12 +58,14 @@ export function projectTaskCenterItem(task: WorkspaceTaskRunRecord, hasContinuat
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     ...(task.errorMessage ? { errorMessage: task.errorMessage.slice(0, 500) } : {}),
+    ...(checkpoint.rawResult ? { rawResult: String(checkpoint.rawResult).slice(0, 3_000_000) } : {}),
+    ...(checkpoint.progress && typeof checkpoint.progress === 'object' ? { progress: checkpoint.progress as { completed: number; total: number; message: string } } : {}),
     actions
   }
 }
 
 function legacyRecoveryDetail(type: Exclude<TaskCenterItem['taskType'], 'other'>): string {
-  const source = { writing_agent: '当前正文', idea_generation: '当前灵感', outline_expansion: '当前父级大纲', fact_extraction: '当前已确认正文' }[type]
+  const source = { writing_agent: '当前正文', idea_generation: '当前灵感', outline_expansion: '当前父级大纲', fact_extraction: '当前已确认正文', planning_total_outline: 'AI 总纲任务', planning_volume_plan: 'AI 卷名任务' }[type]
   return `旧版任务缺少可验证的原始任务记录，无法继续或重试。历史结果仍可查看；请从${source}重新发起。`
 }
 
@@ -75,12 +77,14 @@ function safeObject(value: string): Record<string, unknown> {
 }
 
 function knownTaskType(value: string): TaskCenterItem['taskType'] {
+  if (value === '自动谋篇') return 'planning_total_outline'
+  if (value === '生成卷名候选') return 'planning_volume_plan'
   return ['writing_agent', 'idea_generation', 'outline_expansion', 'fact_extraction'].includes(value)
     ? value as TaskCenterItem['taskType'] : 'other'
 }
 
 function taskLabel(type: TaskCenterItem['taskType']): string {
-  return ({ writing_agent: '智能助笔', idea_generation: '灵感生成', outline_expansion: '逐层谋篇', fact_extraction: '重要变化提炼', other: '后台任务' })[type]
+  return ({ writing_agent: '智能助笔', idea_generation: '灵感生成', outline_expansion: '逐层谋篇', fact_extraction: '重要变化提炼', planning_total_outline: 'AI 生成总纲', planning_volume_plan: 'AI 生成卷名', other: '后台任务' })[type]
 }
 
 function taskDetail(type: TaskCenterItem['taskType'], checkpoint: Record<string, unknown>, chapterId: number | null): string {
@@ -93,6 +97,8 @@ function taskDetail(type: TaskCenterItem['taskType'], checkpoint: Record<string,
   }
   if (type === 'outline_expansion') return `从 ${boundedText(request.parentKey, '上一级大纲')} 拆解 ${Number(request.count) || 1} 项候选`
   if (type === 'fact_extraction') return chapterId ? `提炼第 ${chapterId} 章确认正文中的重要变化` : '提炼确认正文中的重要变化'
+  if (type === 'planning_total_outline') return '在居中任务窗口查看总纲生成、复核与错误'
+  if (type === 'planning_volume_plan') return '在居中任务窗口查看卷名生成、复核与错误'
   return '保留的项目任务记录'
 }
 

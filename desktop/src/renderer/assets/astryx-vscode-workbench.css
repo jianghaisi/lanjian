@@ -1,0 +1,2666 @@
+/*
+ * Astryx Design System x VS Code Pure Single-Window Workbench
+ * Authoritative layout & visual contract for Lanjian V3.
+ * Bridges Astryx Light/Dark + 15 historical palettes + custom wallpaper backdrops
+ * (html[data-backdrop="image"]) into a cohesive VS Code desktop IDE experience.
+ */
+
+:root {
+  --vsc-titlebar-height: 36px;
+  --vsc-activitybar-width: 48px;
+  --vsc-tabbar-height: 35px;
+  --vsc-breadcrumb-height: 24px;
+  --vsc-statusbar-height: 24px;
+  --vsc-radius-xs: 4px;
+  --vsc-radius-sm: 5px;
+  --vsc-radius-md: 8px;
+
+  /* Outer Shell Frame & Rounded Pane Island Tokens (VS Code / Antigravity Island Architecture) */
+  --vsc-island-radius: 9px;
+  --vsc-bg-canvas: var(--canvas);
+  --vsc-bg-frame: color-mix(in srgb, color-mix(in srgb, var(--surface-muted) 60%, var(--canvas)) 88%, var(--ink));
+  --vsc-bg-activitybar: var(--vsc-bg-frame);
+  --vsc-bg-titlebar: var(--vsc-bg-frame);
+  --vsc-bg-statusbar: var(--vsc-bg-frame);
+
+  /* Inset Rounded Pane Surfaces (Left/Right Sidebars, Bottom Panel, Center Editor) */
+  --vsc-bg-sidebar: color-mix(in srgb, var(--surface) 74%, var(--surface-muted));
+  --vsc-bg-panel: color-mix(in srgb, var(--surface) 80%, var(--surface-muted));
+  --vsc-bg-pane-header: color-mix(in srgb, var(--vsc-bg-sidebar) 86%, var(--vsc-bg-frame));
+  --vsc-bg-editor: var(--surface-raised, var(--surface));
+  --vsc-bg-tabbar: color-mix(in srgb, var(--vsc-bg-sidebar) 66%, var(--vsc-bg-frame));
+  --vsc-bg-tab-active: var(--vsc-bg-editor);
+  --vsc-bg-tab-inactive: transparent;
+  --vsc-bg-input: var(--vsc-bg-editor);
+  --vsc-bg-command-input: color-mix(in srgb, var(--vsc-bg-editor) 86%, var(--vsc-bg-sidebar));
+
+  /* Crisp 1px Rounded Island Rim & 3-Dot Resizer Channel Grip */
+  --vsc-island-border: color-mix(in srgb, var(--line-strong) 80%, var(--ink));
+  --vsc-island-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 7%, transparent);
+  --vsc-sash-border: var(--vsc-island-border);
+  --vsc-sash-dot: color-mix(in srgb, var(--ink) 36%, var(--line-strong));
+  --vsc-scrollbar-thumb: color-mix(in srgb, var(--ink) 22%, transparent);
+  --vsc-scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 38%, transparent);
+  --vsc-border: var(--line);
+  --vsc-border-subtle: color-mix(in srgb, var(--line) 65%, transparent);
+  --vsc-border-strong: var(--line-strong);
+  --vsc-tree-indent: color-mix(in srgb, var(--vsc-sash-border) 50%, transparent);
+  --vsc-pane-edge-shadow: color-mix(in srgb, var(--ink) 5%, transparent);
+
+  --vsc-fg: var(--ink);
+  --vsc-fg-secondary: var(--ink-2, var(--ink));
+  --vsc-fg-muted: var(--muted);
+  --vsc-activitybar-fg-inactive: color-mix(in srgb, var(--ink) 58%, var(--muted));
+  --vsc-accent: var(--jade);
+  --vsc-accent-hover: var(--jade-deep);
+  --vsc-accent-soft: var(--jade-wash);
+  --vsc-list-active-bg: color-mix(in srgb, var(--vsc-accent) 14%, var(--vsc-bg-sidebar));
+  --vsc-hover: color-mix(in srgb, var(--ink) 7.5%, transparent);
+  --vsc-shadow-popover: 0 8px 24px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+/* Dark Palettes (Astryx Dark, Moye, Abyss, Plum, Navy, Midnight, Neon):
+   Slate outer frame + deeper inset rounded Sidebar island + elevated Editor island + 3-dot resizer channel */
+:root[data-theme="moye"] {
+  --vsc-bg-frame: color-mix(in srgb, var(--surface) 64%, var(--canvas));
+  --vsc-bg-activitybar: var(--vsc-bg-frame);
+  --vsc-bg-titlebar: var(--vsc-bg-frame);
+  --vsc-bg-statusbar: var(--vsc-bg-frame);
+  --vsc-bg-sidebar: color-mix(in srgb, var(--canvas) 82%, var(--studio-shadow-color));
+  --vsc-bg-panel: color-mix(in srgb, var(--canvas) 62%, var(--surface));
+  --vsc-bg-pane-header: color-mix(in srgb, var(--vsc-bg-sidebar) 88%, var(--surface));
+  --vsc-bg-tabbar: color-mix(in srgb, var(--canvas) 78%, var(--studio-shadow-color));
+  --vsc-bg-tab-inactive: transparent;
+  --vsc-bg-command-input: color-mix(in srgb, var(--vsc-bg-editor) 78%, var(--canvas));
+  --vsc-island-border: color-mix(in srgb, var(--line-strong) 84%, var(--ink));
+  --vsc-island-shadow: 0 2px 6px color-mix(in srgb, var(--studio-shadow-color) 46%, transparent);
+  --vsc-sash-border: var(--vsc-island-border);
+  --vsc-sash-dot: color-mix(in srgb, var(--ink) 44%, var(--line));
+  --vsc-scrollbar-thumb: color-mix(in srgb, var(--ink) 20%, transparent);
+  --vsc-scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 36%, transparent);
+  --vsc-tree-indent: color-mix(in srgb, var(--vsc-sash-border) 48%, transparent);
+  --vsc-pane-edge-shadow: color-mix(in srgb, var(--studio-shadow-color) 42%, transparent);
+  --vsc-activitybar-fg-inactive: color-mix(in srgb, var(--muted) 86%, transparent);
+  --vsc-list-active-bg: color-mix(in srgb, var(--ink) 10%, var(--vsc-bg-sidebar));
+  --vsc-hover: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+/* ==========================================================================
+   1. Custom Wallpaper Backdrop Bridge (html[data-backdrop="image"])
+   ========================================================================== */
+.vsc-wallpaper-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+:root[data-backdrop="image"] .vsc-wallpaper-backdrop {
+  display: block;
+  background-image: var(--backdrop-image);
+  background-size: var(--backdrop-fit, cover);
+  opacity: var(--backdrop-opacity, 0.45);
+  filter: blur(var(--backdrop-blur, 0px));
+}
+
+:root[data-backdrop="image"] {
+  --vsc-bg-frame: color-mix(in srgb, var(--surface-muted) 68%, transparent);
+  --vsc-bg-activitybar: transparent;
+  --vsc-bg-titlebar: var(--vsc-bg-frame);
+  --vsc-bg-statusbar: var(--vsc-bg-frame);
+  --vsc-bg-sidebar: color-mix(in srgb, var(--surface) 80%, transparent);
+  --vsc-bg-pane-header: color-mix(in srgb, var(--surface-muted) 82%, transparent);
+  --vsc-bg-editor: color-mix(in srgb, var(--surface-raised, var(--surface)) 90%, transparent);
+  --vsc-bg-tabbar: color-mix(in srgb, var(--surface-muted) 74%, transparent);
+  --vsc-bg-tab-active: color-mix(in srgb, var(--surface-raised, var(--surface)) 92%, transparent);
+  --vsc-bg-tab-inactive: transparent;
+  --vsc-bg-panel: color-mix(in srgb, var(--surface) 84%, transparent);
+}
+
+:root[data-backdrop="image"] .app-frame {
+  background: transparent !important;
+}
+
+:root[data-backdrop="image"] :is(.vsc-titlebar-wrap, .vsc-activitybar, .vsc-sidebar, .vsc-primary-editor-group, .vsc-split-reference-group, .vsc-right-sidebar, .vsc-bottom-panel, .vsc-statusbar) {
+  backdrop-filter: blur(12px);
+}
+
+/* ==========================================================================
+   2. Root Frame, Frameless VS Code Overlay Scrollbars & Toast Notification
+   ========================================================================== */
+.app-frame.vsc-app-frame {
+  position: relative;
+  z-index: 1;
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--vsc-bg-frame);
+  color: var(--vsc-fg);
+}
+
+/* Thin Frameless VS Code Scrollbars (zero 16px white gutter, zero ▲/▼ buttons) */
+:is(.vsc-workbench-shell, .vsc-floating-window) * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--vsc-scrollbar-thumb) transparent;
+}
+
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar-track,
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--vsc-scrollbar-thumb);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+:is(.vsc-workbench-shell, .vsc-floating-window) *::-webkit-scrollbar-thumb:hover {
+  background: var(--vsc-scrollbar-thumb-hover);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+.app-frame.vsc-app-frame > .toast {
+  position: fixed !important;
+  inset: auto 16px 34px auto !important;
+  transform: none !important;
+  translate: none !important;
+  z-index: 95;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border: 1px solid var(--vsc-border-strong);
+  border-left: 3px solid var(--vsc-accent);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-editor);
+  color: var(--vsc-fg);
+  font: 500 12.5px/1.45 var(--sans);
+  box-shadow: var(--vsc-shadow-popover);
+}
+
+/* ==========================================================================
+   3. 36px 3-Zone VS Code Command Center Title Bar
+   ========================================================================== */
+.vsc-titlebar-wrap {
+  flex: 0 0 var(--vsc-titlebar-height);
+  height: var(--vsc-titlebar-height);
+}
+
+.vsc-titlebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding-right: 4px;
+}
+
+.vsc-titlebar-brand .vsc-titlebar-logo {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--vsc-accent);
+}
+
+.vsc-titlebar-appname {
+  font: 600 12.5px/1 var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--vsc-fg);
+  white-space: nowrap;
+}
+
+.vsc-command-center-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vsc-command-mode-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--vsc-sash-border);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-command-input);
+  color: var(--vsc-fg-muted);
+  cursor: pointer;
+}
+
+.vsc-command-mode-btn:hover {
+  border-color: var(--vsc-accent);
+  background: var(--vsc-bg-editor);
+  color: var(--vsc-fg);
+}
+
+.vsc-command-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: clamp(240px, 30vw, 420px);
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--vsc-sash-border);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-command-input);
+  color: var(--vsc-fg-muted);
+  font: 400 12px/1 var(--sans);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.vsc-command-search.is-static {
+  justify-content: center;
+  cursor: default;
+}
+
+.vsc-command-search:not(.is-static):hover {
+  border-color: var(--vsc-accent);
+  color: var(--vsc-fg);
+  background: var(--vsc-bg-editor);
+}
+
+.vsc-command-search-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vsc-command-search kbd {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--vsc-border);
+  border-radius: 3px;
+  font: 500 10px/1.25 var(--mono, monospace);
+  color: var(--vsc-fg-muted);
+  background: var(--vsc-bg-sidebar);
+}
+
+.vsc-layout-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vsc-titlebar-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--vsc-border);
+  flex: none;
+}
+
+.vsc-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--vsc-radius-sm);
+  background: transparent;
+  color: var(--vsc-fg-muted);
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.vsc-icon-btn:hover:not(:disabled) {
+  background: var(--vsc-hover);
+  color: var(--vsc-fg);
+}
+
+.vsc-icon-btn.active,
+.vsc-icon-btn[aria-pressed="true"] {
+  color: var(--vsc-accent);
+  background: var(--vsc-accent-soft);
+  border-color: color-mix(in srgb, var(--vsc-accent) 28%, transparent);
+}
+
+.vsc-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-editor);
+  color: var(--vsc-fg);
+  font: 500 12px/1 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.vsc-inline-btn:hover:not(:disabled) {
+  border-color: var(--vsc-border-strong);
+  background: var(--vsc-hover);
+}
+
+.vsc-inline-btn.primary {
+  border-color: var(--vsc-accent);
+  background: var(--vsc-accent);
+  color: var(--action-primary-text, #ffffff);
+}
+
+.vsc-inline-btn.primary:hover:not(:disabled) {
+  background: var(--vsc-accent-hover);
+  border-color: var(--vsc-accent-hover);
+}
+
+.vsc-inline-btn:disabled,
+.vsc-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ==========================================================================
+   4. Main 5-Zone VS Code Workbench Row
+   ========================================================================== */
+.studio.vsc-workbench-shell {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  padding: 2px 6px 4px 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+
+.studio.vsc-workbench-shell.library-mode {
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+  background: var(--vsc-bg-canvas) !important;
+}
+
+/* Zone A: 48px Left Linear SVG Activity Bar (Flush on Outer Shell Frame) */
+.vsc-activitybar {
+  position: relative !important;
+  inset: auto !important;
+  flex: 0 0 var(--vsc-activitybar-width) !important;
+  width: var(--vsc-activitybar-width) !important;
+  min-width: var(--vsc-activitybar-width) !important;
+  height: calc(100% + 6px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 2px 0 6px !important;
+  margin: -2px 0 -4px 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  translate: none !important;
+  z-index: 12;
+  user-select: none;
+}
+
+.vsc-activitybar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.vsc-activity-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vsc-activitybar-fg-inactive);
+  cursor: pointer;
+  transition: color 100ms ease, background-color 100ms ease;
+}
+
+.vsc-activity-btn:hover {
+  color: var(--vsc-fg);
+}
+
+.vsc-activity-btn.selected {
+  color: var(--vsc-fg);
+}
+
+.vsc-activity-btn.selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--vsc-accent);
+}
+
+.vsc-activity-badge {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--vsc-accent);
+  color: var(--action-primary-text, #ffffff);
+  font: 600 9px/14px var(--sans);
+  text-align: center;
+}
+
+/* Zone B: Left Primary Sidebar Island Card & 8px 3-Dot VS Code Resizer Channel */
+.vsc-sidebar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: 440px;
+  height: 100%;
+  background: var(--vsc-bg-sidebar);
+  border: 1px solid var(--vsc-island-border);
+  border-radius: var(--vsc-island-radius);
+  box-shadow: var(--vsc-island-shadow);
+  overflow: hidden;
+  z-index: 4;
+}
+
+/* Kill legacy desktop.css ghost pill (::before / ::after / > span tooltip) and draw 8px channel with 3 center grip dots (⋮) */
+.vsc-vertical-resizer,
+.vsc-workbench-shell > .explorer-resizer,
+.vsc-workbench-shell > .assistant-resizer {
+  position: relative !important;
+  inset: auto !important;
+  flex: 0 0 8px !important;
+  width: 8px !important;
+  height: 100% !important;
+  margin: 0 !important;
+  cursor: col-resize;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  z-index: 15;
+}
+
+.vsc-vertical-resizer::before,
+.vsc-workbench-shell > .explorer-resizer::before,
+.vsc-workbench-shell > .assistant-resizer::before {
+  content: none !important;
+  display: none !important;
+}
+
+.vsc-vertical-resizer > span,
+.vsc-workbench-shell > .explorer-resizer > span,
+.vsc-workbench-shell > .assistant-resizer > span {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.vsc-vertical-resizer::after,
+.vsc-workbench-shell > .explorer-resizer::after,
+.vsc-workbench-shell > .assistant-resizer::after {
+  content: '' !important;
+  position: absolute !important;
+  top: 50% !important;
+  bottom: auto !important;
+  left: 50% !important;
+  width: 4px !important;
+  height: 15px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  opacity: 0.88 !important;
+  transform: translate(-50%, -50%) !important;
+  background-color: transparent !important;
+  background-image: radial-gradient(circle, var(--vsc-sash-dot) 1.15px, transparent 1.35px) !important;
+  background-size: 4px 5px !important;
+  background-repeat: repeat-y !important;
+  background-position: center !important;
+  transition: height 120ms ease, width 120ms ease, background-color 120ms ease !important;
+}
+
+.vsc-vertical-resizer:hover::after,
+.vsc-vertical-resizer:focus-visible::after,
+.vsc-vertical-resizer:active::after,
+.vsc-workbench-shell > .explorer-resizer:hover::after,
+.vsc-workbench-shell > .explorer-resizer:focus-visible::after,
+.vsc-workbench-shell > .explorer-resizer:active::after,
+.is-resizing-explorer .vsc-workbench-shell > .explorer-resizer::after,
+.vsc-workbench-shell > .assistant-resizer:hover::after,
+.vsc-workbench-shell > .assistant-resizer:focus-visible::after,
+.vsc-workbench-shell > .assistant-resizer:active::after,
+.is-resizing-assistant .vsc-workbench-shell > .assistant-resizer::after {
+  width: 2px !important;
+  height: calc(100% - 16px) !important;
+  opacity: 1 !important;
+  background-image: none !important;
+  background-color: var(--vsc-accent) !important;
+}
+
+/* Zone C: Center Column (Transparent host so Editor Island, Split Island & Bottom Panel Island float cleanly) */
+.vsc-center-column {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.vsc-editor-region {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.vsc-editor-group {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--vsc-bg-editor);
+  border: 1px solid var(--vsc-island-border);
+  border-radius: var(--vsc-island-radius);
+  box-shadow: var(--vsc-island-shadow);
+  overflow: hidden;
+}
+
+.vsc-editor-group + .vsc-editor-group {
+  border-left: 1px solid var(--vsc-island-border);
+}
+
+/* VS Code Editor Tab Strip & Seamless Active Tab Merge */
+.vsc-tabstrip {
+  flex: 0 0 var(--vsc-tabbar-height);
+  height: var(--vsc-tabbar-height);
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  background-color: var(--vsc-bg-tabbar);
+  background-image: linear-gradient(to top, var(--vsc-sash-border) 1px, transparent 1px);
+  border-bottom: 0;
+  overflow: hidden;
+}
+
+.vsc-tabs-scroll {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vsc-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.vsc-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 108px;
+  max-width: 210px;
+  padding: 0 7px 0 11px;
+  border-right: 1px solid var(--vsc-sash-border);
+  border-bottom: 1px solid var(--vsc-sash-border);
+  background: var(--vsc-bg-tab-inactive);
+  color: var(--vsc-fg-muted);
+  font: 500 12px/1 var(--sans);
+  cursor: pointer;
+  user-select: none;
+}
+
+.vsc-tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--vsc-bg-tab-active) 55%, var(--vsc-bg-tab-inactive));
+  color: var(--vsc-fg);
+}
+
+.vsc-tab.active {
+  background: var(--vsc-bg-tab-active);
+  border-bottom-color: var(--vsc-bg-tab-active);
+  color: var(--vsc-fg);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.vsc-tab.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--vsc-accent);
+}
+
+.vsc-tab-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.vsc-tab-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vsc-radius-xs);
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.vsc-tab-close:hover {
+  opacity: 1;
+  background: var(--vsc-hover);
+}
+
+.vsc-tabstrip-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  background-color: var(--vsc-bg-tabbar);
+  border-left: 1px solid var(--vsc-sash-border);
+  border-bottom: 1px solid var(--vsc-sash-border);
+}
+
+.vsc-breadcrumb-bar {
+  flex: 0 0 var(--vsc-breadcrumb-height);
+  height: var(--vsc-breadcrumb-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--vsc-bg-editor);
+  border-bottom: 1px solid var(--vsc-border-subtle);
+  color: var(--vsc-fg-muted);
+  font: 400 11.5px/1 var(--sans);
+}
+
+.vsc-breadcrumb-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vsc-breadcrumb-loader-tag {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+  font: 600 10.5px/1.3 var(--sans);
+  white-space: nowrap;
+}
+
+.vsc-editor-canvas {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.vsc-editor-canvas > .workbench-host-surface {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Clean VS Code Empty Editor State */
+.vsc-editor-empty-state {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 32px 24px;
+  background: var(--vsc-bg-editor);
+}
+
+.vsc-editor-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 380px;
+  text-align: center;
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-editor-empty-card h2 {
+  margin: 2px 0 0;
+  font: 600 15px/1.35 var(--sans);
+  color: var(--vsc-fg);
+}
+
+.vsc-editor-empty-card p {
+  margin: 0;
+  font: 400 12.5px/1.6 var(--sans);
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-editor-empty-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* VS Code Empty Editor Group Watermark (when all tabs are closed via × / Ctrl+W) */
+.vsc-editor-watermark .vsc-watermark-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 360px;
+  width: 100%;
+  user-select: none;
+}
+
+.vsc-watermark-title {
+  font: 600 16px/1.3 var(--sans);
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--vsc-fg-muted) 72%, transparent);
+}
+
+.vsc-watermark-shortcuts {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+.vsc-watermark-shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font: 400 12.5px/1.4 var(--sans);
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-watermark-shortcuts dt {
+  text-align: right;
+  flex: 1 1 auto;
+}
+
+.vsc-watermark-shortcuts dd {
+  margin: 0;
+  flex: 0 0 132px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vsc-watermark-shortcuts kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--vsc-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--vsc-bg-sidebar);
+  color: var(--vsc-fg-secondary);
+  font: 500 11px/1.2 var(--mono, monospace);
+}
+
+.vsc-watermark-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   5. Manuscript & Outline Document Editor (Pure VS Code Single-Row Chrome)
+   ========================================================================== */
+.vsc-editor-canvas .unified-md-doc-host,
+.vsc-editor-canvas .manuscript-editor,
+.vsc-editor-canvas .annotated-document-editor,
+.vsc-editor-canvas .planning-document-workspace {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: var(--vsc-bg-editor) !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .manuscript-head {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--vsc-border-subtle);
+  background: var(--vsc-bg-editor);
+}
+
+.vsc-editor-canvas .writing-toolbar,
+.vsc-editor-canvas .outline-writing-toolbar {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+  min-height: 34px !important;
+  height: auto !important;
+  padding: 4px 10px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.vsc-editor-canvas .writing-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.vsc-editor-canvas .writing-tool-group,
+.vsc-editor-canvas .editor-common-tools,
+.vsc-editor-canvas .history-tool-group,
+.vsc-editor-canvas .writing-toolbar-actions,
+.vsc-editor-canvas .outline-toolbar-actions,
+.vsc-editor-canvas .manuscript-ai-actions {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  gap: 3px !important;
+  white-space: nowrap !important;
+}
+
+.vsc-editor-canvas .writing-tool-group button,
+.vsc-editor-canvas .editor-common-tools button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 7px !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: transparent !important;
+  color: var(--vsc-fg-secondary) !important;
+  font: 500 12px/1 var(--sans) !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .writing-tool-group button:hover:not(:disabled),
+.vsc-editor-canvas .editor-common-tools button:hover:not(:disabled) {
+  background: var(--vsc-hover) !important;
+  color: var(--vsc-fg) !important;
+}
+
+.vsc-editor-canvas .writing-tool-group button.active,
+.vsc-editor-canvas .writing-tool-group button[aria-pressed="true"],
+.vsc-editor-canvas .writing-tool-group button[aria-expanded="true"],
+.vsc-editor-canvas .editor-common-tools button[aria-pressed="true"] {
+  background: var(--vsc-accent-soft) !important;
+  color: var(--vsc-accent) !important;
+  border-color: color-mix(in srgb, var(--vsc-accent) 28%, transparent) !important;
+}
+
+.vsc-editor-canvas .writing-toolbar-actions :is(button, .ui-btn, .control-button),
+.vsc-editor-canvas .outline-toolbar-actions :is(button, .ui-btn, .control-button) {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 9px !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: var(--vsc-bg-editor) !important;
+  color: var(--vsc-fg) !important;
+  font: 500 12px/1 var(--sans) !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .writing-toolbar-actions :is(button, .ui-btn, .control-button):hover:not(:disabled),
+.vsc-editor-canvas .outline-toolbar-actions :is(button, .ui-btn, .control-button):hover:not(:disabled) {
+  background: var(--vsc-hover) !important;
+  border-color: var(--vsc-border-strong) !important;
+}
+
+/* Popover & Find Bar inside Manuscript Head */
+.vsc-editor-canvas .writing-layout-popover {
+  position: absolute !important;
+  top: calc(100% + 4px) !important;
+  z-index: 60 !important;
+  width: min(420px, calc(100% - 16px)) !important;
+  padding: 12px 14px !important;
+  border: 1px solid var(--vsc-border-strong) !important;
+  border-radius: var(--vsc-radius-md) !important;
+  background: var(--vsc-bg-editor) !important;
+  box-shadow: var(--vsc-shadow-popover) !important;
+}
+
+.vsc-editor-canvas .manuscript-find {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--vsc-border);
+  background: var(--vsc-bg-sidebar);
+  font-size: 12px;
+}
+
+.vsc-editor-canvas .manuscript-find label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vsc-editor-canvas .manuscript-find input {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-xs);
+  background: var(--vsc-bg-editor);
+  color: var(--vsc-fg);
+  font-size: 12px;
+}
+
+.vsc-editor-canvas .manuscript-find button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-xs);
+  background: var(--vsc-bg-editor);
+  color: var(--vsc-fg);
+  font-size: 11.5px;
+}
+
+/* Writing Canvas & Clean Inline Document Title */
+.vsc-editor-canvas .manuscript-page {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: var(--vsc-bg-editor);
+  overflow: hidden !important;
+}
+
+.vsc-editor-canvas .manuscript-page.paper-theme {
+  --manuscript-paper: var(--vsc-bg-editor);
+  --manuscript-ink: var(--vsc-fg);
+  --manuscript-rule: color-mix(in srgb, var(--vsc-border) 72%, transparent);
+  background: var(--vsc-bg-editor) !important;
+  color: var(--vsc-fg);
+}
+
+.vsc-editor-canvas .manuscript-page.paper-rice {
+  --manuscript-paper: #fbf6ea;
+  --manuscript-ink: #262b28;
+  --manuscript-rule: rgba(139, 108, 67, 0.28);
+  background: var(--manuscript-paper) !important;
+}
+
+.vsc-editor-canvas .manuscript-title-row {
+  flex: none;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  width: min(var(--manuscript-max-width, 840px), 100%) !important;
+  margin: 0 auto !important;
+  padding: 14px 24px 10px !important;
+  border: 0 !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--vsc-border) 55%, transparent) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .manuscript-chapter-label {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--vsc-radius-xs);
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+  font: 600 12px/1.2 var(--sans);
+  white-space: nowrap;
+}
+
+.vsc-editor-canvas .manuscript-title-row > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  color: var(--vsc-fg) !important;
+  font: 650 17px/1.3 var(--sans) !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .manuscript-annotated-row {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  width: 100%;
+  overflow: hidden;
+}
+
+.vsc-editor-canvas .manuscript-annotated-row > .plain-text-editor {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow-y: auto !important;
+}
+
+.vsc-editor-canvas .plain-text-editor .cm-editor {
+  min-height: 100%;
+  max-width: min(var(--manuscript-page-width, 860px), 100%);
+  margin: 0 auto;
+  padding: 16px 24px 44px;
+  background: transparent !important;
+}
+
+/* Pure Markdown files (总纲 / 卷纲 / 章纲 / 设定 / 素材) render clean unruled canvas like VS Code */
+.vsc-editor-canvas .manuscript-editor:not([data-document-kind="body"]) .manuscript-page {
+  --manuscript-rule: transparent !important;
+}
+
+.vsc-editor-canvas .manuscript-page.paper-theme {
+  --manuscript-rule: color-mix(in srgb, var(--vsc-border) 26%, transparent);
+}
+
+.vsc-editor-canvas .vsc-toolbar-live-meta {
+  margin-left: auto;
+  padding: 0 8px;
+  color: var(--vsc-fg-muted);
+  font: 400 11.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.vsc-editor-canvas .writing-toolbar:has(> .writing-toolbar-actions) > .vsc-toolbar-live-meta {
+  margin-right: 4px;
+}
+
+.vsc-editor-canvas .writing-toolbar:has(> .vsc-toolbar-live-meta) > .writing-toolbar-actions {
+  margin-inline-start: 0 !important;
+}
+
+/* Hide redundant legacy .editor-foot bottom bar in normal state (live stats & status live in top bar + 24px Status Bar);
+   keep DOM test hooks intact and auto-reveal only if a save error requires manual retry! */
+.vsc-editor-canvas .manuscript-editor:not(:has(.editor-save-state.error)) > .editor-foot {
+  position: absolute !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Fallback compact footer only when saveState === 'error' */
+.vsc-editor-canvas .manuscript-editor:has(.editor-save-state.error) > .editor-foot {
+  flex: none !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
+  min-height: 32px !important;
+  padding: 3px 12px !important;
+  border-top: 1px solid var(--ui-danger-border, var(--vsc-border)) !important;
+  background: var(--ui-danger-bg, var(--vsc-bg-sidebar)) !important;
+  color: var(--vsc-fg) !important;
+  font: 400 11.5px/1 var(--sans) !important;
+  white-space: nowrap;
+}
+
+.vsc-breadcrumb-readonly-hint {
+  margin-left: auto;
+  color: var(--vsc-fg-muted);
+  font-size: 11px;
+}
+
+.vsc-editor-canvas .editor-foot :is(.workspace-storage-status, .manuscript-metrics, .manuscript-actions) {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  translate: none !important;
+  flex: none;
+}
+
+.vsc-editor-canvas .editor-foot .manuscript-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--vsc-fg-muted);
+  white-space: nowrap;
+}
+
+/* Compact Outline Writing Help & External Outline Recovery Strips */
+.vsc-editor-canvas :is(.planning-writing-help, .outline-recovery) {
+  padding: 6px 16px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--vsc-border) !important;
+  background: var(--vsc-bg-editor) !important;
+  font-size: 12px !important;
+}
+
+.vsc-editor-canvas .planning-writing-help summary {
+  font: 500 12px/1.4 var(--sans) !important;
+  color: var(--vsc-fg-secondary) !important;
+  cursor: pointer;
+}
+
+.vsc-editor-canvas .outline-recovery > button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: var(--vsc-bg-sidebar) !important;
+  color: var(--vsc-fg) !important;
+  font: 500 12px/1 var(--sans) !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .outline-recovery > button:hover:not(:disabled) {
+  background: var(--vsc-hover) !important;
+  border-color: var(--vsc-border-strong) !important;
+}
+
+.vsc-editor-canvas .editor-foot .manuscript-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.vsc-editor-canvas .editor-foot .manuscript-actions :is(button, .ui-btn) {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 9px !important;
+  border-radius: var(--vsc-radius-xs) !important;
+  font: 500 11.5px/1 var(--sans) !important;
+  box-shadow: none !important;
+}
+
+.vsc-editor-canvas .editor-foot .manuscript-actions :is(button, .ui-btn) svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+
+/* ==========================================================================
+   6. Zone D: Unified AI Writing Agent (Right Secondary Sidebar Island & Floating Host)
+   ========================================================================== */
+.vsc-right-sidebar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 280px;
+  max-width: 720px;
+  height: 100%;
+  background: var(--vsc-bg-sidebar);
+  border: 1px solid var(--vsc-island-border);
+  border-radius: var(--vsc-island-radius);
+  box-shadow: var(--vsc-island-shadow);
+  overflow: hidden;
+  z-index: 4;
+}
+
+.vsc-right-sidebar .global-assistant-host,
+.vsc-ai-tab-host .global-assistant-host {
+  position: static !important;
+  inset: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  translate: none !important;
+  transform: none !important;
+  background: transparent !important;
+}
+
+.vsc-ai-tab-host {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--vsc-bg-editor);
+  overflow: hidden;
+}
+
+/* Clean 35px Flat Copilot/VS Code Secondary Sidebar Header (aligned 1:1 with Explorer & Tab Strip) */
+.global-assistant-host .assistant-header {
+  flex: 0 0 var(--vsc-tabbar-height) !important;
+  min-height: var(--vsc-tabbar-height) !important;
+  height: var(--vsc-tabbar-height) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 0 10px 0 12px !important;
+  border-bottom: 1px solid var(--vsc-sash-border) !important;
+  background: var(--vsc-bg-pane-header) !important;
+}
+
+.global-assistant-host .assistant-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: 600 12px/1 var(--sans) !important;
+  color: var(--vsc-fg) !important;
+}
+
+.global-assistant-host .assistant-brand-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-assistant-host .assistant-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.global-assistant-host .assistant-header-tool {
+  display: grid !important;
+  place-items: center !important;
+  width: 26px !important;
+  min-width: 26px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: transparent !important;
+  color: var(--vsc-fg-muted) !important;
+  cursor: pointer;
+}
+
+.global-assistant-host .assistant-header-tool:hover:not(:disabled) {
+  background: var(--vsc-hover) !important;
+  color: var(--vsc-fg) !important;
+}
+
+.vsc-ai-tab-host .assistant-panel-body {
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto;
+  background: transparent !important;
+}
+
+.global-assistant-host :is(.assistant-panel-body, .assistant-mode-page, .field-assistant, .assistant-surface-host) {
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host :is(.lanjian-chat-surface, .lanjian-chat-scroll, .lanjian-chat-scroll-content, [data-testid="copilot-chat-view-scroll"], .assistant-prose-results, .writing-agent-panel) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host .assistant-prose-results:not(:has(*)) {
+  display: none !important;
+}
+
+.global-assistant-host .writing-agent-panel.embedded {
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+}
+
+/* Starter Cards & Conversation Stream */
+.global-assistant-host .assistant-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 14px 20px !important;
+}
+
+.global-assistant-host .field-assistant-intro {
+  margin: 18px auto 8px !important;
+  padding: 18px 20px !important;
+  max-width: 680px;
+  width: 100%;
+  border: 1px solid var(--vsc-border) !important;
+  border-left: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-md) !important;
+  background: var(--vsc-bg-editor) !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host .field-assistant-intro h3 {
+  margin: 0 0 6px !important;
+  font: 600 14.5px/1.35 var(--sans) !important;
+  color: var(--vsc-fg) !important;
+}
+
+.global-assistant-host .assistant-starter-hint {
+  margin: 0 0 14px !important;
+  font: 400 12.5px/1.6 var(--sans) !important;
+  color: var(--vsc-fg-muted) !important;
+}
+
+.global-assistant-host .assistant-starters {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.global-assistant-host .assistant-starters > button {
+  display: flex !important;
+  align-items: center !important;
+  min-height: 36px !important;
+  padding: 8px 11px !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: var(--vsc-bg-sidebar) !important;
+  color: var(--vsc-fg) !important;
+  font: 500 12px/1.4 var(--sans) !important;
+  text-align: left !important;
+  transition: border-color 100ms ease, background-color 100ms ease;
+}
+
+.global-assistant-host .assistant-starters > button:hover {
+  border-color: var(--vsc-accent) !important;
+  background: var(--vsc-accent-soft) !important;
+}
+
+/* Message Cards */
+.global-assistant-host .assistant-chat-message {
+  padding: 10px 12px !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-md) !important;
+  background: var(--vsc-bg-editor) !important;
+  box-shadow: none !important;
+  font: 400 13px/1.68 var(--sans) !important;
+}
+
+.global-assistant-host .assistant-chat-message.user {
+  border-color: color-mix(in srgb, var(--vsc-accent) 30%, var(--vsc-border)) !important;
+  background: color-mix(in srgb, var(--vsc-accent) 7%, var(--vsc-bg-editor)) !important;
+}
+
+/* Sharp Rectangular VS Code / Cursor Agent Composer */
+.global-assistant-host :is(.lanjian-chat-composer, .lanjian-chat-composer-row, [data-testid="copilot-input-overlay"]) {
+  padding: 0 !important;
+  border-top: 1px solid var(--vsc-sash-border) !important;
+  border-radius: 0 !important;
+  background: var(--vsc-bg-pane-header) !important;
+  box-shadow: none !important;
+}
+
+.vsc-ai-tab-host .global-assistant-host :is(.lanjian-chat-composer, .lanjian-chat-composer-row, [data-testid="copilot-input-overlay"]) {
+  background: transparent !important;
+  border-top: 0 !important;
+}
+
+.global-assistant-host .field-assistant-composer {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  width: 100% !important;
+  max-width: 820px !important;
+  margin: 0 auto !important;
+  padding: 10px 12px 12px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host .assistant-composer-surface {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  padding: 8px 10px !important;
+  border: 1px solid var(--vsc-sash-border) !important;
+  border-radius: var(--vsc-radius-md) !important;
+  background: var(--vsc-bg-input) !important;
+  box-shadow: none !important;
+  transition: border-color 120ms ease;
+}
+
+.global-assistant-host .assistant-composer-surface:focus-within {
+  border-color: var(--vsc-accent) !important;
+  outline: 1px solid color-mix(in srgb, var(--vsc-accent) 45%, transparent) !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host .assistant-composer-surface > textarea {
+  width: 100% !important;
+  min-height: 44px !important;
+  max-height: 160px !important;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  resize: none !important;
+  background: transparent !important;
+  color: var(--vsc-fg) !important;
+  font: 400 13px/1.55 var(--sans) !important;
+  box-shadow: none !important;
+}
+
+.global-assistant-host .assistant-composer-toolbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+/* ==========================================================================
+   7. Zone E: Bottom 3-Tab Panel Island & 8px 3-Dot Horizontal Resizer Channel
+   ========================================================================== */
+.vsc-bottom-resizer {
+  position: relative;
+  flex: 0 0 8px;
+  height: 8px;
+  width: 100%;
+  cursor: row-resize;
+  z-index: 16;
+}
+
+.vsc-bottom-resizer::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 15px;
+  height: 4px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  background-color: transparent;
+  background-image: radial-gradient(circle, var(--vsc-sash-dot) 1.15px, transparent 1.35px);
+  background-size: 5px 4px;
+  background-repeat: repeat-x;
+  background-position: center;
+  transition: width 120ms ease, height 120ms ease, background-color 120ms ease;
+}
+
+.vsc-bottom-resizer:hover::after,
+.vsc-bottom-resizer:active::after,
+.vsc-bottom-resizer.is-resizing::after {
+  width: calc(100% - 16px);
+  height: 2px;
+  background-image: none;
+  background-color: var(--vsc-accent);
+}
+
+.vsc-bottom-panel {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 140px;
+  max-height: 520px;
+  background: var(--vsc-bg-panel);
+  border: 1px solid var(--vsc-island-border);
+  border-radius: var(--vsc-island-radius);
+  box-shadow: var(--vsc-island-shadow);
+  overflow: hidden;
+  z-index: 5;
+}
+
+.vsc-bottom-header {
+  flex: 0 0 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--vsc-border);
+  background: var(--vsc-bg-pane-header);
+  gap: 8px;
+}
+
+.vsc-bottom-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+
+.vsc-bottom-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--vsc-fg-muted);
+  font: 500 11.5px/1 var(--sans);
+  cursor: pointer;
+}
+
+.vsc-bottom-tab:hover {
+  color: var(--vsc-fg);
+}
+
+.vsc-bottom-tab.active {
+  color: var(--vsc-fg);
+  font-weight: 600;
+}
+
+.vsc-bottom-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  background: var(--vsc-accent);
+}
+
+.vsc-badge {
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+  font: 600 10px/16px var(--sans);
+  text-align: center;
+}
+
+.vsc-bottom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vsc-bottom-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+}
+
+/* Dense VS Code Diagnostic List for ConsistencyOverviewPanel in Bottom Panel */
+.vsc-bottom-panel .consistency-overview {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.vsc-bottom-panel .consistency-next-step {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 6px 12px !important;
+  padding: 7px 10px !important;
+  margin: 0 !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-left: 3px solid var(--vsc-accent) !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: var(--vsc-bg-sidebar) !important;
+}
+
+.vsc-bottom-panel .consistency-next-step .guidance-caption {
+  font: 600 12px/1.3 var(--sans) !important;
+  color: var(--vsc-fg) !important;
+  margin: 0 !important;
+}
+
+.vsc-bottom-panel .consistency-next-step p {
+  margin: 0 !important;
+  font: 400 12px/1.35 var(--sans) !important;
+  color: var(--vsc-fg-secondary) !important;
+}
+
+.vsc-bottom-panel .consistency-next-step button {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 9px !important;
+  border-radius: var(--vsc-radius-xs) !important;
+  font: 500 11.5px/1 var(--sans) !important;
+}
+
+.vsc-bottom-panel .consistency-next-step small {
+  margin-left: auto;
+  font-size: 11px !important;
+  color: var(--vsc-fg-muted) !important;
+}
+
+.vsc-bottom-panel .consistency-overview > header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 2px 2px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  font-size: 11.5px !important;
+  color: var(--vsc-fg-muted) !important;
+}
+
+.vsc-bottom-panel .consistency-overview > header div {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vsc-bottom-panel .consistency-overview > header em {
+  font-style: normal;
+}
+
+.vsc-bottom-panel .consistency-layers {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)) !important;
+  gap: 6px !important;
+}
+
+.vsc-bottom-panel .consistency-layers > button {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 8px !important;
+  padding: 7px 10px !important;
+  border: 1px solid var(--vsc-border) !important;
+  border-radius: var(--vsc-radius-sm) !important;
+  background: var(--vsc-bg-editor) !important;
+  text-align: left !important;
+  box-shadow: none !important;
+}
+
+.vsc-bottom-panel .consistency-layers > button:hover:not(:disabled) {
+  background: var(--vsc-hover) !important;
+  border-color: var(--vsc-border-strong) !important;
+}
+
+.vsc-bottom-panel .consistency-layers > button > i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+  font: 600 10.5px/1 var(--sans);
+  font-style: normal;
+}
+
+.vsc-bottom-panel .consistency-layers > button > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vsc-bottom-panel .consistency-layers > button b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font: 600 12px/1.3 var(--sans);
+  color: var(--vsc-fg);
+}
+
+.vsc-bottom-panel .consistency-layers > button em {
+  font: 500 10.5px/1.2 var(--sans);
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-bottom-panel .consistency-layers > button small {
+  font: 400 11.5px/1.4 var(--sans);
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-bottom-panel .consistency-layers > button .consistency-action-label {
+  font: 500 11px/1.2 var(--sans);
+  color: var(--vsc-accent);
+}
+
+.vsc-empty-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--vsc-border);
+  border-radius: var(--vsc-radius-md);
+  color: var(--vsc-fg-muted);
+}
+
+.vsc-empty-hint b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--vsc-fg);
+  font-size: 12.5px;
+}
+
+.vsc-empty-hint p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* ==========================================================================
+   8. Settings Center & Inner Workbenches Clean VS Code Polish
+   ========================================================================== */
+.vsc-editor-canvas .settings-page {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 18px 24px 36px;
+}
+
+.vsc-editor-canvas .settings-category-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--vsc-border);
+}
+
+.vsc-editor-canvas .settings-category-navigation > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-sidebar);
+  color: var(--vsc-fg-secondary);
+  font: 500 12.5px/1 var(--sans);
+}
+
+.vsc-editor-canvas .settings-category-navigation > button:hover {
+  background: var(--vsc-hover);
+  color: var(--vsc-fg);
+}
+
+.vsc-editor-canvas .settings-category-navigation > button.selected {
+  border-color: var(--vsc-accent);
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+  font-weight: 600;
+}
+
+.vsc-editor-canvas .settings-category-navigation > button > i {
+  display: none;
+}
+
+/* VS Code Theme Swatch Grid (Astryx Light/Dark + 15 Historical Palettes) */
+:is(.settings-page, .library-settings-content) .theme-settings > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+:is(.settings-page, .library-settings-content) .theme-settings > header h3 {
+  margin: 0;
+  font: 600 14px/1.3 var(--sans);
+}
+
+:is(.settings-page, .library-settings-content) .theme-settings > header span {
+  font: 500 11.5px/1 var(--sans);
+  color: var(--vsc-fg-muted);
+}
+
+:is(.settings-page, .library-settings-content) .theme-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+:is(.settings-page, .library-settings-content) .theme-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-bg-sidebar);
+  cursor: pointer;
+  transition: border-color 100ms ease, background-color 100ms ease;
+}
+
+:is(.settings-page, .library-settings-content) .theme-choice:hover {
+  border-color: var(--vsc-border-strong);
+  background: var(--vsc-hover);
+}
+
+:is(.settings-page, .library-settings-content) .theme-choice.selected {
+  border-color: var(--vsc-accent);
+  background: var(--vsc-accent-soft);
+}
+
+:is(.settings-page, .library-settings-content) .theme-choice > input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-rows: 8px 26px;
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--mini-line, var(--vsc-border));
+  border-radius: 4px;
+  background: var(--mini-paper, var(--vsc-bg-editor));
+  overflow: hidden;
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini .mini-title {
+  grid-column: 1 / -1;
+  background: var(--mini-muted, var(--vsc-bg-titlebar));
+  border-bottom: 1px solid var(--mini-line, var(--vsc-border));
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini .mini-nav {
+  background: var(--mini-muted, var(--vsc-bg-activitybar));
+  border-right: 2px solid var(--mini-accent, var(--vsc-accent));
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini .mini-lines {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 6px;
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini .mini-lines > i {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mini-line, var(--vsc-border));
+}
+
+:is(.settings-page, .library-settings-content) .theme-mini .mini-lines > i:first-child {
+  width: 55%;
+  background: var(--mini-accent, var(--vsc-accent));
+}
+
+:is(.settings-page, .library-settings-content) .theme-name {
+  font: 500 12px/1.2 var(--sans);
+  color: var(--vsc-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   9. 24px Bottom VS Code Status Bar & Mirror Migration Dialog
+   ========================================================================== */
+.vsc-statusbar {
+  flex: 0 0 var(--vsc-statusbar-height);
+  height: var(--vsc-statusbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  background: var(--vsc-bg-statusbar);
+  border-top: 0;
+  color: var(--vsc-fg-secondary);
+  font: 500 11.5px/1 var(--sans);
+  user-select: none;
+  z-index: 20;
+}
+
+.vsc-statusbar-left,
+.vsc-statusbar-right {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  gap: 1px;
+  min-width: 0;
+}
+
+.vsc-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button.vsc-status-item {
+  cursor: pointer;
+}
+
+button.vsc-status-item:hover {
+  background: var(--vsc-hover);
+  color: var(--vsc-fg);
+}
+
+.vsc-status-item.warning {
+  background: color-mix(in srgb, var(--gold) 15%, transparent);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.vsc-migration-dialog {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.vsc-migration-lead {
+  margin: 0;
+  color: var(--vsc-fg-secondary);
+}
+
+.vsc-migration-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--vsc-radius-sm);
+  color: var(--danger);
+}
+
+.vsc-migration-ok {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--vsc-accent);
+  border-radius: var(--vsc-radius-sm);
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-fg);
+}
+
+.vsc-migration-blockers {
+  padding: 10px 12px;
+  border: 1px solid var(--gold);
+  border-radius: var(--vsc-radius-sm);
+  color: var(--vsc-fg);
+}
+
+.vsc-migration-blockers ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.vsc-migration-table-wrap {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--vsc-border);
+  border-radius: var(--vsc-radius-sm);
+}
+
+.vsc-migration-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vsc-migration-table th,
+.vsc-migration-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--vsc-border);
+  text-align: left;
+}
+
+.vsc-editor-canvas .settings-page :is(.settings-card, .settings-page-section) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+.vsc-status-bell {
+  position: relative;
+}
+
+.vsc-status-bell.active {
+  background: var(--vsc-accent-soft);
+  color: var(--vsc-accent);
+}
+
+.vsc-status-unread {
+  display: inline-block;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--vsc-accent);
+  color: var(--action-primary-text, #ffffff);
+  font: 600 9.5px/14px var(--sans);
+  text-align: center;
+}
+
+.vsc-migration-blocker-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* Screen-reader only helpers & instant 0ms VS Code Command Palette open/close */
+.sr-only,
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+dialog.vsc-command-palette,
+dialog.vsc-command-palette[open],
+dialog.vsc-command-palette::backdrop,
+dialog.vsc-command-palette[open]::backdrop {
+  transition: none !important;
+  animation: none !important;
+  translate: none !important;
+}
+
+.vsc-migration-table th {
+  background: var(--vsc-bg-sidebar);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   9. Unified VS Code Settings Editor Normalization (4-Level Typography Scale)
+   L1 Page Title:      1rem      (16px) · 600 · var(--sans)
+   L2 Card Heading:    0.875rem  (14px) · 600 · var(--sans)
+   L3 Item / Control:  0.8125rem (13px) · 400-600 · var(--sans) · height 2rem (32px)
+   L4 Helper / Meta:   0.75rem   (12px) · 400-500 · var(--sans)
+   ========================================================================== */
+.vsc-settings-workbench {
+  --settings-title-size: 1rem;
+  --form-heading: 0.875rem;
+  --form-text: 0.8125rem;
+  --form-help: 0.75rem;
+  --form-control-height: 2rem;
+  --form-control-compact: 1.75rem;
+  --radius-panel: 0.375rem;
+  --radius-control: 0.25rem;
+  font-family: var(--sans) !important;
+  font-size: var(--form-text) !important;
+}
+
+.vsc-settings-workbench.settings-editor {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-inline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* L1: Page Breadcrumb Title (16px) */
+.vsc-settings-workbench .vsc-pane-breadcrumb h2 {
+  margin: 0 !important;
+  font: 600 var(--settings-title-size, 1rem)/1.35 var(--sans) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  letter-spacing: 0 !important;
+}
+
+.vsc-settings-workbench code,
+.vsc-settings-workbench pre,
+.vsc-settings-workbench code.model-endpoint {
+  font-family: var(--vsc-mono, ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace) !important;
+  font-size: var(--form-help, 0.75rem) !important;
+  letter-spacing: 0 !important;
+}
+
+.vsc-settings-workbench .vsc-visual-filter-host[data-hide-backdrop] [data-testid='appearance-backdrop-settings'],
+.vsc-settings-workbench .vsc-visual-filter-host[data-hide-motion] [data-testid='appearance-motion-settings'],
+.vsc-settings-workbench .vsc-visual-filter-host[data-hide-hover] [data-testid='appearance-button-hover-settings'],
+.vsc-settings-workbench .vsc-visual-filter-host[data-hide-accent] [data-testid='appearance-accent-settings'],
+.vsc-settings-workbench .vsc-visual-filter-host[data-hide-file] [data-testid='appearance-file-settings'] {
+  display: none !important;
+}
+
+.vsc-settings-workbench :is(.settings-card, .settings-page-section) {
+  margin: 0 !important;
+  padding: 0.875rem 1rem !important;
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  border-radius: var(--radius-panel, 0.375rem) !important;
+  background: var(--vsc-bg-sidebar, var(--surface-raised)) !important;
+  box-shadow: none !important;
+}
+
+.vsc-settings-workbench .appearance-visual {
+  display: grid !important;
+  gap: 0.75rem !important;
+}
+
+.vsc-settings-workbench :is(
+  .settings-page-section > header,
+  .theme-settings > header,
+  .appearance-card-heading,
+  .sound-preferences > header
+) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem !important;
+  padding: 0 0 0.625rem !important;
+  border-bottom: 1px solid var(--vsc-border, var(--line)) !important;
+}
+
+/* L2: Card & Section Headings (14px, strictly sans-serif) */
+.vsc-settings-workbench :is(
+  .settings-page-section > header b,
+  .settings-page-section > .vsc-inline-bar > div > b,
+  .mcp-section-header > div > b,
+  .theme-settings > header h3,
+  .appearance-card-heading h3,
+  .sound-preferences > header h3,
+  .settings-card > header h3,
+  .vsc-hub-title-row h3,
+  .model-section-header h3
+) {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-inline-start: 0 !important;
+  padding-inline-start: 0 !important;
+  font: 600 var(--form-heading, 0.875rem)/1.4 var(--sans) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  letter-spacing: 0 !important;
+}
+
+/* L3: Inner Subheadings, Sub-card Titles, Setting Labels & Field Labels (13px, never serif) */
+.vsc-settings-workbench :is(
+  .settings-card h4,
+  .connection-form-heading h4,
+  .vsc-model-card .model-title,
+  .archive-field-label
+) {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font: 600 var(--form-text, 0.8125rem)/1.4 var(--sans) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  letter-spacing: 0 !important;
+}
+
+.vsc-settings-workbench .archive-form-field {
+  display: grid;
+  gap: 0.3125rem;
+  min-width: 0;
+}
+
+.vsc-settings-workbench .archive-form-field > small {
+  font: 400 var(--form-help, 0.75rem)/1.5 var(--sans) !important;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+/* L3: Unified Controls & Action Buttons (13px, height 32px / compact 28px, radius 4px) */
+.vsc-settings-workbench :is(
+  button.control-button,
+  button.archive-action,
+  .appearance-card-heading button,
+  .appearance-backdrop-remove,
+  .appearance-file-action,
+  .appearance-backdrop-import,
+  .sound-preferences button,
+  .vsc-hub-btn,
+  .mcp-btn,
+  .vsc-model-card .model-button
+) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: var(--form-control-height, 2rem) !important;
+  height: auto;
+  padding: 0.25rem 0.75rem !important;
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  border-radius: var(--radius-control, 0.25rem) !important;
+  background: var(--vsc-bg-editor, var(--surface)) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  font: 500 var(--form-text, 0.8125rem)/1.3 var(--sans) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.vsc-settings-workbench :is(
+  button.control-button.compact,
+  button.archive-action.compact
+) {
+  min-height: var(--form-control-compact, 1.75rem) !important;
+  padding: 0.1875rem 0.625rem !important;
+  font-size: var(--form-help, 0.75rem) !important;
+}
+
+.vsc-settings-workbench :is(
+  button.control-button.primary,
+  button.archive-action.primary,
+  .vsc-hub-btn.primary,
+  .mcp-btn.primary,
+  .vsc-model-card .model-button.primary
+) {
+  background: var(--vsc-accent, var(--jade)) !important;
+  border-color: var(--vsc-accent, var(--jade)) !important;
+  color: var(--color-surface) !important;
+}
+
+.vsc-settings-workbench :is(
+  button.control-button.danger,
+  button.archive-action.danger
+) {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--vsc-border, var(--line))) !important;
+  color: var(--danger) !important;
+}
+
+.vsc-settings-workbench :is(
+  button.control-button:hover:not(:disabled),
+  button.archive-action:hover:not(:disabled),
+  .vsc-hub-btn:hover:not(:disabled),
+  .mcp-btn:hover:not(:disabled),
+  .vsc-model-card .model-button:hover:not(:disabled)
+) {
+  border-color: var(--vsc-accent, var(--jade)) !important;
+}
+
+.vsc-settings-workbench :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.vsc-bare-search-input),
+  select,
+  textarea
+) {
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  border-radius: var(--radius-control, 0.25rem) !important;
+  background: var(--vsc-bg-input, var(--surface)) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  box-shadow: none !important;
+  font-family: var(--sans) !important;
+  font-size: var(--form-text, 0.8125rem) !important;
+  line-height: 1.4 !important;
+}
+
+.vsc-settings-workbench :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.vsc-bare-search-input),
+  select
+) {
+  min-height: var(--form-control-height, 2rem) !important;
+  height: auto !important;
+  padding: 0 0.625rem !important;
+}
+
+/* Bare inner input inside composite search boxes (never double-bordered) */
+.vsc-settings-workbench :is(
+  .vsc-settings-search-bar > input,
+  .vsc-hub-search-input-wrap > input,
+  .model-catalog-search > input,
+  input.vsc-bare-search-input
+) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  padding: 0 !important;
+  min-height: var(--form-control-compact, 1.75rem) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  font-family: var(--sans) !important;
+  font-size: var(--form-text, 0.8125rem) !important;
+}
+
+.vsc-settings-workbench input[type='search']::-webkit-search-cancel-button,
+.vsc-settings-workbench input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* Uniform VS Code Toggle Switch for Settings Rows */
+.vsc-settings-workbench :is(.vsc-switch-inline, .vsc-setting-row, .sound-toggle-wrap) > input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 19px;
+  min-height: 19px;
+  margin: 0;
+  border: 1px solid var(--vsc-border-strong, var(--line-strong));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 20%, var(--surface));
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.vsc-settings-workbench :is(.vsc-switch-inline, .vsc-setting-row, .sound-toggle-wrap) > input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--color-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  transition: transform 140ms ease;
+}
+
+.vsc-settings-workbench :is(.vsc-switch-inline, .vsc-setting-row, .sound-toggle-wrap) > input[type='checkbox']:checked {
+  background: var(--vsc-accent, var(--jade));
+  border-color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-settings-workbench :is(.vsc-switch-inline, .vsc-setting-row, .sound-toggle-wrap) > input[type='checkbox']:checked::before {
+  transform: translateX(15px);
+}
+
+/* Compact VS Code Theme Picker Grid */
+.vsc-settings-workbench .theme-choices {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.vsc-settings-workbench .theme-choice {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 7px 9px !important;
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  border-radius: 5px !important;
+  background: var(--vsc-bg-editor, var(--surface)) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.vsc-settings-workbench .theme-choice input[type='radio'] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vsc-settings-workbench .theme-choice.selected {
+  border-color: var(--vsc-accent, var(--jade)) !important;
+  background: color-mix(in srgb, var(--jade) 12%, var(--vsc-bg-editor, var(--surface))) !important;
+  box-shadow: inset 0 0 0 1px var(--vsc-accent, var(--jade)) !important;
+}
+
+.vsc-settings-workbench .theme-mini {
+  width: 26px !important;
+  height: 18px !important;
+  flex: none !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--mini-line, var(--vsc-border)) !important;
+  background: var(--mini-paper, var(--vsc-bg-sidebar)) !important;
+  overflow: hidden;
+  display: block;
+  position: relative;
+}
+
+.vsc-settings-workbench .theme-mini .mini-title {
+  display: block;
+  height: 4px;
+  background: var(--mini-accent, var(--vsc-accent));
+}
+
+.vsc-settings-workbench .theme-name {
+  font: 500 var(--form-help, 0.75rem)/1.3 var(--sans) !important;
+  color: var(--vsc-fg, var(--ink)) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact Segmented & Preset Controls in Appearance / Reading / Sound */
+.vsc-settings-workbench :is(.appearance-segmented > button, .appearance-presets > button, .appearance-reading-choices > button) {
+  border-radius: var(--radius-control, 0.25rem) !important;
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  background: var(--vsc-bg-editor, var(--surface)) !important;
+  padding: 0.375rem 0.625rem !important;
+  font: 500 var(--form-text, 0.8125rem)/1.35 var(--sans) !important;
+  box-shadow: none !important;
+}
+
+.vsc-settings-workbench :is(.appearance-segmented b, .appearance-presets b) {
+  font: 600 var(--form-text, 0.8125rem)/1.35 var(--sans) !important;
+}
+
+.vsc-settings-workbench :is(.appearance-segmented small, .appearance-presets small) {
+  font: 400 var(--form-help, 0.75rem)/1.45 var(--sans) !important;
+}
+
+.vsc-settings-workbench :is(
+  .appearance-segmented > button[aria-checked='true'],
+  .appearance-presets > button[aria-pressed='true'],
+  .appearance-reading-choices > button[aria-pressed='true']
+) {
+  border-color: var(--vsc-accent, var(--jade)) !important;
+  background: color-mix(in srgb, var(--jade) 12%, var(--vsc-bg-editor, var(--surface))) !important;
+}
+
+.vsc-settings-workbench .appearance-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.vsc-settings-workbench .appearance-reading-controls,
+.vsc-settings-workbench .appearance-sliders {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.vsc-settings-workbench .appearance-reading-controls > label,
+.vsc-settings-workbench .appearance-sliders > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding: 0.45rem 0.625rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: var(--vsc-bg-editor, var(--surface));
+  font: 500 var(--form-text, 0.8125rem)/1.4 var(--sans);
+}
+
+.vsc-settings-workbench .appearance-reading-choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.vsc-settings-workbench .settings-form.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+}
+
+.vsc-settings-workbench .settings-form.field-grid > label {
+  display: grid;
+  gap: 0.25rem;
+  font: 500 var(--form-text, 0.8125rem)/1.4 var(--sans);
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-settings-workbench .settings-form.field-grid > label small {
+  font: 400 var(--form-help, 0.75rem)/1.45 var(--sans);
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-settings-workbench .settings-form.field-grid > label.wide-field {
+  grid-column: 1 / -1;
+}
+
+/* Qidian Male/Female Channel Segmented Controls */
+.create-book-channel-row {
+  display: grid;
+  gap: 6px;
+}
+
+.create-book-channel-label {
+  font: 500 12px/1.4 var(--sans);
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-genre-channel-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(72px, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: 6px;
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+}
+
+.vsc-genre-channel-tab {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 600 12px/1 var(--sans);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.vsc-genre-channel-tab:hover {
+  background: color-mix(in srgb, var(--vsc-fg, var(--ink)) 6%, transparent);
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-genre-channel-tab.active {
+  border-color: color-mix(in srgb, var(--vsc-accent, var(--accent)) 45%, var(--vsc-border, var(--line)));
+  background: color-mix(in srgb, var(--vsc-accent, var(--accent)) 16%, var(--vsc-bg-editor, var(--surface)));
+  color: var(--vsc-fg, var(--ink));
+}
+
+.inspiration-sidebar .inspiration-channel-filter {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 0 4px;
+  flex-shrink: 0;
+}
+
+.inspiration-sidebar .inspiration-channel-filter button {
+  min-height: 32px;
+  padding: 0 6px;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+}

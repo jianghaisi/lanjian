@@ -1,0 +1,89 @@
+/* Conversation history stays in a compact header popover. */
+.global-assistant-host.assistant-workspace .assistant-conversation-current {
+  display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:5px 8px;
+  border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);
+  font:500 12px/1.5 var(--sans);text-align:left;cursor:pointer;
+}
+.global-assistant-host.assistant-workspace .assistant-conversation-current:is(:hover,[aria-expanded=true]) {
+  border-color:var(--line-strong);background:var(--surface-raised);color:var(--ink);
+}
+.global-assistant-host.assistant-workspace .assistant-conversation-current b {
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--ink);font-weight:600;
+}
+.global-assistant-host.assistant-workspace .assistant-conversation-current small { flex:none;color:var(--muted);font-size:11px; }
+.global-assistant-host.assistant-workspace .assistant-conversation-new {
+  display:flex;align-items:center;gap:4px;flex:none;padding:5px 10px;
+  border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-raised);color:var(--ink);
+  font:500 12px/1.5 var(--sans);cursor:pointer;
+}
+.global-assistant-host.assistant-workspace .assistant-conversation-new:hover:not(:disabled) { border-color:var(--jade);color:var(--jade); }
+.global-assistant-host.assistant-workspace .assistant-conversation-new:disabled { opacity:.55;cursor:not-allowed; }
+.global-assistant-host .assistant-conversation-popover {
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  padding:12px 14px 14px;border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);background:var(--surface);box-shadow:0 8px 28px #173f3926;
+  font:13px/1.7 var(--sans);text-align:left;
+}
+.global-assistant-host .assistant-conversation-popover>header {
+  display:flex;align-items:center;gap:8px;padding:0 0 8px;background:none;
+}
+.global-assistant-host .assistant-conversation-popover>header strong { font:600 13px/1.5 var(--sans); }
+.global-assistant-host .assistant-conversation-popover>header span { color:var(--muted);font-size:12px; }
+.global-assistant-host .assistant-conversation-popover>header .assistant-conversation-hint { margin-left:auto;padding:1px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface-raised);color:var(--muted);font:11px/1.6 var(--sans);letter-spacing:.02em; }
+.global-assistant-host .assistant-conversation-popover>header button {
+  display:grid;place-items:center;width:28px;height:28px;margin-left:auto;padding:0;
+  border:0;background:transparent;color:var(--muted);cursor:pointer;
+}
+.assistant-conversation-create {
+  display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px;
+  border:1px dashed var(--line-strong);border-radius:10px;background:transparent;color:var(--ink);
+  font:500 13px/1.5 var(--sans);cursor:pointer;
+}
+.assistant-conversation-create:hover:not(:disabled) { border-color:var(--jade);color:var(--jade); }
+.assistant-conversation-create:disabled { opacity:.55;cursor:not-allowed; }
+.assistant-conversation-search { display:block;margin:10px 0; }
+.assistant-conversation-search input {
+  width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface-raised);color:var(--ink);font:13px/1.5 var(--sans);
+}
+.assistant-conversation-empty { margin:8px 0 0;color:var(--muted);font-size:12px; }
+.assistant-conversation-list { display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none; }
+.assistant-conversation-groups { display:flex;flex-direction:column;gap:12px;margin:2px 0 0; }
+.assistant-conversation-group { display:flex;flex-direction:column;gap:4px;min-width:0; }
+.assistant-conversation-group-title { margin:0;padding:0 2px;color:var(--muted);font:600 11px/1.5 var(--sans);letter-spacing:.06em; }
+.assistant-conversation-list li {
+  display:flex;align-items:center;gap:4px;padding:2px;
+  border:1px solid transparent;border-radius:10px;
+}
+.assistant-conversation-list li:is(:hover,.active) { border-color:var(--line);background:var(--surface-muted); }
+.assistant-conversation-list li.active { border-color:color-mix(in srgb,var(--jade) 40%,var(--line)); }
+.assistant-conversation-open {
+  display:flex;flex-direction:column;gap:1px;flex:1;min-width:0;padding:6px 8px;
+  border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer;
+}
+.assistant-conversation-open b { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font:600 13px/1.5 var(--sans); }
+.assistant-conversation-open small { color:var(--muted);font:400 11px/1.5 var(--sans); }
+.assistant-conversation-actions { display:flex;flex:none;gap:2px; }
+.assistant-conversation-actions button {
+  width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent;
+  color:var(--muted);font:400 12px/1 var(--sans);cursor:pointer;
+}
+.assistant-conversation-actions button:hover { background:var(--surface);color:var(--ink); }
+.assistant-conversation-actions button[data-confirm=true] {
+  width:auto;padding:0 6px;border:1px solid var(--color-danger);color:var(--color-danger);font-size:11px;
+}
+.assistant-conversation-rename { display:flex;align-items:center;gap:4px;flex:1;min-width:0;padding:4px; }
+.assistant-conversation-rename input {
+  flex:1;min-width:0;padding:5px 7px;border:1px solid var(--line-strong);border-radius:8px;
+  background:var(--surface);color:var(--ink);font:13px/1.5 var(--sans);
+}
+.assistant-conversation-rename button {
+  flex:none;padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;
+  background:var(--surface-raised);color:var(--ink);font:500 12px/1.4 var(--sans);cursor:pointer;
+}
+.assistant-conversation-rename button[type=submit] { border-color:var(--jade);color:var(--jade); }
+@media (max-width:520px) {
+  .global-assistant-host.assistant-workspace .assistant-conversation-bar { padding-inline:10px; }
+  .global-assistant-host.assistant-workspace .assistant-conversation-new span { display:none; }
+}

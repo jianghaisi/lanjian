@@ -89,7 +89,10 @@ export class ProjectCreation {
     try {
       await this.check(receipt)
       initialization?.guard.assertActive()
-      for (const folder of ['正文', '大纲', '设定集', '.webnovel', '.webnovel/config']) {
+      const folders = this.initializeStorage
+        ? ['设定', '素材', '素材/灵感便签', '素材/自备资料', '素材/联网采风', '卷纲', '章纲', '正文', '.webnovel', '.webnovel/config']
+        : ['设定', '素材', '卷纲', '章纲', '正文', '大纲', '.webnovel', '.webnovel/config']
+      for (const folder of folders) {
         const target = await projectTargetPath(receipt.root, join(receipt.root, folder))
         try { await mkdir(target) } catch (error) { if (fileErrorCode(error) !== 'EEXIST') throw error }
         const stat = await lstat(target)

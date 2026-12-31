@@ -10,7 +10,6 @@ export function useReviewNavigation(ports) {
       if (ports.current.value?.id !== book) return
       if (document.kind === 'total') await ports.selectWorkspaceLeaf('total-outline')
       else if (document.kind === 'volume') await ports.openVolumeOutline(snapshot.legacyId)
-      else if (document.kind === 'stage') await ports.openStageOutline({ stage: snapshot.legacyId })
       else if (document.kind === 'chapter-outline') {
         const chapter = ports.outlineFullCatalog.value.find(c => c.id === snapshot.legacyId)
         if (!chapter) throw new Error('目标章纲已经变化，请在谋篇目录中重新打开。')

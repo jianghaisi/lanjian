@@ -1,48 +1,43 @@
 # 岚笺桌面架构
 
-本页描述当前工程的运行边界与职责拆分，不宣告全部 V3 产品能力已验收。目标以[产品基线](PRODUCT-BASELINE.md)为准，存储角色以[数据权威矩阵](DATA-AUTHORITY-MATRIX.md)为准。
+本页说明岚笺 V3 桌面工作台的运行边界、跨进程数据流与安全门禁。产品业务规则见 [产品基线](PRODUCT-BASELINE.md)，各存储文件与 SQLite 权威分工见 [数据权威矩阵](DATA-AUTHORITY-MATRIX.md)。
 
-## 进程与依赖
+## 进程分层与依赖方向
 
 ```mermaid
 flowchart LR
-  UI["renderer/features：视图、状态、动作"] --> Bridge["preload：命名接口"]
-  Bridge --> IPC["main/modules/*/runtime：校验与 IPC"]
-  Boot["main/bootstrap：创建服务与注入依赖"] --> IPC
-  IPC --> UseCase["application：业务用例"]
-  UseCase --> Domain["domain：纯规则"]
-  Adapter["adapters / platform：存储、模型、系统"] --> Domain
-  UseCase --> Port["core/ports：外部能力接口"]
+  UI["renderer (Vue 3 单窗口 .md 工作台 / Magpie 设置)"] --> Bridge["preload (固定命名强类型接口)"]
+  Ext["外部 MCP 客户端 / Skydive 语音"] --> Bus["main/modules/mcp & LanjianToolBus"]
+  Bridge --> IPC["main/modules/*/runtime (双向参数与返回值校验)"]
+  Bus --> UseCase
+  Boot["main/bootstrap (生命周期与依赖注入)"] --> IPC
+  IPC --> UseCase["application (领域用例与写入协调)"]
+  UseCase --> Domain["domain (纯业务规则与题材策略)"]
+  Adapter["adapters / platform (SQLite WAL、可读 .md 镜像、模型协议、加密凭据)"] --> Domain
+  UseCase --> Port["core/ports (能力端口)"]
   Adapter -. 实现 .-> Port
-  Contract["contracts：DTO、校验、纯规则"] -. 共享定义 .-> UI
-  Contract -. 共享定义 .-> IPC
+  Contract["contracts (跨进程 DTO、IPC 校验、25 大类题材目录)"] -. 共享类型与纯校验 .-> UI
+  Contract -. 共享类型与纯校验 .-> IPC
 ```
 
-- 一个 Electron 桌面包统一构建；不引入服务端或微服务。
-- `main/bootstrap/index.ts` 处理应用身份、单实例和生命周期；`create-desktop-runtime.ts` 创建服务、注入端口、协调作品切换与关闭；`create-main-window.ts` 负责安全窗口。
-- 各业务 `runtime/ipc.ts` 以显式类型化依赖注册通道；公共校验包装位于 `platform/ipc/validated-ipc.ts`，业务模块不反向导入装配入口。
-- `contracts/index.ts` 与 `contracts/ipc.ts` 保留兼容导出。实现分别归属业务 DTO、API、参数校验文件；纯共享规则不能引用 main。
-- `AppShell.vue` 组合工作台；`use-workspace-controller.js` 管理模块连接与共同生命周期；业务动作和状态位于各 feature 的 `composables/`。视图使用明确列出的共享 ref，保留同一本书、请求代次和未保存草稿的归属。
-- 开发场景位于 `tests/smoke/`。普通生产构建会移除入口；仅开发服务或 `--mode smoke` 构建启用，不在正式启动入口嵌入测试剧本。
+- **单一桌面工程构建**：`main`、`preload`、`renderer` 与共享 `contracts` 在同一工程内由 `electron-vite` 构建，桌面核心功能无需依赖远程业务后端。
+- **单向架构门禁**：`contracts/` 纯共享层绝不反向引用 `main/`；`renderer/` 与 `preload/` 严禁经 barrel 或动态导入接触 Node 原生能力；所有业务模块不得反向导入 `bootstrap` 装配入口。每次构建与 CI 均通过 `npm run check:architecture` 验证 `violations: []`。
+- **工作台状态装配**：`AppShell.vue` 承载 VS Code × Astryx 单窗口壳层（顶栏、左侧 `.md` 资源管理器、中部多标签/双栏分屏编辑区、右侧 `.md` 创作 Agent 栏、底部审校/任务面板与状态栏）；`use-workspace-controller.js` 显式连接各领域 composables 与作品切换代次，防止跨书异步竞态。
 
-## 作者数据边界
+## 作者数据权威与并发安全
 
-主进程拥有文件、SQLite、系统密钥存储与外部模型请求。renderer 只提交作者意图、草稿和版本标识，不能自行指定任意 IPC 通道、读取密钥或直接修改存储。
+- **主进程独占 I/O 与凭据**：文件系统、`.webnovel/workspace.sqlite`、操作系统加密密钥（Windows DPAPI / SafeStorage）及外部模型网络请求全部由主进程托管；renderer 只提交草稿、版本号与作者意图，任何 IPC 返回值在解码层均主动拦截密钥字段回显。
+- **双轨存储与并发护稿**：SQLite 作为正式修订历史、结构化实体关系与章节顺序的权威源，同时实时写出标准可读的 `总纲.md`、`卷纲/`、`章纲/`、`正文/` 等磁盘 Markdown 镜像；覆盖已有内容或外部编辑器改动均校验修订指纹，绝不静默吞稿。
+- **Windows WAL 快照稳定性**：跨模块只读事件快照池通过锚定只读连接与容量管理避免 Windows 下 `.sqlite-shm` 并发打开抖动，确保多部作品高频切换稳定可靠。
+- **ToolBus 与 MCP 分级门禁**：内置语音助手、命令总线与外部 HTTP/`stdio` MCP Server 共享同一 `LanjianToolBus`。只读检索、导航与草稿追加属于 Tier 1 即时执行；覆盖非空 `.md` 文档、删除作品或章节等高危动作属于 Tier 2，必须生成待确认令牌并经作者显式批准后方可落盘。
 
-应用与书稿目录独立。当前正文/大纲的权威由作品实际存储模式决定；来源、候选、历史、恢复数据不被混为一份当前稿。结构化写入沿用共享的作品写入协调器，跨模块操作保留原有版本和身份校验。
+## V3 创作上下文与模型路由
 
-AI 上下文由主进程根据已保存材料与有效版本组装，包含分层大纲、四要素事件、自定义境界和系统模板等约束。输出首先进入候选流程；作者采用和正式确认保留各自的语义。
+- **扁平分层、作者拍板**：不设独立的“全书章节骨架”层。总纲、卷名、详细卷纲、按 `chaptersPerVolume` 逐卷生成的详细章纲（同次响应附带章节纪事计划）及章节正文均由作者主动点击生成；无需再跑一套事后“实际事件结算”才能写下一章。
+- **按需正文检查**：作者点击「检查正文」时，主进程组装当前正文、相关详细章纲与纪事计划、世界设定（留空的境界/系统文档自动转化为不臆造超凡设定的边界约束）及必要前文摘要，输出带原句引用的核对建议，由作者自主决定是否采纳。
+- **多协议服务商池**：模型层原生适配 OpenAI Chat Completions、OpenAI Responses、Google Gemini Native、Anthropic Messages 四大远端协议及本地 GGUF Python 推理子进程，支持全书统一路由或按「总纲 / 章纲 / 正文 / 审校」四项任务独立绑定。
 
-## 窗口与通信
+## 窗口安全基线
 
-- `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。
-- preload 暴露固定的类型化功能，不暴露原始 `ipcRenderer`。
-- 请求经参数解码后进入用例，异常转换为安全的错误 DTO。
-- 外部链接由主进程核验后打开；应用窗口拒绝越界导航和权限请求。
-- Python worker 是可选本地推理的子进程，不是产品后端；固定 worker 文件由构建配置发出。
-
-## 可执行检查
-
-`npm run check:architecture` 检查相对导入、跨层反向依赖、运行时循环，以及 renderer/preload 经 barrel、动态导入或 require 间接接触 Node 的情况。类型导入的递归不等于运行时循环。
-
-类型检查、按业务组织的测试，以及临时作品的 Electron 回归共同覆盖接口与运行行为；仅通过静态检查不能替代保存、恢复和作者工作流验证。见[开发说明](DEVELOPMENT.md)。
+- 生产窗口强制 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。
+- 外部 URL 统一经主进程白名单协议校验后调用系统浏览器打开，主窗口拦截一切越界导航与未授权权限请求。

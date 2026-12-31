@@ -1,0 +1,3 @@
+{
+  "template": "[系统提示]\n属性：{{attributes}}\n技能：{{skills}}\n任务：{{quests}}"
+}

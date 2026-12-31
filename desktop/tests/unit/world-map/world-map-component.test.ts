@@ -23,13 +23,14 @@ type MapSetupState = {
   onMapKeydown: (event: KeyboardEvent) => void; placeOnCanvas: (event: MouseEvent) => void; focusOnLocation: () => Promise<void>
   selectEvent: (event: WorldMapEvent) => void; selectLocation: (location: string) => void
   applyCoordinates: () => void; requestSave: () => void; requestReload: () => void; resetDraft: () => void; removePin: () => void
+  newLandmarkOpen: boolean; newLandmarkName: string; newLandmarkError: string; openNewLandmarkForm: () => void; addCustomLocation: (placeImmediately?: boolean) => void
 }
 
 async function component() {
   const filename = new URL('../../../src/renderer/features/world-map/components/WorldMap.vue', import.meta.url)
   const { descriptor } = parse(await readFile(filename, 'utf8'))
   let code = compileScript(descriptor, { id: 'world-map-state-test' }).content
-  code = code.replace(/import StudioIcon from [^\n]+\n/, 'const StudioIcon = {};\n')
+  code = code.replace(/import (StudioIcon|UiButton) from [^\r\n]+[\r\n]+/g, 'const $1 = {};\n')
   code = code.replace(/import\s*\{([^}]+)\}\s*from\s*['"][^'"]+world-map-locations['"];?/g, (_, names: string) => `const { ${names} } = MapLocations;`)
   code = code.replace(/import\s*\{([^}]+)\}\s*from\s*['"]vue['"];?/g, (_, names: string) => `const { ${names.replace(/\s+as\s+/g, ': ')} } = Vue;`)
   const compiled = await transformWithEsbuild(code, 'world-map-state-test.ts', { loader: 'ts' })
@@ -372,4 +373,40 @@ test('focus-on-location centers the actual transformed point; book changes reset
     assert.equal(ctx.state.zoom, 1); assert.equal(ctx.state.panX, 0); assert.equal(ctx.state.panY, 0)
     assert.equal(ctx.state.undoHistory.length, 0)
   } finally { ctx.unmount() }
+})
+
+test('custom landmarks can be added on books with zero events and saved or undone cleanly', async () => {
+  const emptyBook: WorldMapView = {
+    workItemId: 'empty-book',
+    revision: 'a'.repeat(64),
+    document: { version: 1, markers: [] },
+    mirrorStatus: null,
+    chapters: [],
+    events: []
+  }
+  const ctx = await mount(emptyBook)
+  try {
+    assert.deepEqual(ctx.state.locations, [])
+    ctx.state.openNewLandmarkForm()
+    assert.equal(ctx.state.newLandmarkOpen, true)
+    ctx.state.addCustomLocation(false)
+    assert.match(ctx.state.newLandmarkError, /请输入/)
+    ctx.state.newLandmarkName = '青云宗山门'
+    ctx.state.addCustomLocation(false)
+    await Vue.nextTick()
+    assert.equal(ctx.state.newLandmarkOpen, false)
+    assert.equal(ctx.state.editMode, true)
+    assert.equal(ctx.state.selectedLocation, '青云宗山门')
+    assert.deepEqual(ctx.state.locations, ['青云宗山门'])
+    assert.equal(ctx.state.pins.length, 1)
+    assert.equal(ctx.state.pins[0]!.x, 50)
+    assert.equal(ctx.state.pins[0]!.y, 50)
+    assert.equal(ctx.state.dirty, true)
+    ctx.state.undoMarkerChange()
+    await Vue.nextTick()
+    assert.equal(ctx.state.pins.length, 0)
+    assert.equal(ctx.state.dirty, false)
+  } finally {
+    ctx.unmount()
+  }
 })

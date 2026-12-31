@@ -4,6 +4,7 @@ import { activeEventRows, archivedEventRows, candidateEventRows } from '../../ti
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createLibraryWorkspaceLoadingActions(ports) {
   function resetWorkItemTransientState() {
+    if (ports.workspaceDirectoryHydrated) ports.workspaceDirectoryHydrated.value = false
     ports.resetPlannedChapter()
     ports.newProjectGuide.value = null
     ports.chapterTrashOpen.value = false
@@ -16,13 +17,6 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     ports.workspaceBootstrapIssues.value = []
     ports.chapters.value = []
     ports.selectedId.value = null
-    ports.stageOutlines.value = []
-    ports.selectedStage.value = null
-    ports.stageTitle.value = ''
-    ports.stageOutline.value = ''
-    ports.lastSavedStageTitle.value = ''
-    ports.lastSavedStageOutline.value = ''
-    ports.stageDraftTitle.value = ''
     ports.chapterTitle.value = ''
     ports.chapterContent.value = ''
     ports.manuscriptSaveError.value = null
@@ -104,20 +98,14 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     ports.characterAtlasThroughPosition.value = null
     ports.characterAtlasInitialized = false
     ports.selectedCharacterLineId.value = ''
-    ports.selectedTimelineVolume.value = 0
-    ports.timelineVolumeContent.value = ''
-    ports.timelineVolumeLoading.value = false
     ports.foreshadowLedger.value = { foreshadows: [], actions: [] }
     ports.foreshadowLedgerLoaded.value = false
     ports.selectedForeshadowId.value = ''
     ports.foreshadowDraft.value = { action: 'plant', title: '', foreshadowId: '', legacyChapterId: '', description: '' }
     ports.clearPlanningPoll()
-    ports.clearPlanningSkeletonPoll()
     ports.clearPlanningDetailPoll()
     ports.clearPlanningDraftSave()
     ports.planningJob.value = null
-    ports.planningSkeletonJob.value = null
-    ports.planningSkeletonStatus.value = { exists: false, stale: false, chapterCount: 0, volumeCount: 0 }
     ports.planningDetailJob.value = null
     ports.planningDetailStatuses.value = []
     ports.planningDraft.value = null
@@ -180,6 +168,9 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     // round trips before the first chapter can render.
     const storageStatusLoad = ports.desktop.projects.sqliteStorageStatus().catch(() => null)
     const bootstrap = await ports.desktop.workspace.bootstrap()
+    const initialPlanning = ports.desktop.outlines?.planningStatus
+      ? await ports.desktop.outlines.planningStatus().catch(() => null)
+      : null
     if (
       !ports.workspaceRequests.isCurrent(request, ports.current.value) ||
       bootstrap.workItem.id !== request.workItemId ||
@@ -187,19 +178,44 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     )
       return false
     ports.setWorkspaceOpeningPhase('workspace')
+    // Hydrate volume & chapterPlacements BEFORE setting chapters.value so Explorer and
+    // Editor Tabs never render a transient clickable "00-未归卷" ("未分卷") state!
+    if (initialPlanning && Array.isArray(initialPlanning.volumes)) {
+      ports.outlinePlanning.value = initialPlanning
+    } else if (bootstrap.outlines?.volumes?.length) {
+      ports.outlinePlanning.value = {
+        totalRevision: 0,
+        totalOutlineExists: Boolean(bootstrap.outlines.total?.content?.trim()),
+        externalChangeDetected: false,
+        assignedEventIds: [],
+        unplacedEventIds: [],
+        volumes: bootstrap.outlines.volumes.map((v) => ({
+          volume: v.volume,
+          title: v.title,
+          eventIds: [],
+          revision: 1,
+          outlineHash: '',
+          createdAt: '',
+          updatedAt: ''
+        })),
+        chapterPlacements: (bootstrap.outlines.chapterOutlines || [])
+          .filter((entry) => entry.volume)
+          .map((entry) => ({
+            chapterId: entry.chapterId,
+            volume: entry.volume,
+            assignedAt: '',
+            updatedAt: ''
+          })),
+        eventChapterPlacements: []
+      }
+    }
     ports.chapters.value = bootstrap.chapters
     ports.totalOutline.value = bootstrap.outlines.total?.content || ''
     ports.lastSavedTotalOutline.value = ports.totalOutline.value
     ports.selectedVolume.value = bootstrap.outlines.volumes[0]?.volume || null
     ports.volumeOutline.value = bootstrap.outlines.volumes[0]?.content || ''
     ports.lastSavedVolumeOutline.value = ports.volumeOutline.value
-    ports.stageOutlines.value = bootstrap.outlines.stages || []
     ports.standaloneOutlineEntries.value = bootstrap.outlines.chapterOutlines || []
-    ports.selectedStage.value = null
-    ports.stageTitle.value = ''
-    ports.stageOutline.value = ''
-    ports.lastSavedStageTitle.value = ''
-    ports.lastSavedStageOutline.value = ''
     ports.eventProjection.value = bootstrap.eventProjection
     ports.unifiedEvents.value = activeEventRows(bootstrap.eventProjection)
     ports.archivedUnifiedEvents.value = archivedEventRows(bootstrap.eventProjection)
@@ -245,10 +261,9 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     ports.researchSettings.value = { ...bootstrap.researchSettings, apiKey: '' }
     ports.migrationPreview.value = bootstrap.migration
     ports.sqliteStorageStatus.value = await storageStatusLoad
-    const ideasLoad =
-      ports.sqliteStorageStatus.value?.storageMode === 'sqlite' && ports.desktop.workspace.listIdeas
-        ? ports.desktop.workspace.listIdeas().catch(() => [])
-        : Promise.resolve([])
+    const ideasLoad = ports.sqliteStorageStatus.value?.storageMode === 'sqlite' && ports.desktop.workspace.listIdeas
+      ? ports.desktop.workspace.listIdeas()
+      : Promise.resolve([])
     ports.clearIdeaGenerationPoll()
     ports.ideaGenerations.value = []
     ports.ideaSourceLoad += 1
@@ -257,10 +272,51 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     ports.ideaGenerationInstruction.value = ''
     ports.selectedIdeaId.value = ''
     ports.creatingIdea.value = false
-    ports.ideaDraft.value = { title: '', content: '', status: 'candidate' }
+    ports.ideaDraft.value = { title: '', content: '', targetType: '' }
     ports.sourceCards.value = bootstrap.sources.sources
+    // 新作品的素材页只显示空白新建表单，不沿用上一篇作品的选中项和草稿。
+    ports.selectedSourceId.value = ''
+    ports.creatingSource.value = false
+    ports.sourceDraft.value = { title: '', excerpt: '', userNotes: '' }
     ports.canonicalEvents.value = bootstrap.events.events
     ports.planningDraft.value = bootstrap.planningDraft
+
+    // Synchronously seed the initial document (preferred prose chapter, or existing outline / profile
+    // when a book has 0 prose chapters) BEFORE flipping workspaceDirectoryHydrated = true so Frame 1
+    // immediately renders the real Explorer tree, real tab title, and real document content with zero
+    // intermediate "未命名" or blank flash.
+    const preferredChapter = preferredChapterForOpen(ports.chapters.value, preferredChapterId)
+    if (preferredChapter) {
+      const initialChapterOutline =
+        (bootstrap.outlines?.chapterOutlines || []).find((entry) => entry.chapterId === preferredChapter.id)?.content || ''
+      ports.selectedId.value = preferredChapter.id
+      ports.lastSavedChapter = {
+        id: preferredChapter.id,
+        title: preferredChapter.title,
+        content: preferredChapter.content,
+        revision: preferredChapter.revision ?? null,
+        bodyVersionId: preferredChapter.bodyVersionId ?? null
+      }
+      ports.suppressManuscriptAutosave = true
+      ports.chapterTitle.value = preferredChapter.title
+      ports.chapterContent.value = preferredChapter.content
+      ports.suppressManuscriptAutosave = false
+      ports.saveState.value = 'saved'
+      ports.chapterOutline.value = initialChapterOutline
+      ports.lastSavedChapterOutline.value = initialChapterOutline
+    } else if (ports.active.value === 'desk') {
+      if (ports.totalOutline.value.trim()) {
+        ports.active.value = 'outline'
+        if (ports.outlineMode) ports.outlineMode.value = 'total'
+      } else if ((bootstrap.outlines?.volumes?.length ?? 0) > 0 && ports.volumeOutline.value.trim()) {
+        ports.active.value = 'outline'
+        if (ports.outlineMode) ports.outlineMode.value = 'volume'
+      } else {
+        ports.active.value = 'profile'
+      }
+    }
+
+    if (ports.workspaceDirectoryHydrated) ports.workspaceDirectoryHydrated.value = true
     ports.workspaceBootstrapIssues.value = bootstrap.issues
     if (bootstrap.eventProjection) await ports.recoverEventOperation(request)
     ports.planningDraftSaveState.value = 'saved'
@@ -272,19 +328,19 @@ export function createLibraryWorkspaceLoadingActions(ports) {
     ports.syncPromptDraft()
     ports.researchQuery.value = ''
     ports.researchResult.value = null
+    // 素材列表独立于章节投影：正文/统计读取失败也要保留已读取的灵感。
+    const loadedIdeas = await ideasLoad
+    if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return false
+    ports.ideas.value = loadedIdeas
     // Backup settings are independent of the first chapter projection. Start
     // that read early, but keep recovery discovery after the editor identity is
     // established so the active manuscript is never mistaken for a crash draft.
     const autoBackupLoad = ports.refreshAutoBackup()
     ports.setWorkspaceOpeningPhase('chapter')
-    const preferredChapter = preferredChapterForOpen(ports.chapters.value, preferredChapterId)
     if (preferredChapter) {
       if (await ports.selectChapter(preferredChapter, request, null, { deferWorkflow }) !== true) return false
     }
     else if (!deferWorkflow) await ports.refreshWorkflow(request)
-    const loadedIdeas = await ideasLoad
-    if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return false
-    ports.ideas.value = loadedIdeas
     ports.setWorkspaceOpeningPhase('recovery')
     await ports.refreshManuscriptRecoveries()
     await autoBackupLoad

@@ -5,8 +5,6 @@ import { buildModelCatalog } from '../services/model-catalog'
 export function createModelsState(ports) {
   const modelSettingsDirty = ref(false)
 
-  const createModelsPreview = ref(null)
-
   const partialCreation = ref(null)
 
   const importModelsPreview = ref(null)
@@ -55,7 +53,6 @@ export function createModelsState(ports) {
 
   return {
     modelSettingsDirty,
-    createModelsPreview,
     partialCreation,
     importModelsPreview,
     partialImportCreation,

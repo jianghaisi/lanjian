@@ -102,6 +102,8 @@ try {
   await owner.evaluate(win=>win.setSize(1440,1000))
   await page.waitForTimeout(800)
   let input=page.getByTestId('field-assistant-instruction')
+  assert.ok(await page.getByTestId('assistant-composer-surface').isVisible())
+  assert.ok(await page.getByTestId('assistant-image-input').count())
   async function capture(name){await page.waitForTimeout(150);const data=await owner.evaluate(async win=>(await win.webContents.capturePage()).toPNG().toString('base64'));await writeFile(join(evidence,name+'.png'),Buffer.from(data,'base64'))}
   async function waitForProvider(ready){const deadline=Date.now()+30000;while(!ready()){assert.ok(Date.now()<deadline,'fake provider did not receive the request');await page.waitForTimeout(100)}}
   async function checkScreenshotFixes(label){
@@ -139,7 +141,7 @@ try {
     await page.waitForTimeout(150);assert.equal(seen.length,0)
     await input.press('End');await input.press('Enter');assert.equal(await input.inputValue(),'正在用中文写要求\n')
     await input.fill('');assert.ok((await input.boundingBox()).height<tallHeight)
-    assert.equal(await page.locator('.assistant-composer-meta').isVisible(),true)
+    assert.equal(await page.getByTestId('assistant-composer-surface').isVisible(),true)
   }
   let expectedMessages=0
   for(const prompt of [prompt1,prompt2]){
@@ -326,14 +328,8 @@ try {
     await page.getByRole('button',{name:'返回当前对话',exact:true}).click()
     assert.deepEqual(await page.locator('.assistant-conversation > .assistant-chat-message .assistant-message-body').allTextContents(),beforeHistory)
     assert.equal(await input.inputValue(),'原草稿仍应保留。\n\n'+slowPrompt)
-    await page.getByRole('button',{name:'查找对话',exact:true}).click();await page.getByTestId('assistant-find').fill('凌晨三点的怀表')
-    await page.waitForFunction(()=>CSS.highlights.get('assistant-find')?.size>1)
-    await page.getByRole('button',{name:'下一处匹配',exact:true}).click()
-    assert.equal(await page.evaluate(()=>CSS.highlights.get('assistant-find-active').size),1)
-    await capture('find-exact-text')
-    const heading=page.getByRole('combobox',{name:'跳转回复标题'})
-    await heading.selectOption({index:3});assert.ok(await page.getByTestId('field-assistant-panel').getByTestId('copilot-chat-view-scroll').evaluate(el=>el.scrollTop>100))
-    await page.getByRole('button',{name:'查找对话',exact:true}).click()
+    assert.equal(await page.getByRole('button',{name:'查找对话',exact:true}).count(),0)
+    assert.equal(await page.getByRole('combobox',{name:'跳转回复标题'}).count(),0)
     const comparison=page.locator('.assistant-reply-comparison');await comparison.locator(':scope > summary').click()
     await comparison.locator('.assistant-reply-columns .assistant-document').first().waitFor()
     assert.equal(await comparison.locator('.assistant-reply-columns .assistant-document').count(),2)

@@ -27,7 +27,7 @@ for (const { approved, invalidQuote, repair } of [
         assert.equal(task, 'review')
         assert.match(instruction, /人物前史、既往关系、秘密成因/)
         assert.match(instruction, /参与者、行为、动机、结果分别比对/)
-        assert.doesNotMatch(instruction, /周文衡/)
+        assert.doesNotMatch(instruction, /李远明/)
         return { content: JSON.stringify({
           summary: '节点已完成', passed: true,
           beats: [{ id: 'B1', status: 'covered', evidence: '周叔解释旧事' }],

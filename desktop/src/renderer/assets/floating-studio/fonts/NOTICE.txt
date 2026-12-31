@@ -1,0 +1,3 @@
+© 2017-2023 Adobe (http://www.adobe.com/).
+Derived from Noto Serif SC; two-glyph, weight-900 subset.
+Renamed Lanjian Planning Title. Distributed under SIL OFL 1.1; see OFL.txt.

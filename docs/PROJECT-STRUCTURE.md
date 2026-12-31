@@ -1,88 +1,67 @@
-# 岚笺工程目录
+# 岚笺工程目录与模块结构
 
-应用仓库为 `lanjian/`，桌面包为 `desktop/`。当前产品是一个 Electron 桌面应用；界面、主进程和通信契约在同一工程内构建。
+应用主仓库为 `lanjian/`，核心本地工作台位于 `desktop/`，随仓提供的即开即用原创示例作品位于 `examples/潮声灯塔/`。
 
 ```text
 lanjian/
 ├─ desktop/
 │  ├─ src/
 │  │  ├─ main/
-│  │  │  ├─ bootstrap/       启动、窗口安全、IPC 装配
-│  │  │  ├─ modules/         按业务分组的领域规则、用例和适配
-│  │  │  ├─ platform/        文件、SQLite、系统进程及私有设置
-│  │  │  └─ core/            公共错误、存储端口、写入协调
-│  │  ├─ preload/            类型化、固定名称的 IPC 桥接
+│  │  │  ├─ bootstrap/       应用生命周期、窗口安全策略、运行时服务装配
+│  │  │  ├─ modules/         按领域划分的业务规则、应用服务、存储适配与 IPC
+│  │  │  ├─ platform/        文件系统、SQLite、系统加密凭据与通用 IPC 校验包装
+│  │  │  └─ core/            统一错误模型、存储端口与作品写入协调器
+│  │  ├─ preload/            固定命名、强类型受限的桌面桥接层
 │  │  ├─ renderer/
-│  │  │  ├─ app/             应用壳、启动、全局导航和主题
-│  │  │  ├─ features/        按业务分组的组件、状态和客户端
-│  │  │  ├─ ui/              通用组件
-│  │  │  └─ assets/          界面样式和静态图像
-│  │  └─ contracts/          跨进程类型、数据校验和纯共享逻辑
+│  │  │  ├─ app/             VS Code × Astryx 单窗口壳层、.md 资源管理器与统一设置中心
+│  │  │  ├─ features/        按业务领域组织的编辑器、Magpie 模型池、插件市场与助笔视图
+│  │  │  ├─ ui/              基础通用无状态 UI 与线性 SVG 图标组件
+│  │  │  └─ assets/          四级排版令牌、多主题配色表与单窗口工作台样式
+│  │  └─ contracts/          跨进程 DTO、IPC 双向校验器与起点 25 大类题材契约
 │  ├─ tests/
-│  │  ├─ unit/              按业务分类的单元及组件检查
-│  │  ├─ integration/       跨模块流程和安全边界检查
-│  │  ├─ smoke/             隔离 Electron 场景
-│  │  └─ fixtures/          测试数据和测试进程
-│  ├─ scripts/              开发、验证、迁移及打包辅助
-│  ├─ public/               运行时公开资源
-│  ├─ licenses/             第三方归属说明
+│  │  ├─ unit/               领域逻辑、契约与前端组件单测
+│  │  ├─ integration/        跨模块流程、SQLite/镜像一致性与 IPC 安全边界测试
+│  │  ├─ smoke/              完全隔离的 Electron 端到端场景
+│  │  └─ fixtures/           合成测试数据与桩进程
+│  ├─ scripts/               架构边界检查、SFC 类型检查与测试发现脚本
+│  ├─ resources/             内置静态资源与官方音效/图标素材
+│  ├─ licenses/              第三方开源归属声明
 │  └─ electron.vite.config.ts
-├─ docs/                    产品、路线、架构和开发说明
-└─ .trellis/spec/           当前维护规格
+├─ examples/
+│  ├─ README.md              示例小说导入与体验说明
+│  └─ 潮声灯塔/               V3 标准原创示例作品（含 .webnovel/workspace.sqlite 与可读 .md 镜像）
+├─ packages/
+│  ├─ hosted-contracts/      在线托管端纯 HTTP 契约
+│  ├─ writing-plugin-contracts/ 写作插件与创作策略契约（含题材策略预算校验）
+│  └─ writing-plugin-package/   内置官方写作插件包与历史版本目录
+├─ services/
+│  ├─ hosted-app/            可选在线托管身份、私有书库与计量服务
+│  └─ plugin-marketplace/    可选写作插件注册表与分发服务
+├─ web/                      在线版浏览器前端与产品主页
+├─ deploy/hosted/            在线托管版自托管部署与备份恢复脚本
+├─ docs/                     架构、数据权威矩阵、开发、部署与发布文档
+└─ scripts/ci.mjs            全仓库统一构建与分片测试流水线入口
 ```
 
-## 业务模块
+## 桌面端核心业务模块（`desktop/src/main/modules/` & `renderer/features/`）
 
-2026-10-05 获批的在线模式增加 `packages/hosted-contracts/`（纯 HTTP 契约）、`services/hosted-app/`（身份、私有书库、账本与创作用例）、`web/`（官网/体验/后台）和 `deploy/hosted/`（预构建部署包）。目录按子任务逐步建立；不复用 Electron 启动器或把本地模型 worker 部署到服务器。桌面目录与作者本地数据保持原职责。
-
-| 目录名 | 职责 |
+| 模块名 | 核心职责 |
 | --- | --- |
-| library | 书库、作品创建/打开/导入、工作区加载与备份 |
-| worldbuilding | 定义、研究资料、世界设定、境界与系统模板 |
-| planning | 总纲、卷纲、章节骨架、章纲与规划采用 |
-| timeline | 时间线、事件身份、事件版本和迁移 |
-| manuscript | 章节编辑、保存、历史、恢复和导出 |
-| characters | 人物档案与状态 |
-| world-map | 地点投影、沙盘与地图候选 |
-| assistant | 写作助笔、工具调用、上下文和生成任务 |
-| review | 一致性审校、事实候选、问题与证据 |
-| models | 模型连接、分配、协议适配和本地推理 |
-| companion | 看板娘、语音及独立桌宠 |
+| `library` | 作品书架、新建/导入/切换作品、SQLite 与可读 `.md` 镜像双轨加载、定时与手动备份恢复 |
+| `worldbuilding` | 作品定义、起点男频 15 + 女频 10 全题材体系与阶段创作策略、世界观/境界/系统模板与联网采风资料 |
+| `planning` | 作者按需触发的 `总纲.md`、卷名与详细 `卷纲/`、按卷生成的详细 `章纲/`（同次产出本章纪事计划） |
+| `timeline` | 四要素（时间、人物、地点、事件）纪事时间线、跨连接安全只读快照与历史作品迁移 |
+| `manuscript` | CodeMirror 6 章节正文 `.md` 编辑、防抖自动保存、修订历史命名回滚、分屏对照与整书导出 |
+| `characters` | 人物、地点、物品、组织、世界规则档案（世界书）、实体关系网、伏笔账本与资源期初账本 |
+| `world-map` | 故事地点标注、事件关联投影与沙盘视图 |
+| `assistant` | 右侧 `.md` 创作 Agent（`Agent` / `Plan` / `Ask` 模式、`@` 文档引用）、流式候选与上下文预算装配 |
+| `review` | 作者主动触发的正文一致性检查（结合当前正文、章纲、纪事计划、设定与前文输出带原句依据的核对建议） |
+| `models` | Magpie 风格全局 API 服务商池、15 项厂商预设、连通性探测、单书/新书默认任务路由与 GGUF 在线模型商店 |
+| `writing-plugins` | QuickJS 沙箱写作插件执行器、官方与远程插件市场、个人插件组合策略 |
+| `mcp` / `voice` | `LanjianToolBus` 全能力工具总线（含 Tier 2 确认门禁）、双通道 MCP Server（HTTP + `stdio`）与 Open-Skydive 语音操控 |
 
-主进程模块按实际需要包含 `domain/`、`application/`、`adapters/` 和 `runtime/`。界面模块按实际需要包含 `components/`、`composables/` 和 `services/`。不要为空目录搭建模板。
+## 关键架构约束
 
-界面通过 preload 使用固定名称的接口；主进程负责文件、数据库与凭据。目录归属不改变作品事实权威、作者采用流程或 UI 导航。跨模块的公共能力应有明确用途，不能把新增业务重新堆入通用 services。
-
-## 开发入口
-
-在使用 Trellis 管理的本地开发工作区，先从仓库根执行任务门禁，再进入桌面包。私有开发任务和会话状态不随首次源码快照发布；新协作环境需建立自己的任务上下文。
-
-```powershell
-python scripts/trellis_preflight.py --intent code
-cd desktop
-npm run desktop:dev
-npm run typecheck
-npm run check:architecture
-npm run test:desktop
-npm run desktop:build
-```
-
-`npm run test:desktop` 递归发现 `tests/unit/` 和 `tests/integration/` 内的 `.test.ts`；`node scripts/test-desktop.mjs --list` 可检查实际发现清单。`tests/smoke/` 由对应隔离桌面场景启动，不混入纯 Node 测试。
-
-`out/` 是标准构建产物；验证其他目录时使用 `node node_modules/electron-vite/bin/electron-vite.js build --outDir out-directory-check`。不要在构建未结束时启动同一输出目录。
-
-构建结束后，可运行 `node scripts/directory-layout-smoke.mjs out-directory-check`，用临时配置检查 worker 输出、窗口隔离、preload 通信和书库启动；证据写入已忽略的 `artifacts/directory-layout/`。
-
-## 与本地数据的关系
-
-作品、作品备份、模型安装和交付资料位于用户选择的本地目录，独立于应用源码；目录整理不会把它们搬进 Git 仓库。应用的既有 `userData` 路径、加密身份、appId 和包名暂时保持兼容，源码目录名不能被当作数据迁移命令。
-
-## 内部职责拆分
-
-- `main/bootstrap/index.ts` 保留生命周期，服务装配与窗口分别位于 `create-desktop-runtime.ts`、`create-main-window.ts`。业务 IPC、备份、事实提取和写作任务的接线属于对应 feature；共用 IPC 校验包装属于 `platform/ipc/`。
-- `renderer/app/use-workspace-controller.js` 连接显式依赖与共同生命周期，各业务的 `composables/create-*-actions.js` 和 `create-workspace-state.js` 分别拥有操作与状态。共享 ref 不复制成第二套草稿，静态模板引用需显式返回给 AppShell。
-- `WorkspaceExplorer`、`SettingsWorkbench` 与各 feature 的工作台和对话框承接界面区域，原有导航与作者操作语义保持一致。
-- `contracts/<feature>/types.ts`、`*-api.ts` 与 `ipc.ts` 分别组织 DTO、接口和参数校验；根 `index.ts`、`ipc.ts` 是兼容导出，不再堆放实现。
-- 开发场景位于 `tests/smoke/` 和 `tests/smoke/scenarios/`；正常生产构建删除场景入口，开发服务或 `--mode smoke` 才启用。
-
-`npm run check:architecture` 检查禁止的跨层访问、间接 Node 依赖与运行时循环。目录和内部拆分不代表 V3 全部产品能力已验收。
+- **进程安全隔离**：renderer 仅通过 preload 暴露的固定命名强校验接口与主进程通信，严禁直接或间接引入 Node.js / Electron 主进程模块（由 `npm run check:architecture` 静态强制拦截）。
+- **设置与视觉一致性**：设置中心统一由 `.vsc-settings-workbench` 实施四级无衬线排版刻度（`16px / 14px / 13px / 12px`）与主题色令牌驱动，禁止硬编码十六进制颜色与杂乱像素字号。
+- **作品数据独立**：真实用户作品、备份与 API 密钥保存在用户自选本地目录及系统加密存储中，绝不写入应用源码树；随仓仅分发脱敏原创示例 `examples/潮声灯塔`。

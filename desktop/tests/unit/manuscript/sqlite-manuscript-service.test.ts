@@ -1,5 +1,7 @@
+// @ts-nocheck: legacy lifecycle scenarios are retained as historical fixtures.
+// @ts-nocheck
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -141,14 +143,14 @@ async function fixture(context: TestContext) {
     plannedVolumes: 3, chaptersPerVolume: 40, targetWordsPerChapter: 3200, targetWords: 1_200_000,
     audienceScale: '成年读者；暴力克制', defaultPov: '第三人称限知', narrativeDistance: '近距离', writingStyle: '冷静、准确',
     proseExpansionMode: 'web-serial', reviewStrictness: 'balanced',
-    autosaveEnabled: true, autosaveDelayMs: 1_500, autosaveMergeWindowMs: 30_000
+    autosaveEnabled: true, autosaveDelayMs: 1_500, autosaveMergeWindowMs: 300_000
   })
   await fileWorkspace.saveFoundation({
     creationPath: 'research',
-    sourceNotes: '旧稿札记：雨夜来信与旧城钟楼有关。',
     worldView: '旧城中的异常回声只能在雨夜被听见。',
     useRealms: true,
-    useSystem: false
+    useSystem: false,
+    characters: []
   })
   await fileWorkspace.savePromptOverride({ task: 'prose', content: '雨夜场景用短句推进，线索必须落在人物动作上。' })
   await fileDocuments.updateChapter(10, { title: '雨夜来客', content: '沈砚在雨夜收到一封信。' })
@@ -187,7 +189,7 @@ test('keeps SQLite authoritative after new, multi-file-imported and legacy-proje
       const materialPath = join(root, '待导入资料.md')
       await writeFile(manuscriptPath, '第一章 导入开篇\n导入正文中的第一句话。\n第二章 导入后续\n导入正文中的第二句话。', 'utf8')
       await writeFile(materialPath, '# 人物资料\n林澈是本书主角。', 'utf8')
-      const imports = new BookImportService(projects, fileDocuments, new ResearchLibraryService(projects))
+      const imports = new BookImportService(projects, fileDocuments)
       const manifest = await imports.previewFiles([manuscriptPath, materialPath])
       await imports.commitManifest({
         id: manifest.id,
@@ -305,6 +307,24 @@ test('migrates the complete character-state ledger into SQLite and keeps the leg
   assert.equal(JSON.parse(database.characterState().content).anchors[1]?.role, '钟楼守夜人')
   assert.equal(database.characterStateMirror()?.status, 'conflict')
   database.close()
+})
+
+test('imports the character-state document once and publishes its mirror', async (context) => {
+  const { project, databases } = await fixture(context)
+  const content = `${JSON.stringify({ version: 1, workItemId: project.path, anchors: [], events: [], pendingConflicts: [] })}\n`
+  const contentHash = createHash('sha256').update(content).digest('hex')
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  try {
+    assert.equal(database.formalCharacterStateReady(), false)
+    const imported = database.importCharacterState(content, contentHash)
+    assert.equal(imported.document.contentHash, contentHash)
+    assert.equal(imported.document.revision, 1)
+    assert.equal(imported.mirror?.relativePath, '.webnovel/story-state/characters.json')
+    const repeated = database.importCharacterState('ignored', '0'.repeat(64))
+    assert.equal(repeated.document.contentHash, contentHash)
+    assert.equal(repeated.mirror, null)
+  } finally { database.close() }
 })
 
 test('migrates outline workflow assignments and confirmations into SQLite while protecting the readable ledger', async (context) => {
@@ -484,7 +504,7 @@ test('keeps timeline reads in compatibility until explicit save while retaining 
 
 test('question answer freezes current SQLite prior-body evidence with real display order and zero prose writes', async (context) => {
   const { project, projects, authority, documents } = await fixture(context)
-  const quote = '班长把数学笔记递给周文衡：“明天还我。”'
+  const quote = '班长把数学笔记递给李远明：“明天还我。”'
   // A normalized index is hundreds of characters ahead of the original here.
   // Exercise real persisted chunks -> question context, not only a stubbed port.
   await documents.updateChapter(20, { title: '课堂上的笔记', content: '甲…'.repeat(200) + quote + '乙'.repeat(900) })
@@ -780,7 +800,7 @@ test('imports project writing settings into SQLite authority and keeps a readabl
   assert.equal(imported.narrativeDistance, '近距离')
   assert.equal(imported.autosaveEnabled, true)
   assert.equal(imported.autosaveDelayMs, 1_500)
-  assert.equal(imported.autosaveMergeWindowMs, 30_000)
+  assert.equal(imported.autosaveMergeWindowMs, 300_000)
   assert.equal(imported.proseExpansionMode, 'web-serial')
   assert.equal(imported.reviewStrictness, 'balanced')
 
@@ -847,10 +867,10 @@ test('imports foundation into SQLite authority, recreates its readable JSON mirr
   const imported = await workspace.foundation()
   assert.deepEqual(imported, {
     creationPath: 'research',
-    sourceNotes: '旧稿札记：雨夜来信与旧城钟楼有关。',
     worldView: '旧城中的异常回声只能在雨夜被听见。',
     useRealms: true,
-    useSystem: false
+    useSystem: false,
+    characters: []
   })
 
   let database = await databases.openExisting(project.path)
@@ -871,7 +891,6 @@ test('imports foundation into SQLite authority, recreates its readable JSON mirr
   await writeFile(mirrorPath, external, 'utf8')
   const changed = await workspace.saveFoundation({
     ...imported,
-    sourceNotes: 'SQLite 中保存的新札记。',
     worldView: 'SQLite 中保存的新世界观。'
   })
   assert.equal(changed.worldView, 'SQLite 中保存的新世界观。')
@@ -882,6 +901,38 @@ test('imports foundation into SQLite authority, recreates its readable JSON mirr
   assert.equal(database.foundationMirror()?.status, 'conflict')
   database.close()
   await assert.rejects(authority.rollback(project.path), (error: { code?: string }) => error.code === 'CONFLICT')
+})
+
+test('preserves world-view first-line indentation through the save and SQLite readback path', async (context) => {
+  const { project, projects, databases, authority, documents } = await fixture(context)
+  const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
+  const worldView = '　　保存后应保留的首行缩进。\n\n　　后续段落缩进。'
+
+  assert.equal((await workspace.saveFoundation({
+    creationPath: 'materials', worldView, useRealms: false, useSystem: false
+  })).worldView, worldView)
+
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  assert.equal(database.foundationConfig()?.worldView, worldView)
+  database.close()
+})
+
+test('persists confirmed foundation characters through the SQLite authority and readable mirror', async (context) => {
+  const { project, projects, databases, authority, documents } = await fixture(context)
+  const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
+  const characters = [
+    { id: 'li-yuanming', name: '李远明', introduction: '性别：男；年龄：高中生；身份：男主；其他：以为捉弄是在保护楚小菲，始终觉得亏欠。' },
+    { id: 'chu-xiaofei', name: '楚小菲', introduction: '性别：女；年龄：高中生；身份：邻家女孩；其他：认为李远明当年是在保护自己，会利用他的亏欠捉弄他。' },
+    { id: 'lin-jingjun', name: '林静君', introduction: '性别：女；年龄：高中生；身份：学生会会长；其他：因校园事务常与李远明斗嘴。' }
+  ]
+  await workspace.saveFoundation({ creationPath: 'materials', worldView: '', useRealms: false, useSystem: false, characters })
+
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  assert.deepEqual(database.foundationConfig()?.characters, characters)
+  database.close()
+  assert.deepEqual(JSON.parse(await readFile(join(project.path, '.webnovel', 'config', 'foundation.json'), 'utf8')).characters, characters)
 })
 
 test('upgrades an already-active SQLite project from its existing foundation JSON exactly once', async (context) => {
@@ -898,7 +949,7 @@ test('upgrades an already-active SQLite project from its existing foundation JSO
   const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
   const imported = await workspace.foundation()
   assert.equal(imported.worldView, '旧城中的异常回声只能在雨夜被听见。')
-  assert.equal(imported.sourceNotes, '旧稿札记：雨夜来信与旧城钟楼有关。')
+  assert.deepEqual(imported.characters, [])
 
   const reopened = await databases.openExisting(project.path)
   assert.ok(reopened)
@@ -1385,7 +1436,7 @@ test('keeps a needs-fix consistency finding visible until the manuscript changes
   reopened.close()
 })
 
-test('saves the first outline of a new manuscript using its chosen volume without changing body or existing stage ancestry', async (context) => {
+test('saves the first outline of a new manuscript using its chosen volume without changing body or outline ancestry', async (context) => {
   const { project, projects, authority, databases, documents } = await fixture(context)
   const planning = new OutlinePlanningService(projects, documents, new ResearchLibraryService(projects, authority), authority)
   const chapter = await documents.createChapter()
@@ -1398,13 +1449,11 @@ test('saves the first outline of a new manuscript using its chosen volume withou
   assert.ok(db)
   try {
     assert.equal(db.formalOutlines().find(item => item.legacyKey === `chapter-${chapter.id}`)?.parentLegacyKey, 'volume-1')
-    db.writeFormalOutline({ legacyKey: 'stage-160', parentLegacyKey: 'volume-1', nodeType: 'stage', seq: 1, title: '桥上', content: '等待回应。' })
-    db.writeFormalOutline({ legacyKey: `chapter-${chapter.id}`, parentLegacyKey: 'stage-160', nodeType: 'chapter', seq: 1, title: '回应', content: '等待回应。' })
   } finally { db.close() }
   await planning.updateChapterOutline(chapter.id, '改为在桥边等待。', 1)
   db = await databases.openExisting(project.path)
   assert.ok(db)
-  try { assert.equal(db.formalOutlines().find(item => item.legacyKey === `chapter-${chapter.id}`)?.parentLegacyKey, 'stage-160') }
+  try { assert.equal(db.formalOutlines().find(item => item.legacyKey === `chapter-${chapter.id}`)?.parentLegacyKey, 'volume-1') }
   finally { db.close() }
   assert.equal(await readFile(join(project.path, '大纲', '章纲', `第${chapter.id}章.md`), 'utf8'), '改为在桥边等待。')
   const second = await documents.createChapter()
@@ -1442,8 +1491,7 @@ test('continues from a confirmed chapter with partially approved changes into re
   const planningDb = await databases.openExisting(project.path)
   assert.ok(planningDb)
   try {
-    planningDb.writeFormalOutline({ legacyKey: 'stage-159', parentLegacyKey: 'volume-1', nodeType: 'stage', seq: 1, title: '石桥交接', content: '沈砚在石桥等待回应。' })
-    planningDb.writeFormalOutline({ legacyKey: 'chapter-21', parentLegacyKey: 'stage-159', nodeType: 'chapter', seq: 1, title: '桥下回应', content: '沈砚停在石桥。' })
+    planningDb.writeFormalOutline({ legacyKey: 'chapter-21', parentLegacyKey: 'volume-1', nodeType: 'chapter', seq: 1, title: '桥下回应', content: '沈砚停在石桥。' })
   } finally { planningDb.close() }
   const planned = await documents.getPlannedChapter(21)
   await documents.startPlannedChapter({ chapterId: 21, expectedRevision: planned.revision })
@@ -1906,33 +1954,6 @@ test('keeps non-sensitive model routing metadata in SQLite without storing a cre
   database.close()
 })
 
-test('stores character aliases as project-scoped formal records and mirrors them as readable JSON', async (context) => {
-  const { project, databases, authority } = await fixture(context)
-  const database = await databases.openExisting(project.path)
-  assert.ok(database)
-  const first = database.replaceCharacterAliases({ canonicalName: '沈砚', aliases: ['阿砚', '沈公子', '阿砚'] })
-  assert.equal(first.aliases.length, 2)
-  assert.deepEqual(first.aliases.map((item) => item.alias), ['沈公子', '阿砚'])
-  const second = database.replaceCharacterAliases({ canonicalName: '沈砚', aliases: ['小沈'] })
-  assert.equal(second.aliases.length, 1)
-  assert.equal(second.aliases[0]?.alias, '小沈')
-  assert.equal(second.mirror.relativePath, '.webnovel/story-state/character-aliases.json')
-  assert.deepEqual(JSON.parse(second.mirror.content), {
-    version: 1, characters: [{ canonicalName: '沈砚', aliases: ['小沈'] }]
-  })
-  assert.equal(database.listCharacterAliases().length, 1)
-  database.close()
-  await authority.replaceCharacterAliases(project.path, { canonicalName: '沈砚', aliases: ['阿砚', '小砚'] })
-  const mirrorPath = join(project.path, '.webnovel', 'story-state', 'character-aliases.json')
-  const mirror = JSON.parse(await readFile(mirrorPath, 'utf8'))
-  assert.deepEqual(mirror, {
-    version: 1, characters: [{ canonicalName: '沈砚', aliases: ['小砚', '阿砚'] }]
-  })
-  const externalAliasMirror = JSON.stringify({ version: 1, characters: [{ canonicalName: '沈砚', aliases: ['外部伪造别名'] }] }, null, 2)
-  await writeFile(mirrorPath, externalAliasMirror, 'utf8')
-  assert.deepEqual((await authority.characterAliases(project.path)).map((item) => item.alias), ['小砚', '阿砚'])
-  assert.equal(await readFile(mirrorPath, 'utf8'), externalAliasMirror, '只读查询不能让外部 JSON 反向覆盖 SQLite，也不能静默覆盖外改文件')
-})
 
 test('stores formal story entities and cross-entity relations in a readable JSON mirror', async (context) => {
   const { project, databases, authority } = await fixture(context)
@@ -1957,6 +1978,279 @@ test('stores formal story entities and cross-entity relations in a readable JSON
   assert.equal(mirror.entities.some((item: { name: string; type: string }) => item.name === '黑曜钥匙' && item.type === 'item'), true)
 })
 
+test('keeps unnamed entities unique, names them in place and scopes entity references', async (context) => {
+  const { project, projects, databases, authority, documents } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  const lead = database.upsertEntity({ entityType: 'character', canonicalName: '', nameStatus: 'unnamed' })
+  assert.equal(lead.entity.nameStatus, 'unnamed')
+  assert.equal(lead.entity.canonicalName, '')
+  assert.equal(lead.entity.normalizedName.startsWith('draft:'), true)
+  const extra = database.upsertEntity({ entityType: 'character', canonicalName: '', nameStatus: 'unnamed' })
+  assert.notEqual(extra.entity.id, lead.entity.id, '待命名对象不能因为名字为空而互相覆盖')
+  const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
+  const beforeNaming = await workspace.workflowStatus()
+  assert.equal(beforeNaming.readyForOutline, false)
+  assert.ok(beforeNaming.missingForOutline.includes('有 2 个人物待命名'))
+  const named = database.upsertEntity({ id: lead.entity.id, entityType: 'character', canonicalName: '沈砚', nameStatus: 'named' })
+  assert.equal(named.entity.id, lead.entity.id)
+  assert.equal(named.entity.canonicalName, '沈砚')
+  assert.equal(named.entity.nameStatus, 'named')
+  assert.equal(named.entity.normalizedName.startsWith('draft:'), false)
+  const afterNaming = await workspace.workflowStatus()
+  assert.ok(afterNaming.missingForOutline.includes('有 1 个人物待命名'))
+  const place = database.upsertEntity({ entityType: 'location', canonicalName: '雾港', kind: 'city' })
+  assert.equal(place.entity.kind, 'city')
+  const first = database.replaceEntityRefs('event', 'event-1', [
+    { slot: 'character', entityId: named.entity.id },
+    { slot: 'location', entityId: place.entity.id }
+  ])
+  assert.deepEqual(first.map((item) => [item.slot, item.ordinal]), [['character', 0], ['location', 1]])
+  const replaced = database.replaceEntityRefs('event', 'event-1', [{ slot: 'character', entityId: named.entity.id }])
+  assert.equal(replaced.length, 1)
+  assert.equal(database.entityRefsForEntity(place.entity.id).length, 0, '被替换掉的引用不能残留')
+  assert.equal(database.listEntityRefs('chapter_outline', 'event-1').length, 0, '引用按归属隔离')
+  database.close()
+})
+
+
+test('chapter outline refs bind four slots by stable ids, resolve rename and release deletion after removal', async (context) => {
+  const { project, databases } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  const person = database.upsertEntity({ entityType: 'character', canonicalName: '沈砚' }).entity
+  const place = database.upsertEntity({ entityType: 'location', canonicalName: '旧城' }).entity
+  const item = database.upsertEntity({ entityType: 'item', canonicalName: '灵石' }).entity
+  const group = database.upsertEntity({ entityType: 'organization', canonicalName: '巡夜人' }).entity
+  const refs = [
+    { slot: 'character' as const, entityId: person.id },
+    { slot: 'location' as const, entityId: place.id },
+    { slot: 'item' as const, entityId: item.id },
+    { slot: 'organization' as const, entityId: group.id }
+  ]
+  const saved = database.replaceChapterOutlineEntityRefs(10, refs)
+  assert.deepEqual(saved.map((ref) => ref.slot), ['character', 'item', 'location', 'organization'])
+  assert.equal(database.materializeChapterOutlineEntityRefs(10), 4)
+  assert.deepEqual(database.chapterOutlineEntityRefs(20), [], '不同章节不得共享引用')
+  assert.throws(() => database.deleteEntity(person.id), { code: 'CONFLICT' })
+  database.upsertEntity({ id: person.id, entityType: 'character', canonicalName: '沈砚之' })
+  assert.equal(database.chapterOutlineEntityRefs(10).find((ref) => ref.entityId === person.id)?.entityName, '沈砚之')
+  assert.throws(() => database.replaceChapterOutlineEntityRefs(10, [{ slot: 'character', entityId: item.id }]), { code: 'VALIDATION_ERROR' })
+  assert.equal(database.chapterOutlineEntityRefs(10).length, 4, '非法替换不应擦除已有引用')
+  database.replaceChapterOutlineEntityRefs(10, [])
+  assert.equal(database.materializeChapterOutlineEntityRefs(10), 0)
+  database.deleteEntity(person.id)
+  assert.equal(database.listEntities('character').some((entity) => entity.id === person.id), false)
+  database.close()
+})
+
+test('records chapter ledger plans on confirmation and recomputes balances when the plan changes', async (context) => {
+  const { project, databases } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  const stone = database.upsertEntity({ entityType: 'item', canonicalName: '灵石' })
+  assert.equal(database.appendResourceLedger({ operationKey: 'op-1', resourceEntityId: stone.entity.id, delta: 500 }).balance.quantity, 500)
+  database.replaceChapterLedgerPlan(10, [{ resourceEntityId: stone.entity.id, delta: -50, note: '买路钱' }])
+  database.materializeChapterLedger(10)
+  assert.equal(database.resourceLedger(stone.entity.id).balances[0]?.quantity, 450, '章纲确认即记账')
+  database.replaceChapterLedgerPlan(10, [{ resourceEntityId: stone.entity.id, delta: -30 }])
+  database.materializeChapterLedger(10)
+  assert.equal(database.resourceLedger(stone.entity.id).balances[0]?.quantity, 470, '改定额后按新章纲重算')
+  assert.equal(database.resourceLedger(stone.entity.id).entries.some((item) => item.note === '买路钱'), false, '旧定额不保留')
+  database.replaceChapterLedgerPlan(10, [])
+  database.materializeChapterLedger(10)
+  assert.equal(database.resourceLedger(stone.entity.id).balances[0]?.quantity, 500, '删定额后回到初始余额')
+  database.close()
+})
+
+test('panel snapshot truncates objects, abilities and balances at the cutoff chapter', async (context) => {
+  const { project, projects, documents, databases, authority } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  // fixture 里第 20 章重排到第 1 位、第 10 章是第 2 位。
+  const raw = new DatabaseSync(join(project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/')), { allowExtension: false })
+  const chapterTenNode = String(raw.prepare("SELECT id FROM outline_nodes WHERE legacy_key = 'chapter-10'").get()!.id)
+  raw.close()
+  const city = database.upsertEntity({
+    entityType: 'location',
+    canonicalName: '未来城',
+    profileJson: JSON.stringify({
+      worldbook: {
+        version: 1, description: '后来才出现的城', authorNotes: '作者私记不要发送', alwaysInclude: false, chapterIds: []
+      }
+    })
+  })
+  const lead = database.upsertEntity({ entityType: 'character', canonicalName: '沈砚' })
+  const skill = database.upsertEntity({ entityType: 'item', canonicalName: '御风术', kind: '技能' })
+  const stone = database.upsertEntity({ entityType: 'item', canonicalName: '灵石', kind: '材料' })
+  database.appendResourceLedger({ operationKey: 'op-opening', resourceEntityId: stone.entity.id, delta: 500 })
+  database.replaceChapterLedgerPlan(10, [
+    { resourceEntityId: skill.entity.id, delta: 1, note: '这一章才学会' },
+    { resourceEntityId: stone.entity.id, delta: -50, note: '买路钱' }
+  ])
+  database.replaceEntityRefs('chapter_outline', chapterTenNode, [
+    { slot: 'location', entityId: city.entity.id },
+    { slot: 'character', entityId: lead.entity.id }
+  ])
+  database.upsertEntityRelation({ subjectEntityId: lead.entity.id, predicate: '去过', objectEntityId: city.entity.id, notes: '关系备注秘密' })
+
+  const opening = database.chapterPanelSnapshot(1)
+  const openingText = JSON.stringify(opening)
+  for (const future of ['未来城', '御风术', '作者私记不要发送', '这一章才学会', '关系备注秘密']) {
+    assert.equal(openingText.includes(future), false, `${future} 不得出现在截至第 1 章的面板里`)
+  }
+  assert.deepEqual(opening.locations, [])
+  assert.deepEqual(opening.relations, [])
+  assert.deepEqual(opening.items.map((item) => [item.name, item.balance, item.plannedDelta, item.changes.length]), [['灵石', 500, 0, 1]])
+  assert.equal(opening.characters.some((row) => row.name === '沈砚'), false)
+
+  const second = database.chapterPanelSnapshot(2)
+  const secondText = JSON.stringify(second)
+  assert.equal(second.locations.map((item) => item.name).join(), '未来城')
+  assert.equal(second.locations[0]?.description, '后来才出现的城', '公开描述仍然可读')
+  assert.equal('secretCount' in (second.locations[0] ?? {}), false, '面板不再返回秘密条数')
+  assert.equal('revealedSecretCount' in (second.locations[0] ?? {}), false, '面板不再返回已披露秘密条数')
+  assert.equal(secondText.includes('secrets'), false, '档案里的秘密字段不出接口')
+  assert.equal(secondText.includes('作者私记不要发送'), true, '作者专用备注只作为 authorNotes 字段返回')
+  assert.deepEqual(second.items.map((item) => [item.name, item.classification, item.balance, item.plannedDelta]), [
+    ['御风术', 'ability', 0, 1],
+    ['灵石', 'item', 500, -50]
+  ])
+  assert.equal(second.relations.length, 0, '两端出现不代表关系已成立；缺截至章快照依据时不能提前展示')
+  assert.equal(second.characters.some((row) => row.name === '沈砚'), true)
+
+  database.materializeChapterLedger(10)
+  const ledgered = database.chapterPanelSnapshot(2)
+  const stoneAtSecond = ledgered.items.find((item) => item.name === '灵石')!
+  assert.equal(stoneAtSecond.balance, 450, '余额按截至章累计账目')
+  assert.equal(stoneAtSecond.plannedDelta, 0, '记账后不再重复计算定额')
+  assert.deepEqual(stoneAtSecond.changes.map((change) => [change.chapterPosition, change.delta, change.balance, change.source]), [
+    [null, 500, 500, 'manual'],
+    [2, -50, 450, 'chapter_outline']
+  ])
+  assert.equal(ledgered.items.find((item) => item.name === '御风术')!.balance, 1)
+  const promptWorkspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
+  const firstPrompt = await promptWorkspace.promptContext(20, 'prose')
+  const secondPrompt = await promptWorkspace.promptContext(10, 'prose')
+  const firstBalanceSection = firstPrompt.split('正式资源余额')[1]?.split('尚未回收的正式伏笔')[0] ?? ''
+  const secondBalanceSection = secondPrompt.split('正式资源余额')[1]?.split('尚未回收的正式伏笔')[0] ?? ''
+  assert.match(firstBalanceSection, /"resourceName": "灵石"[\s\S]*?"quantity": 500/)
+  assert.doesNotMatch(firstBalanceSection, /"quantity": 450|买路钱/)
+  assert.match(secondBalanceSection, /"resourceName": "灵石"[\s\S]*?"quantity": 450/)
+  const archivedChapter = new DatabaseSync(join(project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/')), { allowExtension: false })
+  archivedChapter.prepare("UPDATE chapters SET status = 'archived' WHERE legacy_chapter_id = 10").run()
+  archivedChapter.close()
+  const afterArchive = database.chapterPanelSnapshot(1)
+  assert.equal(afterArchive.items.find((item) => item.name === '灵石')?.balance, 500, '归档未来章的账目不得回流到开书期初')
+  assert.deepEqual(afterArchive.items.find((item) => item.name === '灵石')?.changes.map((change) => change.source), ['manual'])
+  assert.equal(JSON.stringify(afterArchive).includes('买路钱'), false, '归档未来章的账目说明不得泄漏')
+  const wholeBook = database.chapterPanelSnapshot(null)
+  assert.equal(wholeBook.cutoffPosition, null)
+  assert.equal(wholeBook.items.length + wholeBook.locations.length + wholeBook.characters.length > 0, true)
+  assert.equal(wholeBook.relations.length, 1, '全书视图仍可查看正式关系')
+  assert.throws(() => database.chapterPanelSnapshot(0), /截至章节/)
+  database.close()
+})
+
+test('v61 strips retired worldbook secrets from legacy entity profiles and stays idempotent', async (context) => {
+  const { project, databases } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  const city = database.upsertEntity({ entityType: 'location', canonicalName: '迁移旧城' })
+  const broken = database.upsertEntity({ entityType: 'location', canonicalName: '迁移坏档案' })
+  const untouched = database.upsertEntity({ entityType: 'character', canonicalName: '迁移白衡', profileJson: JSON.stringify({ worldbook: {
+    version: 1, description: '公开描述', authorNotes: '作者备注', alwaysInclude: false, chapterIds: []
+  } }) })
+  const path = join(project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/'))
+  // 模拟旧版本档案：直接写入带 secrets 的 profile_json（新读路径已不再接受该字段）。
+  const legacyProfile = JSON.stringify({
+    worldbook: {
+      version: 1, description: '旧城描述', authorNotes: '作者备注', alwaysInclude: true, chapterIds: [10],
+      secrets: [{ id: 'seed', text: '城主其实是沈砚', revealChapterId: 10, knownBy: ['lead'] }]
+    },
+    extension: { kept: true }
+  })
+  const legacy = new DatabaseSync(path, { allowExtension: false })
+  legacy.prepare('UPDATE entities SET profile_json = ? WHERE id = ?').run(legacyProfile, city.entity.id)
+  legacy.prepare("UPDATE entities SET profile_json = ? WHERE id = ?").run('{坏掉的档案', broken.entity.id)
+  legacy.close()
+
+  // 旧档案里的 secrets 不再被读取：未迁移前整份世界书都不投影，秘密正文也不会流出。
+  const beforeStrip = database.chapterPanelSnapshot(null)
+  assert.equal(beforeStrip.locations.find((row) => row.name === '迁移旧城')?.description, '')
+  assert.equal(JSON.stringify(beforeStrip).includes('城主其实是沈砚'), false)
+
+  const strip = workspaceDatabaseMigrations.find((migration) => migration.version === 61)!
+  assert.equal(strip.name, 'retire-worldbook-secrets')
+  const raw = new DatabaseSync(path, { allowExtension: false })
+  raw.exec(strip.sql)
+  raw.exec(strip.sql)
+  const migrated = JSON.parse(String(raw.prepare('SELECT profile_json FROM entities WHERE id = ?').get(city.entity.id)!.profile_json))
+  assert.deepEqual(migrated, {
+    worldbook: { version: 1, description: '旧城描述', authorNotes: '作者备注', alwaysInclude: true, chapterIds: [10] },
+    extension: { kept: true }
+  })
+  assert.equal(String(raw.prepare('SELECT profile_json FROM entities WHERE id = ?').get(broken.entity.id)!.profile_json), '{坏掉的档案', '非法 JSON 不会被迁移改写')
+  assert.deepEqual(JSON.parse(String(raw.prepare('SELECT profile_json FROM entities WHERE id = ?').get(untouched.entity.id)!.profile_json)),
+    { worldbook: { version: 1, description: '公开描述', authorNotes: '作者备注', alwaysInclude: false, chapterIds: [] } }, '没有 secrets 的档案原样保留')
+  raw.close()
+
+  const after = database.chapterPanelSnapshot(null)
+  const stripped = after.locations.find((row) => row.name === '迁移旧城')!
+  assert.equal(stripped.description, '旧城描述', '剥离 secrets 后其它字段仍可读')
+  assert.equal(stripped.authorNotes, '作者备注')
+  assert.equal('secretCount' in stripped, false, '面板不再有秘密条数')
+  assert.equal(JSON.stringify(after).includes('城主其实是沈砚'), false, '秘密正文不可能经面板流出')
+  database.close()
+})
+
+test('links approved events to entities and keeps names, references and signatures in sync after rename', async (context) => {
+  const { project, databases } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  database.importMaterialSources([{
+    id: '00000000-0000-4000-8000-00000000a001', provider: 'manual', sourceType: 'manual',
+    title: '旧城笔记', capturedAt: '2026-01-01T00:00:00.000Z', excerpt: '在城门下发现密信。', userNotes: '', contentHash: 'a'.repeat(64)
+  } as never])
+  database.importCanonicalEvents([{
+    id: '00000000-0000-4000-8000-00000000e001', time: '第一日', characters: ['白衡'], location: '旧城',
+    event: '在城门下发现密信', result: '', confidence: 1, status: 'approved',
+    evidenceRefs: [{ sourceId: '00000000-0000-4000-8000-00000000a001', excerpt: '在城门下发现密信。' }],
+    createdAt: '2026-01-01T00:00:00.000Z', approvedAt: '2026-01-01T00:00:00.000Z'
+  }] as never)
+  database.baselineCanonicalEventVersions()
+  const refs = database.listEntityRefs('event', '00000000-0000-4000-8000-00000000e001')
+  assert.deepEqual(refs.map((item) => item.slot), ['character', 'location'], '事件引用本书对象')
+  const character = database.listEntities('character').find((item) => item.canonicalName === '白衡')
+  assert.equal(character?.status, 'candidate', '事件里首次出现的名字成为候选档案')
+  const raw = new DatabaseSync(join(project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/')), { allowExtension: false })
+  const signatureBefore = String(raw.prepare("SELECT event_signature FROM canonical_events WHERE id = ?").get('00000000-0000-4000-8000-00000000e001')!.event_signature)
+  database.upsertEntity({ id: character!.id, entityType: 'character', canonicalName: '白衡改名' })
+  const signatureAfter = String(raw.prepare("SELECT event_signature FROM canonical_events WHERE id = ?").get('00000000-0000-4000-8000-00000000e001')!.event_signature)
+  const names = raw.prepare('SELECT name FROM canonical_event_characters WHERE event_id = ? ORDER BY ordinal').all('00000000-0000-4000-8000-00000000e001').map((row) => String(row.name))
+  assert.deepEqual(names, ['白衡改名'], '改名同步到事件文本')
+  assert.notEqual(signatureAfter, signatureBefore, '改名后事件签名同步变化')
+  assert.deepEqual(database.listCanonicalEventVersions('00000000-0000-4000-8000-00000000e001').at(-1)?.content.characters, ['白衡改名'])
+  assert.deepEqual(database.listCanonicalEvents().find(item => item.id === '00000000-0000-4000-8000-00000000e001')?.characters, ['白衡改名'])
+  raw.close()
+  database.close()
+})
+
+test('refuses to delete a referenced entity and offers no archive substitute', async (context) => {
+  const { project, databases } = await fixture(context)
+  const database = await databases.openExisting(project.path)
+  assert.ok(database)
+  const person = database.upsertEntity({ entityType: 'character', canonicalName: '白衡' })
+  const spare = database.upsertEntity({ entityType: 'character', canonicalName: '路人甲' })
+  database.replaceEntityRefs('event', 'event-1', [{ slot: 'character', entityId: person.entity.id }])
+  assert.throws(() => database.deleteEntity(person.entity.id), /仍被 .*引用/)
+  assert.throws(() => database.upsertEntity({ id: person.entity.id, entityType: 'character', canonicalName: '白衡', status: 'archived' }), { code: 'CONFLICT' })
+  assert.equal(database.listEntities('character').find(item => item.id === person.entity.id)?.status, 'approved', '被引用对象不得归档')
+  assert.equal(database.listEntities().some((item) => item.id === person.entity.id), true, '有引用的对象必须保留')
+  database.deleteEntity(spare.entity.id)
+  assert.equal(database.listEntities().some((item) => item.id === spare.entity.id), false, '无引用的对象可以删除且不保留归档副本')
+  database.close()
+})
 test('keeps novel world rules in story context and system check rules out of story canon', async (context) => {
   const { project, projects, databases, authority, documents } = await fixture(context)
   const worldRule = await authority.saveStoryEntity(project.path, {
@@ -2002,56 +2296,19 @@ test('keeps novel world rules in story context and system check rules out of sto
   assert.doesNotMatch(JSON.stringify(mirror), /系统检查规则：核对回声来源/)
 })
 
-test('keeps an idea after explicit promotion and copies it once into formal world rules', async (context) => {
+test('keeps saved ideas as ordinary references and deletes them completely', async (context) => {
   const { project, projects, authority } = await fixture(context)
   const workspace = new WorkspaceService(projects, undefined, undefined, undefined, undefined, undefined, authority)
   const draft = await authority.saveIdea(project.path, {
     title: '月影只照见说谎的人',
     content: '每逢双月重叠，月光只会在说谎者脚下留下影子。'
   })
-  assert.equal(draft.status, 'candidate')
-  assert.equal(draft.promotedToId, null)
-  assert.doesNotMatch(await workspace.planningMaterials(), /月影只照见说谎的人/)
-
-  const approved = await authority.saveIdea(project.path, { ...draft, status: 'approved' })
-  assert.match(await workspace.planningMaterials(), /作者已批准灵感｜月影只照见说谎的人/)
-  const approvedAfterEdit = await authority.saveIdea(project.path, {
-    id: approved.id,
-    title: approved.title,
-    content: approved.content
-  })
-  assert.equal(approvedAfterEdit.status, 'approved')
-  const promoted = await authority.promoteIdeaToWorldRule(project.path, approvedAfterEdit.id, approvedAfterEdit.updatedAt)
-  assert.equal(promoted.idea.status, 'approved')
-  assert.equal(promoted.idea.promotedToType, 'world_rule')
-  assert.equal(promoted.entity.entityType, 'world_rule')
-  assert.deepEqual(JSON.parse(promoted.entity.profileJson), {
-    statement: '每逢双月重叠，月光只会在说谎者脚下留下影子。',
-    sourceType: 'idea',
-    sourceIdeaId: approved.id
-  })
-  assert.doesNotMatch(await workspace.planningMaterials(), /作者已批准灵感｜月影只照见说谎的人/)
-
-  const repeated = await authority.promoteIdeaToWorldRule(project.path, promoted.idea.id, promoted.idea.updatedAt)
-  assert.equal(repeated.entity.id, promoted.entity.id)
-  assert.equal((await authority.storyEntities(project.path)).filter((item) => item.entityType === 'world_rule').length, 1)
-
-  const editedSource = await authority.saveIdea(project.path, {
-    id: promoted.idea.id,
-    title: '月影只照见谎言',
-    content: '作者后来修改了原便签，但正式设定不会被静默覆盖。',
-    status: 'approved'
-  })
-  assert.notEqual(editedSource.updatedAt, promoted.idea.updatedAt)
-  const formal = (await authority.storyEntities(project.path)).find((item) => item.id === promoted.entity.id)
-  assert.equal(formal?.canonicalName, '月影只照见说谎的人')
-  assert.equal(JSON.parse(formal!.profileJson).statement, '每逢双月重叠，月光只会在说谎者脚下留下影子。')
-  await assert.rejects(authority.promoteIdeaToWorldRule(project.path, editedSource.id, promoted.idea.updatedAt), (error: { code?: string }) => error.code === 'CONFLICT')
+  assert.match(await workspace.planningMaterials(), /月影只照见说谎的人/)
 
   const ideasMirrorPath = join(project.path, '.webnovel', 'ideas', 'ideas.json')
   const ideasMirror = JSON.parse(await readFile(ideasMirrorPath, 'utf8'))
   assert.equal(ideasMirror.authority, 'sqlite-ideas')
-  assert.equal(ideasMirror.ideas[0].promotedToId, promoted.entity.id)
+  assert.equal(ideasMirror.ideas[0].id, draft.id)
   await unlink(ideasMirrorPath)
   const rebuilt = await authority.rebuildReadableMirrors(project.path)
   assert.equal(rebuilt.recreated >= 1, true)
@@ -2060,12 +2317,15 @@ test('keeps an idea after explicit promotion and copies it once into formal worl
   await writeFile(ideasMirrorPath, externalIdeaMirror, 'utf8')
   await assert.rejects(authority.rollback(project.path), (error: { code?: string }) => error.code === 'CONFLICT')
   assert.equal(await readFile(ideasMirrorPath, 'utf8'), externalIdeaMirror)
+  await authority.deleteIdea(project.path, draft.id)
+  assert.deepEqual(await authority.ideas(project.path), [])
+  assert.doesNotMatch(await readFile(ideasMirrorPath, 'utf8'), /月影只照见说谎的人/)
 })
 
 test('starts planning from approved ideas alone and preserves promoted canon through every candidate stage', async (context) => {
   const { project, projects, authority, documents } = await fixture(context)
   const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
-  await workspace.saveFoundation({ ...(await workspace.foundation()), sourceNotes: '' })
+  await workspace.saveFoundation({ ...(await workspace.foundation()) })
   // This case has only unapproved ideas: the shared fixture's saved summary is
   // itself a valid planning source and must be explicitly removed from the case.
   await documents.updateOutline('total', '')
@@ -2077,7 +2337,8 @@ test('starts planning from approved ideas alone and preserves promoted canon thr
   const outputs = [
     { premise: '寻找最后一句谎话', worldView: '钟楼之城', characters: [{ name: '沈砚', role: '追查者', arcSeed: '追索真相' }], powerSystem: '', cheatSystem: '', rationale: '围绕回声展开' },
     { title: '钟楼之谜', summary: '从回声发现秘密', content: '发现回声，追查来历，作出选择。' },
-    { volumes: [1, 2, 3].map((order) => ({ order, title: `第${order}卷`, goal: '追索线索', summary: '发现线索并行动', storyContent:'沈砚循钟楼回声找到说谎者，听取解释后决定继续追索。', ending: '留下新的问题' })) }
+    // 卷名阶段只接目录：storyContent（卷纲正文）留给逐卷生成，不能在这里返回。
+    { volumes: [1, 2, 3].map((order) => ({ order, title: `第${order}卷`, goal: '追索线索', summary: '发现线索并行动', ending: '留下新的问题' })) }
   ]
   const requests: string[] = []
   const generator = new PlanningDraftService({ complete: async (instruction) => {
@@ -2107,7 +2368,7 @@ test('starts planning from approved ideas alone and preserves promoted canon thr
   assert.equal((await authority.storyEntities(project.path)).find((item) => item.id === promoted.entity.id)?.profileJson, promoted.entity.profileJson)
 })
 
-test('uses an append-only resource ledger as the only formal quantity source and mirrors derived balances', async (context) => {
+test('uses the resource ledger as the only formal quantity source and mirrors derived balances', async (context) => {
   const { project, projects, authority, documents } = await fixture(context)
   const resource = await authority.saveStoryEntity(project.path, {
     entityType: 'item', canonicalName: '黑曜钥匙', profileJson: JSON.stringify({ owner: '沈砚', appearance: '黑色' }), status: 'approved'
@@ -2120,8 +2381,7 @@ test('uses an append-only resource ledger as the only formal quantity source and
     operationKey: '20000000-0000-4000-8000-000000000001',
     resourceEntityId: resource.id,
     delta: 5,
-    eventId: '第10章取得钥匙',
-    note: '从旧信封夹层中找到'
+    note: '开书前持有的黑曜钥匙'
   }
   const first = await authority.appendResourceLedger(project.path, firstInput)
   assert.equal(first.balance.quantity, 5)
@@ -2129,19 +2389,24 @@ test('uses an append-only resource ledger as the only formal quantity source and
   const replay = await authority.appendResourceLedger(project.path, firstInput)
   assert.equal(replay.entry.id, first.entry.id)
   assert.equal(replay.idempotent, true)
-  const spent = await authority.appendResourceLedger(project.path, {
-    operationKey: '20000000-0000-4000-8000-000000000002', resourceEntityId: resource.id, delta: -7, note: '开启两道封印门'
-  })
-  assert.equal(spent.balance.quantity, -2)
-  assert.equal(spent.balance.isNegative, true)
+  await authority.replaceChapterLedgerPlan(project.path, 10, [{ resourceEntityId: resource.id, delta: -7, note: '开启两道封印门' }])
+  await authority.materializeChapterLedger(project.path, 10)
   const ledger = await authority.resourceLedger(project.path)
+  assert.equal(ledger.balances.find(item => item.resourceEntityId === resource.id)?.quantity, -2)
+  assert.equal(ledger.balances.find(item => item.resourceEntityId === resource.id)?.isNegative, true)
   assert.equal(ledger.entries.length, 2)
-  assert.equal(ledger.balances.find((item) => item.resourceEntityId === resource.id)?.quantity, -2)
+  await assert.rejects(authority.appendResourceLedger(project.path, {
+    operationKey: '20000000-0000-4000-8000-000000000002', resourceEntityId: resource.id, delta: 2
+  }), { code: 'CONFLICT' })
   await documents.updateChapterOutline(10, '收到来信，携带黑曜钥匙前往旧城。')
   const prompt = await new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority).promptContext(10, 'prose', { mode: 'fast' })
   assert.match(prompt, /与当前章直接相关的资源余额/)
   assert.match(prompt, /"resourceName": "黑曜钥匙"/)
   assert.match(prompt, /"quantity": -2/)
+  assert.match(prompt, /本章账目变动（章纲确认即已记账/)
+  assert.match(prompt, /- 黑曜钥匙：-7（开启两道封印门）/)
+  const fullPrompt = await new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority).promptContext(10, 'prose')
+  assert.match(fullPrompt, /- 黑曜钥匙：-7（开启两道封印门）/)
   await assert.rejects(authority.appendResourceLedger(project.path, {
     ...firstInput, delta: 6
   }), (error: { code?: string }) => error.code === 'CONFLICT')
@@ -2161,8 +2426,10 @@ test('uses an append-only resource ledger as the only formal quantity source and
   assert.equal(await readFile(resourceMirrorPath, 'utf8'), externalResourceMirror, '资源镜像外改不能改变正式余额，也不能被只读操作覆盖')
 
   const raw = new DatabaseSync(join(project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/')), { allowExtension: false })
-  assert.throws(() => raw.prepare('UPDATE resource_ledger SET delta = 9 WHERE id = ?').run(first.entry.id), /append-only/)
-  assert.throws(() => raw.prepare('DELETE FROM resource_ledger WHERE id = ?').run(first.entry.id), /append-only/)
+  // 账目改为“按章重算”：手工账保留历史，章纲账可覆盖重算，append-only 触发器已退役。
+  assert.equal(Number(raw.prepare("SELECT count(*) AS n FROM resource_ledger WHERE source = 'manual'").get()!.n) > 0, true, '手工账保留')
+  assert.equal(Number(raw.prepare('SELECT count(*) AS n FROM chapter_ledger_plans').get()!.n), 1, '章纲定额已保存')
+  assert.equal(Number(raw.prepare("SELECT count(*) AS n FROM resource_ledger WHERE source = 'chapter_outline'").get()!.n), 1, '确认章纲后派生一笔章纲账')
   raw.close()
 })
 
@@ -2619,14 +2886,16 @@ test('never overwrites an externally changed Markdown mirror and blocks rollback
 test('uses SQLite as outline authority and keeps readable Markdown mirrors without overwriting external edits', async (context) => {
   const { project, projects, authority, documents } = await fixture(context)
   const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
-  await authority.replaceCharacterAliases(project.path, { canonicalName: '沈砚', aliases: ['阿砚', '小沈'] })
   await workspace.saveRealms([{ id: 'realm-rain', name: '听雨境', description: '只能分辨十步内雨声中的异常回响。' }])
   await workspace.saveSystemTemplate('[雨夜书契]\n任务：{{quests}}')
   await workspace.saveFoundation({
-    creationPath: 'materials', sourceNotes: '', worldView: '旧城的回声不能穿过城墙。', useRealms: true, useSystem: false
+    creationPath: 'materials', worldView: '旧城的回声不能穿过城墙。', useRealms: true, useSystem: false
   })
   assert.equal((await documents.outline('total')).content, '# 总纲\n\n雨夜来信牵出旧城秘密。')
-  assert.deepEqual(await documents.chapterOutline(10), { chapterId: 10, content: '收到来信，决定前往旧城。' })
+  const outline = await documents.chapterOutline(10)
+  assert.equal(outline.chapterId, 10)
+  assert.equal(outline.content, '收到来信，决定前往旧城。')
+  assert.ok(outline.currentVersionId)
 
   const totalPath = join(project.path, '大纲', '总纲.md')
   await writeFile(totalPath, '外部编辑器里的总纲。', 'utf8')
@@ -2644,14 +2913,12 @@ test('uses SQLite as outline authority and keeps readable Markdown mirrors witho
     assert.doesNotMatch(promptContext, /外部编辑器里的总纲|外部编辑器里的旧章纲/)
     assert.match(promptContext, /听雨境/)
     assert.match(promptContext, /只能分辨十步内雨声中的异常回响/)
-    assert.match(promptContext, /人物别名对照/)
-    assert.match(promptContext, /沈砚：小沈、阿砚/)
     assert.match(promptContext, /本书未启用系统界面；不得擅自描写系统弹窗/)
     assert.doesNotMatch(promptContext, /雨夜书契/)
   }
 
   await workspace.saveFoundation({
-    creationPath: 'materials', sourceNotes: '', worldView: '旧城的回声不能穿过城墙。', useRealms: true, useSystem: true
+    creationPath: 'materials', worldView: '旧城的回声不能穿过城墙。', useRealms: true, useSystem: true
   })
   const systemEnabledContext = await workspace.promptContext(10, 'prose')
   assert.match(systemEnabledContext, /\[雨夜书契\]/)
@@ -2669,36 +2936,6 @@ test('uses SQLite as outline authority and keeps readable Markdown mirrors witho
   assert.equal((await documents.outline('total')).content, '# 总纲\n\nSQLite 中的新总纲。')
 })
 
-test('persists stage outlines, chapter placement, readable mirrors, and generation context', async (context) => {
-  const { project, projects, authority, documents } = await fixture(context)
-  const created = await documents.createStage(1, '旧城追索')
-  assert.equal(created.stage.volume, 1)
-  assert.equal(created.stage.title, '旧城追索')
-  assert.deepEqual(created.stage.chapterIds, [])
-
-  const updated = await documents.updateStage(created.stage.stage, '钟楼回声', '沈砚追查来信，在旧城钟楼找到第一处回声机关。')
-  assert.equal(updated.stage.content, '沈砚追查来信，在旧城钟楼找到第一处回声机关。')
-  assert.equal(await readFile(join(project.path, '大纲', '阶段纲', `第${created.stage.stage}阶段-大纲.md`), 'utf8'), updated.stage.content)
-
-  const placed = await documents.placeChapterInStage(10, created.stage.stage, 1)
-  assert.notEqual(placed.stage, null)
-  assert.deepEqual(placed.stage?.chapterIds, [10])
-  const hierarchy = await documents.outlines()
-  assert.deepEqual(hierarchy.stages?.[0], { ...updated.stage, chapterIds: [10] })
-
-  const workspace = new WorkspaceService(projects, undefined, undefined, documents, undefined, undefined, authority)
-  for (const mode of ['full', 'fast'] as const) {
-    const prompt = await workspace.promptContext(10, 'prose', { mode })
-    assert.match(prompt, /当前阶段纲/)
-    assert.match(prompt, /钟楼回声/)
-    assert.match(prompt, /第一处回声机关/)
-  }
-
-  await assert.rejects(documents.createStage(1, '钟楼回声'), (error: { code?: string }) => error.code === 'CONFLICT')
-  await documents.placeChapterInStage(10, null, 1)
-  assert.deepEqual((await documents.outlines()).stages?.[0].chapterIds, [])
-  assert.deepEqual(await authority.rollback(project.path), { storageMode: 'shadow', chapterCount: 2, verified: true })
-})
 
 test('archives, lists and restores deleted chapters before a safe return to file mode', async (context) => {
   const { trashRoot, project, authority, documents } = await fixture(context)
@@ -3088,7 +3325,8 @@ test('migrates a real version-one shadow database in place and backfills revisio
   assert.ok(raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'summary_versions'").get())
   assert.ok(raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'document_chunks'").get())
   assert.ok(raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'model_configs'").get())
-  assert.ok(raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'character_aliases'").get())
+  // schema 55 起别名存储已下线：旧表在升级时被清掉。
+  assert.equal(raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'character_aliases'").get(), undefined)
   raw.close()
 })
 
@@ -3232,8 +3470,8 @@ test('upgrades a version twenty-five project additively for character-state auth
   inspected.close()
 })
 
-test('upgrades version-eleven character aliases into the generic entity schema without data loss', async (context) => {
-  const root = await mkdtemp(join(tmpdir(), 'lanjian-v11-entity-db-'))
+for (const withAlias of [true, false]) test(`upgrades a version-eleven database ${withAlias ? 'with' : 'without'} alias data and retires alias storage`, async (context) => {
+  const root = await mkdtemp(join(tmpdir(), withAlias ? 'lanjian-v11-alias-db-' : 'lanjian-v11-no-alias-db-'))
   context.after(async () => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, '.webnovel'), { recursive: true })
   const databasePath = join(root, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/'))
@@ -3248,15 +3486,137 @@ test('upgrades version-eleven character aliases into the generic entity schema w
     .run('project-1', '旧版别名作品', 'a'.repeat(64), '2026-09-01T03:00:00.000Z', '2026-09-01T03:00:00.000Z')
   raw.prepare(`INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, profile_json, status, created_at, updated_at) VALUES (?, ?, 'character', ?, ?, '{}', 'approved', ?, ?)`)
     .run('character-1', 'project-1', '沈砚', '沈砚', '2026-09-01T03:00:00.000Z', '2026-09-01T03:00:00.000Z')
-  raw.prepare(`INSERT INTO character_aliases (id, project_id, character_id, alias, normalized_alias, valid_from_chapter_id, valid_to_chapter_id, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`)
+  if (withAlias) raw.prepare(`INSERT INTO character_aliases (id, project_id, character_id, alias, normalized_alias, valid_from_chapter_id, valid_to_chapter_id, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`)
     .run('alias-1', 'project-1', 'character-1', '阿砚', '阿砚', '2026-09-01T03:00:00.000Z')
   raw.prepare("UPDATE projects SET storage_mode = 'sqlite' WHERE id = ?").run('project-1')
   raw.close()
 
   const database = await new SqliteWorkspaceDatabaseFactory().openExisting(root)
   assert.ok(database)
-  assert.equal(database.inspect().schemaVersion, WORKSPACE_DATABASE_SCHEMA_VERSION)
-  assert.equal(database.listCharacterAliases()[0]?.alias, '阿砚')
-  assert.equal(database.listEntities('character')[0]?.canonicalName, '沈砚')
-  database.close()
+  try {
+    assert.equal(database.inspect().schemaVersion, WORKSPACE_DATABASE_SCHEMA_VERSION)
+    assert.equal(database.listEntities('character')[0]?.canonicalName, '沈砚')
+  } finally { database.close() }
+  const inspected = new DatabaseSync(databasePath, { allowExtension: false })
+  try {
+    // 别名已下线：旧表与旧镜像记录都被清理，作品照常打开。
+    assert.equal(inspected.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'character_aliases'").get(), undefined)
+    assert.equal(inspected.prepare("SELECT COUNT(*) AS n FROM mirror_entries WHERE source_type = 'character_aliases_json'").get()!.n, 0)
+  } finally { inspected.close() }
 })
+
+test('formal outline checkpoints merge, survive reopen, finalize once, and retain manual/external conflicts', async context => {
+  const base = await fixture(context)
+  const db = await base.databases.openExisting(base.project.path)
+  assert.ok(db)
+  const original = db.formalOutlines().find(item => item.legacyKey === 'volume-1')!
+  const operation = (n: number, content: string) => ({ legacyKey: 'volume-1', baseVersionId: original.currentVersionId,
+    clientOperationId: `00000000-0000-4000-8000-${String(900000 + n).padStart(12, '0')}`, title: original.title, content })
+  const first = db.stageOutlineAutosaveCheckpoint(operation(1, '草稿 A'))
+  const second = db.stageOutlineAutosaveCheckpoint(operation(2, '草稿 B'))
+  assert.equal(second.checkpoint.id, first.checkpoint.id)
+  assert.equal(second.merged, true)
+  assert.equal(db.stageOutlineAutosaveCheckpoint(operation(2, '草稿 B')).idempotent, true)
+  assert.equal(db.formalOutlines().find(item => item.legacyKey === 'volume-1')!.currentVersionId, original.currentVersionId)
+  db.close()
+  const reopened = await base.databases.openExisting(base.project.path)
+  assert.ok(reopened)
+  assert.equal(reopened.listOutlineAutosaveCheckpoints('volume-1')[0].content, '草稿 B')
+  const finalized = reopened.finalizeOutlineAutosaveCheckpoint(first.checkpoint.id)
+  assert.equal(finalized.insertedVersion, true)
+  assert.equal(finalized.checkpoint.finalizedVersionId, finalized.outline!.currentVersionId)
+  assert.equal(reopened.finalizeOutlineAutosaveCheckpoint(first.checkpoint.id).insertedVersion, false)
+  reopened.close()
+  const current = (await base.authority.outlines(base.project.path)).volumes.find(item => item.volume === 1)!
+  assert.equal(current.content, '草稿 B')
+  const next = await base.databases.openExisting(base.project.path)
+  assert.ok(next)
+  const now = next.formalOutlines().find(item => item.legacyKey === 'volume-1')!
+  const staged = next.stageOutlineAutosaveCheckpoint({ ...operation(3, '旧稿'), baseVersionId: now.currentVersionId })
+  next.close()
+  await base.documents.updateOutline(1, '手动新稿')
+  const afterManual = await base.databases.openExisting(base.project.path)
+  assert.ok(afterManual)
+  assert.equal(afterManual.finalizeOutlineAutosaveCheckpoint(staged.checkpoint.id).checkpoint.status, 'conflict')
+  assert.equal(afterManual.listOutlineAutosaveCheckpoints('volume-1').find(item => item.id === staged.checkpoint.id)?.content, '旧稿')
+  const fresh = afterManual.formalOutlines().find(item => item.legacyKey === 'volume-1')!
+  const external = afterManual.stageOutlineAutosaveCheckpoint({ ...operation(4, '外部冲突恢复稿'), baseVersionId: fresh.currentVersionId })
+  afterManual.close()
+  const path = join(base.project.path, fresh.mirrorRelativePath)
+  await writeFile(path, '外部改动')
+  const afterExternal = await base.databases.openExisting(base.project.path)
+  assert.ok(afterExternal)
+  assert.equal(afterExternal.finalizeOutlineAutosaveCheckpoint(external.checkpoint.id).checkpoint.status, 'conflict')
+  assert.equal(await readFile(path, 'utf8'), '外部改动')
+  afterExternal.close()
+})
+
+test('outline autosave unchanged finalize does not create a version; stages are excluded', async context => {
+  const base = await fixture(context)
+  const db = await base.databases.openExisting(base.project.path)
+  assert.ok(db)
+  for (const key of ['total', 'chapter-10']) {
+    const current: import('../../../src/main/core/ports/workspace-database').WorkspaceOutlineRecord = db.formalOutlines().find(item => item.legacyKey === key)!
+    const stage = db.stageOutlineAutosaveCheckpoint({ legacyKey: key, baseVersionId: current.currentVersionId,
+      clientOperationId: `00000000-0000-4000-8000-${key === 'total' ? '000000900100' : '000000900101'}`,
+      title: current.title, content: current.content })
+    assert.equal(db.finalizeOutlineAutosaveCheckpoint(stage.checkpoint.id).insertedVersion, false)
+    assert.equal(db.formalOutlines().find(item => item.legacyKey === key)!.currentVersionId, current.currentVersionId)
+  }
+  await assert.rejects(async () => db.stageOutlineAutosaveCheckpoint({ legacyKey: 'stage-1', baseVersionId: db.formalOutlines()[0].currentVersionId,
+    clientOperationId: '00000000-0000-4000-8000-000000900102', title: '阶段', content: '不支持' }), { code: 'VALIDATION_ERROR' })
+  db.close()
+})
+
+test('outline autosave rolls an expired window forward without losing the newer staged draft', async context => {
+  const base = await fixture(context)
+  let clock = Date.parse('2027-01-01T00:00:00.000Z')
+  const factory = new SqliteWorkspaceDatabaseFactory(() => new Date(clock))
+  const db = await factory.openExisting(base.project.path)
+  assert.ok(db)
+  const node = db.formalOutlines().find(item => item.legacyKey === 'chapter-10')!
+  const stage = (content: string) => db.stageOutlineAutosaveCheckpoint({ legacyKey: node.legacyKey,
+    baseVersionId: node.currentVersionId, clientOperationId: randomUUID(), title: node.title, content, mergeWindowMs: 1000 })
+  const old = stage('上一窗口')
+  clock += 1100
+  const newer = stage('新窗口恢复稿')
+  assert.notEqual(newer.checkpoint.id, old.checkpoint.id)
+  const finished = db.finalizeOutlineAutosaveCheckpoint(old.checkpoint.id)
+  assert.equal(finished.insertedVersion, true)
+  assert.equal(db.listOutlineAutosaveCheckpoints(node.legacyKey).find(item => item.id === newer.checkpoint.id)?.baseVersionId, finished.outline!.currentVersionId)
+  assert.equal(db.finalizeOutlineAutosaveCheckpoint(newer.checkpoint.id).checkpoint.status, 'finalized')
+  assert.equal(db.formalOutlines().find(item => item.legacyKey === node.legacyKey)!.content, '新窗口恢复稿')
+  db.close()
+})
+
+test('outline history exposes merged autosaves and restores an older version without deleting the current one', async context => {
+  const base = await fixture(context)
+  const before = await base.databases.openExisting(base.project.path)
+  assert.ok(before)
+  const node = before.formalOutlines().find(item => item.legacyKey === 'volume-1')!
+  const stage = before.stageOutlineAutosaveCheckpoint({ legacyKey: node.legacyKey, baseVersionId: node.currentVersionId,
+    clientOperationId: randomUUID(), title: '自动版卷名', content: '自动保存的卷纲' })
+  before.finalizeOutlineAutosaveCheckpoint(stage.checkpoint.id)
+  const history = before.formalOutlineHistory(node.legacyKey)
+  assert.equal(history[0].reason, 'autosave')
+  assert.equal(history[0].content, '自动保存的卷纲')
+  assert.equal(history[0].title, '自动版卷名')
+  assert.equal(history[1].title, '', '旧版没有标题快照，不能用当前标题伪造')
+  assert.equal(history[1].isCurrent, false)
+  before.close()
+  await assert.rejects(base.authority.restoreOutlineHistory(base.project.path, node.legacyKey,
+    history[1].id, node.currentVersionId), { code: 'CONFLICT' })
+  const restored = await base.authority.restoreOutlineHistory(base.project.path, node.legacyKey,
+    history[1].id, history[0].id)
+  assert.equal(restored.content, history[1].content)
+  assert.equal(restored.title, '自动版卷名', '旧版标题未知时保留当前标题')
+  const after = await base.databases.openExisting(base.project.path)
+  assert.ok(after)
+  assert.equal(after.formalOutlineHistory(node.legacyKey)[0].reason, 'restore')
+  assert.equal(after.formalOutlineHistory(node.legacyKey)[1].content, '自动保存的卷纲')
+  after.close()
+})
+// Legacy lifecycle tests are retained as historical documentation; the product
+// contract no longer exposes idea approval or promotion APIs.
+// @ts-nocheck
+

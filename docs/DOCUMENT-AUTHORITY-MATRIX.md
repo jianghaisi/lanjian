@@ -1,6 +1,6 @@
 # 岚笺 V3 文档事实源矩阵
 
-更新：2026-09-09  
+更新：2026-11-01  
 用途：说明每类资料能决定什么、不能决定什么，以及冲突时向哪里回溯。本文是治理索引，不复制各文档正文。
 
 ## 1. 状态词
@@ -40,14 +40,17 @@
 | `docs/V2-GENERATION-TASK-INVENTORY.md` | 旧生成任务分类 | `legacy/superseded` | 不再作为 V3 任务类型或完成声明 |
 | `docs/V2-ADJUSTABLE-STARTING-SUGGESTIONS.md` | 旧可调建议与安全上限 | `legacy/superseded` | 数值不得直接进入 V3 产品行为 |
 
-## 4. V3 候选视觉资料
+## 4. 历史视觉资料（不得驱动当前 UI）
+
+2026-11-01 起，当前产品视觉方向由 `docs/PRODUCT-BASELINE.md` §6.1 定义：简洁、优雅、信息优先、避免重复与无用信息。旧视觉 Markdown、原型、截图及实现记录降为历史证据，不是 V3 候选默认值；新任务不得仅因这些文件存在或其内容曾被实现，就沿用旧纸面/空间风格。只有作者对具体 V3 UI 工作重新明确接纳的内容，才可在该任务范围内使用。
 
 | 路径 | 角色 | 状态 | 限制/替代关系 |
 | --- | --- | --- | --- |
-| `design-system/approved-2026-09-08/**` | 旧版作者原稿、加载视觉和实施证据 | `candidate-for-v3` | 只有 V3 UI 任务与作者重新验收后才能晋升 |
+| `design-system/approved-2026-09-08/**` | 旧版作者原稿、加载视觉和实施证据 | `legacy/superseded` | 仅保留追溯；不得作为当前默认风格或组件规范 |
 | `design-system/lanjian-novel-studio/**` | 早期工作台设计系统 | `legacy/superseded` | 不直接驱动 V3 |
-| `design-system/narrative-terminal/**` | 离线原型、截图与验证 | `candidate-for-v3` | 不是 V3 正式应用或端到端验收 |
+| `design-system/narrative-terminal/**` | 离线原型、截图与验证 | `legacy/superseded` | 仅保留历史证据；不是 V3 正式应用、默认视觉规范或端到端验收 |
 | `design-system/prototypes/**` | 更早期视觉探索 | `legacy/superseded` | 不直接驱动 V3 |
+| `research/spatial-ui/**`、`docs/research/*design*.md`、日期化 UI 精修/审计记录 | 旧视觉方向的研究与执行证据 | `legacy/superseded` | 只供历史追溯；不构成当前设计门禁、风格选项或默认实现提示 |
 | `design-system/legacy/**` | 集中保存已迁移的旧设计资料 | `legacy/superseded` | 只保留追溯价值；不得作为 approved 或 candidate 视觉入口 |
 
 ## 5. Trellis 任务处置
@@ -60,6 +63,7 @@
 | `.trellis/tasks/archive/2026-09/09-01-sqlite-readable-mirror-foundation` | 旧 SQLite/镜像任务 | `legacy/superseded` | 已归档；数据安全不变量由 V3 数据矩阵另行接纳 |
 | `.trellis/tasks/archive/2026-09/09-07-ui-rebuild-from-approved-images` | 旧 UI、桌宠、人物与地图任务 | `legacy/superseded` | 已归档；功能和视觉仍需 V3 任务验收 |
 | `.trellis/tasks/archive/2026-09/09-09-project-rebaseline` 及其归档子任务 | V3-0 重新基线治理与验收证据 | `task-scoped`（completed） | 只证明 V3-0 治理完成；不冒领候选产品能力 |
+| `.trellis/tasks/10-28-retire-stage-outlines` | 退役阶段纲并保留章节骨架的旧范围记录 | `task-scoped`（superseded） | 2026-10-29 被当前章节骨架退役方向取代；验收仅作历史证据，不再驱动实现 |
 
 归档任务位于 `.trellis/tasks/archive/`，默认是历史执行记录，不是当前产品权威。
 
@@ -123,7 +127,7 @@
 - `V2-COMPLETION-AUDIT-2026-09-04.md`：大型旧版完成度审计，不能覆盖 V3 路线。
 - `V2-ACCEPTANCE-HANDOFF-2026-09-07.md`：旧版作者体验交接证据，不能证明或阻塞 V3 验收。
 - `REFERENCE-AI-NOVEL-WRITER-2026-09-05.md`：外部参考研究，不是产品要求。
-- 特定作品的私有连续性核对清单与修订回执：保留在作者本地，不随源码上传，也不是全局产品事实。
+- `我家美少女都是怪物-前情连续性待确认清单-2026-09-06.md` 与 `continuity-repair-receipts-2026-09-06.json`：特定作品的隔离验收/待确认记录，不是全局产品事实。
 
 ## 7. 冲突处理与维护
 

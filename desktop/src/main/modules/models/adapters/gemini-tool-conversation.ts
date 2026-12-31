@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { rethrowModelTransport } from './model-service-errors'
 import { assertSuccessfulStop } from './provider-transport'
-import type { AiFunctionTool, AiToolMessage, AiToolStep } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool, AiToolMessage, AiToolStep, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import { decodeGeminiParts, geminiRecord, geminiToolInvalid as invalid, geminiToolLimits as limits, geminiVisibleText, validatedGeminiMessage, type GeminiToolPart } from '../../../../contracts/models/gemini-tool-content'
 
 /** Rebuild from durable history, including provider IDs/signatures after a restart. */
-export function geminiToolBody(messages: AiToolMessage[], tools: AiFunctionTool[], generationConfig: Record<string, unknown>) {
-  const system: string[] = [], contents: Array<{ role: 'user' | 'model'; parts: Array<GeminiToolPart | { functionResponse: Record<string, unknown> }> }> = []
+/** Rebuild from durable history, including provider IDs/signatures after a restart. */
+export function geminiToolBody(messages: AiToolMessage[], tools: AiFunctionTool[], generationConfig: Record<string, unknown>, image?: AssistantImageInput) {
+  const system: string[] = [], contents: Array<{ role: 'user' | 'model'; parts: Array<GeminiToolPart | { functionResponse: Record<string, unknown> } | { inlineData: { mimeType: string; data: string } }> }> = []
   const pending = new Map<string, NonNullable<GeminiToolPart['functionCall']>>()
   for (const message of messages) {
     if (message.providerContent) return invalid()
@@ -29,6 +30,15 @@ export function geminiToolBody(messages: AiToolMessage[], tools: AiFunctionTool[
       message.tool_calls.forEach((call, i) => pending.set(call.id, calls[i]))
       contents.push({ role: 'model', parts })
     } else contents.push({ role: message.role === 'assistant' ? 'model' : 'user', parts: message.geminiParts ? replayParts(message) : [{ text: message.content ?? '' }] })
+  }
+  // 附图只贴在最后一条纯文本 user 消息上：工具结果在 Gemini 里也是 user 角色，不能误贴。
+  if (image) {
+    for (let index = contents.length - 1; index >= 0; index -= 1) {
+      const entry = contents[index]
+      if (entry.role !== 'user' || entry.parts.some(part => !('text' in part))) continue
+      entry.parts.push({ inlineData: { mimeType: image.mimeType, data: image.dataBase64 } })
+      break
+    }
   }
   if (pending.size || !contents.length) return invalid()
   return {

@@ -1,33 +1,42 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { appearanceTuning } from './appearance-preferences'
+import {
+  applyThemePalette,
+  darkThemePaletteId,
+  defaultThemePaletteId,
+  themePaletteById,
+  themePalettes,
+  type ThemePaletteId
+} from './theme-palettes'
 
-export type ThemeChoice = 'system' | 'qingzhou' | 'xuanzhi' | 'moye'
-export type ResolvedTheme = Exclude<ThemeChoice, 'system'>
+/** The theme choice is the colour choice: every palette paints the whole application. */
+export type ThemeChoice = 'system' | ThemePaletteId
+export type ResolvedTheme = ThemePaletteId
 export const themeStorageKey = 'lanjian-theme'
 export const themeChoices: ReadonlyArray<{ id: ThemeChoice; label: string }> = [
   { id: 'system', label: '跟随系统' },
-  { id: 'qingzhou', label: '清昼' },
-  { id: 'xuanzhi', label: '宣纸' },
-  { id: 'moye', label: '墨夜' }
+  ...themePalettes.map(palette => ({ id: palette.id, label: palette.label }))
 ]
 
 export function normalizeTheme(value: unknown): ThemeChoice {
-  return themeChoices.find(item => item.id === value)?.id ?? 'qingzhou'
+  return themeChoices.find(item => item.id === value)?.id ?? defaultThemePaletteId
 }
 
 export function resolveTheme(choice: ThemeChoice, systemDark: boolean): ResolvedTheme {
-  return choice === 'system' ? (systemDark ? 'moye' : 'qingzhou') : choice
+  return choice === 'system' ? (systemDark ? darkThemePaletteId : defaultThemePaletteId) : choice
 }
 
 export function useThemePreferences() {
-  const choice = ref<ThemeChoice>('qingzhou')
+  const choice = ref<ThemeChoice>(defaultThemePaletteId)
   const error = ref('')
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   const systemDark = ref(media.matches)
   try { choice.value = normalizeTheme(localStorage.getItem(themeStorageKey)) } catch { /* Session theme still works without storage. */ }
   const resolved = computed(() => resolveTheme(choice.value, systemDark.value))
-  const stop = watch(resolved, value => {
-    document.documentElement.dataset.theme = value
-    document.documentElement.style.colorScheme = value === 'moye' ? 'dark' : 'light'
+  let appliedVars: Set<string> | undefined
+  // Palette + accent/brightness tuning repaint together, so one write owns every colour var.
+  const stop = watch([resolved, appearanceTuning], ([value, tuning]) => {
+    appliedVars = applyThemePalette(themePaletteById(value), document.documentElement, appliedVars, tuning)
   }, { immediate: true })
   const onSystemChange = (event: MediaQueryListEvent) => { systemDark.value = event.matches }
   const onStorage = (event: StorageEvent) => {

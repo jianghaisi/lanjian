@@ -22,8 +22,8 @@ onBeforeUnmount(() => { generation++; emit('ready', null) })
     <p v-if="loading" role="status">正在读取已配置的模型…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="preview">
-      <p v-if="!preview.defaults.template">{{ manual ? '不继承默认模型，可先手动写作。' : '尚未配置模型，可先手动写作。' }}</p>
-      <template v-else><p>自动使用已配置的写作模型，无需重新填写 API 和密钥。</p><dl v-if="preview.defaults.template.routingMode === 'perTask'"><template v-for="(label, task) in { outline: '总纲', chapterOutline: '章纲', prose: '正文', review: '审校' }" :key="task"><dt>{{ label }}</dt><dd>{{ preview.defaults.template.tasks[task].model }}</dd></template></dl><p v-else>统一模型：{{ preview.defaults.template.shared.model }}</p></template>
+      <p v-if="!preview.defaults.template">{{ manual ? '不使用 AI' : '未配置模型' }}</p>
+      <template v-else><dl v-if="preview.defaults.template.routingMode === 'perTask'"><template v-for="(label, task) in { outline: '总纲', chapterOutline: '章纲', prose: '正文', review: '审校' }" :key="task"><dt>{{ label }}</dt><dd>{{ preview.defaults.template.tasks[task].model }}</dd></template></dl><p v-else>统一模型：{{ preview.defaults.template.shared.model }}</p></template>
     </template>
     <label class="creation-manual-choice"><input v-model="manual" type="checkbox" :disabled="disabled || loading"><span>这本书暂不使用 AI</span></label>
   </section>

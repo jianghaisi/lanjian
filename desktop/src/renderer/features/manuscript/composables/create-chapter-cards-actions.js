@@ -2,39 +2,45 @@ import { isSameManuscriptDraft } from '../../../../contracts/manuscript/manuscri
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createManuscriptChapterCardsActions(ports) {
-  async function selectChapter(chapter, existingRequest = null, navigation = null, { deferWorkflow = false } = {}) {
-    if (!ports.worldMapWorkspace.canLeave() || !ports.current.value) return false
-    const request = existingRequest || ports.workspaceRequests.capture(ports.current.value)
-    if (!navigation) ports.invalidateOutlineRead()
-    const selectionGeneration = ++ports.chapterSelectionGeneration
-    const stillCurrent = () =>
-      ports.workspaceRequests.isCurrent(request, ports.current.value) &&
-      selectionGeneration === ports.chapterSelectionGeneration &&
-      (!navigation || navigation.isCurrent())
-    if (!(await ports.prepareOutlineLeave()) || !(await ports.flushPlannedChapterSave())) return false
-    if (!stillCurrent()) return false
-    if (ports.selectedId.value && ports.selectedId.value !== chapter.id && !(await ports.flushChapterSaveSafely()))
-      return false
-    if (!stillCurrent()) return false
-    const sourceDraft = ports.outlineDraftSnapshot()
-    const sourceManuscript = { title: ports.chapterTitle.value, content: ports.chapterContent.value }
-    const sourceEditor = ports.manuscriptEditor.value
-    const [selectedOutline, planning] = await Promise.all([
-      ports.desktop.chapterOutlines.get(chapter.id),
-      ports.desktop.chapters.getPlanning(chapter.id).catch(() => null)
-    ])
-    if (!stillCurrent()) return false
-    if (sourceEditor !== ports.manuscriptEditor.value) return false
-    await sourceEditor?.flush?.()
-    if (!stillCurrent() || sourceEditor !== ports.manuscriptEditor.value) return false
-    if (!isSameManuscriptDraft(sourceManuscript, { title: ports.chapterTitle.value, content: ports.chapterContent.value })) {
-      ports.notice('读取期间当前正文有新修改，已保留输入，请再次打开目标章节。')
-      return false
+  let backgroundProjectionTimer = null
+  const chapterMetaCache = new Map()
+
+  function clearBackgroundProjectionTimer() {
+    if (backgroundProjectionTimer !== null) {
+      clearTimeout(backgroundProjectionTimer)
+      backgroundProjectionTimer = null
     }
-    if (sourceDraft !== ports.outlineDraftSnapshot()) {
-      ports.notice('读取期间当前大纲有新修改，已保留草稿，请再次打开目标章节。')
-      return false
+  }
+
+  function rememberChapterMeta(bookPath, chapterId, outlineContent, planning) {
+    if (!bookPath || !chapterId) return
+    const key = `${bookPath}::${chapterId}`
+    if (chapterMetaCache.size >= 160 && !chapterMetaCache.has(key)) {
+      const oldest = chapterMetaCache.keys().next().value
+      if (oldest) chapterMetaCache.delete(oldest)
     }
+    chapterMetaCache.set(key, { outlineContent, planning })
+  }
+
+  function scheduleBackgroundProjection(chapter, request, selectionGeneration, deferWorkflow) {
+    clearBackgroundProjectionTimer()
+    backgroundProjectionTimer = setTimeout(() => {
+      backgroundProjectionTimer = null
+      if (
+        !ports.workspaceRequests.isCurrent(request, ports.current.value) ||
+        selectionGeneration !== ports.chapterSelectionGeneration ||
+        ports.selectedId.value !== chapter.id
+      ) {
+        return
+      }
+      void Promise.all([
+        deferWorkflow ? undefined : ports.refreshWorkflow(request),
+        ports.loadWritingAgentTasks(chapter.id, request, selectionGeneration)
+      ]).catch(() => undefined)
+    }, 140)
+  }
+
+  function applySelectedChapterState(chapter, outlineContent, planning, navigation) {
     ports.clearAutosaveTimer()
     ports.clearAutosaveFinalizeTimer()
     ports.activeAutosaveCheckpoint = null
@@ -59,10 +65,104 @@ export function createManuscriptChapterCardsActions(ports) {
     ports.manuscriptSaveError.value = null
     ports.manuscriptConflict.value = null
     ports.lastSavedAt.value = new Date()
-    ports.chapterOutline.value = selectedOutline.content
+    ports.chapterOutline.value = outlineContent
     ports.chapterPlanning.value = planning
     ports.lastSavedChapterOutline.value = ports.chapterOutline.value
     navigation?.commit()
+  }
+
+  async function selectChapter(
+    chapter,
+    existingRequest = null,
+    navigation = null,
+    { deferWorkflow = false, backgroundProjection = false } = {}
+  ) {
+    if (!ports.worldMapWorkspace.canLeave() || !ports.current.value) return false
+    if (
+      backgroundProjection &&
+      !navigation &&
+      !existingRequest &&
+      ports.selectedId.value === chapter.id &&
+      ports.active?.value === 'desk'
+    ) {
+      return true
+    }
+
+    const request = existingRequest || ports.workspaceRequests.capture(ports.current.value)
+    const bookPath = ports.current.value.path
+    if (!navigation) ports.invalidateOutlineRead()
+    clearBackgroundProjectionTimer()
+    const selectionGeneration = ++ports.chapterSelectionGeneration
+    const stillCurrent = () =>
+      ports.workspaceRequests.isCurrent(request, ports.current.value) &&
+      selectionGeneration === ports.chapterSelectionGeneration &&
+      (!navigation || navigation.isCurrent())
+
+    const leavingOutline = ports.active?.value === 'outline'
+    const manuscriptClean =
+      !ports.selectedId.value ||
+      ports.selectedId.value === chapter.id ||
+      (!ports.activeAutosaveCheckpoint &&
+        ports.saveState.value === 'saved' &&
+        isSameManuscriptDraft(ports.lastSavedChapter, {
+          title: ports.chapterTitle.value,
+          content: ports.chapterContent.value
+        }))
+
+    // Fast synchronous switch path for interactive prose browsing when current draft is clean!
+    if (backgroundProjection && !navigation && !leavingOutline && manuscriptClean) {
+      const cached = chapterMetaCache.get(`${bookPath}::${chapter.id}`)
+      applySelectedChapterState(chapter, cached?.outlineContent ?? '', cached?.planning ?? null, null)
+      void Promise.all([
+        ports.desktop.chapterOutlines.get(chapter.id),
+        ports.desktop.chapters.getPlanning(chapter.id).catch(() => null)
+      ])
+        .then(([selectedOutline, planning]) => {
+          rememberChapterMeta(bookPath, chapter.id, selectedOutline.content, planning)
+          if (!stillCurrent() || ports.selectedId.value !== chapter.id) return
+          if (ports.chapterOutline.value === ports.lastSavedChapterOutline.value) {
+            ports.chapterOutline.value = selectedOutline.content
+            ports.lastSavedChapterOutline.value = selectedOutline.content
+          }
+          ports.chapterPlanning.value = planning
+        })
+        .catch(() => undefined)
+      scheduleBackgroundProjection(chapter, request, selectionGeneration, deferWorkflow)
+      return true
+    }
+
+    if (!(await ports.prepareOutlineLeave()) || !(await ports.flushPlannedChapterSave())) return false
+    if (!stillCurrent()) return false
+    if (ports.selectedId.value && ports.selectedId.value !== chapter.id && !(await ports.flushChapterSaveSafely()))
+      return false
+    if (!stillCurrent()) return false
+    const sourceDraft = ports.outlineDraftSnapshot()
+    const sourceManuscript = { title: ports.chapterTitle.value, content: ports.chapterContent.value }
+    const sourceEditor = ports.manuscriptEditor.value
+    const [selectedOutline, planning] = await Promise.all([
+      ports.desktop.chapterOutlines.get(chapter.id),
+      ports.desktop.chapters.getPlanning(chapter.id).catch(() => null)
+    ])
+    rememberChapterMeta(bookPath, chapter.id, selectedOutline.content, planning)
+    if (!stillCurrent()) return false
+    if (sourceEditor !== ports.manuscriptEditor.value) return false
+    await sourceEditor?.flush?.()
+    if (!stillCurrent() || sourceEditor !== ports.manuscriptEditor.value) return false
+    if (!isSameManuscriptDraft(sourceManuscript, { title: ports.chapterTitle.value, content: ports.chapterContent.value })) {
+      ports.notice('读取期间当前正文有新修改，已保留输入，请再次打开目标章节。')
+      return false
+    }
+    if (sourceDraft !== ports.outlineDraftSnapshot()) {
+      ports.notice('读取期间当前大纲有新修改，已保留草稿，请再次打开目标章节。')
+      return false
+    }
+    applySelectedChapterState(chapter, selectedOutline.content, planning, navigation)
+
+    if (backgroundProjection) {
+      scheduleBackgroundProjection(chapter, request, selectionGeneration, deferWorkflow)
+      return stillCurrent() && ports.selectedId.value === chapter.id
+    }
+
     // Both projections are read-only and guarded by the same work-item and
     // chapter generations. Waiting for them together shortens first-open time
     // without allowing a stale reply to publish into a newer workspace.

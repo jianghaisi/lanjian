@@ -4,6 +4,14 @@ import type { PluginAuthoringApi } from './authoring'
 import type { PluginMarketplaceApi } from './marketplace'
 import type { BundledPluginsApi } from './bundled'
 import { decodeComposition, decodeCompositionPreview, decodePluginProvenance, type CompositionInput, type LibraryCompositionInput, type CompositionPreview, type PluginComposition, type PluginProvenance } from './contributions'
+import {
+  decodeDiscoverCatalogView,
+  decodePluginRegistryFeedEntry,
+  type DiscoverCatalogView,
+  type PluginRegistryFeedEntry,
+  type PluginRegistryFeedInput,
+  type PluginUrlInstallInput
+} from './discover-contracts'
 
 export const supportedPluginCapabilities = pluginSdkCapabilities
 export type PluginVersionView = { digest: string; manifest: PluginManifest; grants: string[]; installedAt: string }
@@ -31,6 +39,11 @@ export type WritingPluginsApi = PluginAuthoringApi & PluginMarketplaceApi & Bund
   previewComposition(input: CompositionInput): Promise<CompositionPreview>
   previewLibraryComposition(input: LibraryCompositionInput): Promise<CompositionPreview>
   applyComposition(planId: string): Promise<boolean>
+  discoverCatalog?(withBook: boolean): Promise<DiscoverCatalogView>
+  getRegistryFeeds?(): Promise<PluginRegistryFeedEntry[]>
+  saveRegistryFeeds?(feeds: PluginRegistryFeedInput[]): Promise<PluginRegistryFeedEntry[]>
+  refreshRegistryFeeds?(): Promise<DiscoverCatalogView>
+  previewUrlInstall?(input: PluginUrlInstallInput): Promise<PluginInstallPreview>
 }
 const revision = (v: unknown) => boundedInteger(v, 'revision', 0, Number.MAX_SAFE_INTEGER)
 const digest = (v: unknown) => { const s = requiredString(v, 'digest', 64); if (!/^[a-f0-9]{64}$/.test(s)) invalid('digest', '格式无效'); return s }
@@ -78,6 +91,11 @@ export const writingPluginResultDecoders = {
   'writing-plugins:list': decodePluginManagementView,
   'writing-plugins:choose-package': (v: unknown) => v === null ? null : uuid(v, 'token'),
   'writing-plugins:preview-install': decodePluginInstallPreview,
+  'writing-plugins:preview-url-install': decodePluginInstallPreview,
+  'writing-plugins:discover-catalog': decodeDiscoverCatalogView,
+  'writing-plugins:registry-feeds-get': (v: unknown) => list(v, 50, decodePluginRegistryFeedEntry),
+  'writing-plugins:registry-feeds-save': (v: unknown) => list(v, 50, decodePluginRegistryFeedEntry),
+  'writing-plugins:registry-feeds-refresh': decodeDiscoverCatalogView,
   'writing-plugins:preview-composition': decodeCompositionPreview,
   'writing-plugins:preview-library-composition': decodeCompositionPreview,
   ...Object.fromEntries(['install', 'set-enabled', 'set-book-enabled', 'select-version', 'uninstall', 'apply-composition'].map(name => [`writing-plugins:${name}`, success]))

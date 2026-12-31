@@ -5,6 +5,8 @@ import { decodeGroupView } from '../group-chat/group-chat'
 import { groupChatResults } from '../group-chat/group-chat'
 import { decodeParameterPolicy } from '../models/parameter-policy'
 import { localModelResultDecoders, isLocalConnection, isModelConnectionId } from '../models/local-model-contracts'
+import { mcpResultDecoders, toolBusResultDecoders } from '../mcp/tool-bus-contracts'
+import { voiceResultDecoders } from '../assistant/voice-contracts'
 import { decodeReceipt, reviewResultDecoders } from '../document-review/validation'
 import { annotationResultDecoders } from '../document-review/annotation-validation'
 import { revisionGenerationResultDecoders } from '../document-review/generation-validation'
@@ -30,7 +32,7 @@ import type {
   WorkspaceRestoreOpenResult
 } from '../index'
 import { workflowIpcValueDecoders } from './ipc-result-contracts'
-import { companionVoiceResultDecoders } from '../companion/companion-voice-contracts'
+
 import { importIpcValueDecoders } from '../app/ipc-import-result-contracts'
 import { planningIpcValueDecoders } from '../planning/ipc-planning-result-contracts'
 import { projectIpcValueDecoders } from '../app/ipc-project-result-contracts'
@@ -48,6 +50,7 @@ const valueDecoders: Readonly<Record<string, ValueDecoder>> = {
   ...inspirationIpcResults,
   ...groupChatResults,
   'group-chat:saveDraft': (v, p) => boolean(v, p),
+  'ai:dismiss-volume-plan-task': (v, p) => boolean(v, p),
   'group-chat:createBook': decodeGroupBookCreated, 'group-chat:prepareAdoption': decodeGroupAdoptionPreview, 'group-chat:adopt': decodeGroupView,
   ...reviewResultDecoders,
   ...annotationResultDecoders,
@@ -57,7 +60,27 @@ const valueDecoders: Readonly<Record<string, ValueDecoder>> = {
       const row = object(item, `${path}[${index}]`)
       for (const key of ['bookId', 'bookPath', 'bookTitle', 'taskId', 'kind', 'status']) boundedString(row[key], `${path}[${index}].${key}`, 32_767)
       if (row.chapterId !== undefined && (!Number.isSafeInteger(row.chapterId) || Number(row.chapterId) < 1)) fail(`${path}[${index}].chapterId`)
-      if (Object.keys(row).some(key => !['bookId', 'bookPath', 'bookTitle', 'taskId', 'kind', 'status', 'chapterId'].includes(key))) fail(path)
+      if (row.errorMessage !== undefined) boundedString(row.errorMessage, `${path}[${index}].errorMessage`, 2_000_000)
+      if (row.rawResult !== undefined) boundedString(row.rawResult, `${path}[${index}].rawResult`, 3_000_000)
+      if (row.diagnostic !== undefined) boundedString(row.diagnostic, `${path}[${index}].diagnostic`, 2_000)
+      if (row.progress !== undefined) {
+        const progress = object(row.progress, `${path}[${index}].progress`)
+        nonnegativeInteger(progress.completed, `${path}[${index}].progress.completed`)
+        nonnegativeInteger(progress.total, `${path}[${index}].progress.total`)
+        if (Number(progress.completed) > Number(progress.total)) fail(`${path}[${index}].progress.completed`)
+        boundedString(progress.message, `${path}[${index}].progress.message`, 100_000)
+      }
+      if (row.planning !== undefined) {
+        const planning = object(row.planning, `${path}[${index}].planning`)
+        literal(planning.kind, 'volume-plan', `${path}[${index}].planning.kind`)
+        array(planning.volumes, `${path}[${index}].planning.volumes`).forEach((volume, volumeIndex) => {
+          const item = object(volume, `${path}[${index}].planning.volumes[${volumeIndex}]`)
+          positiveInteger(item.order, `${path}[${index}].planning.volumes[${volumeIndex}].order`)
+          boundedString(item.title, `${path}[${index}].planning.volumes[${volumeIndex}].title`, 200)
+          boundedString(item.summary, `${path}[${index}].planning.volumes[${volumeIndex}].summary`, 8_000)
+        })
+      }
+      if (Object.keys(row).some(key => !['bookId', 'bookPath', 'bookTitle', 'taskId', 'kind', 'status', 'chapterId', 'errorMessage', 'rawResult', 'progress', 'planning', 'diagnostic'].includes(key))) fail(path)
     })
     return value
   },
@@ -67,7 +90,10 @@ const valueDecoders: Readonly<Record<string, ValueDecoder>> = {
   'model-connections:createProject': value => decodeModelCreationResult(value, v => projectSummary(v, 'project')),
   'model-connections:retryCreation': value => decodeModelCreationResult(value, v => projectSummary(v, 'project')),
   ...localModelResultDecoders,
-  ...companionVoiceResultDecoders,
+  ...toolBusResultDecoders,
+  ...mcpResultDecoders,
+  ...voiceResultDecoders,
+
   ...workflowIpcValueDecoders,
   ...importIpcValueDecoders,
   ...planningIpcValueDecoders,
@@ -278,8 +304,8 @@ export function validateIpcResponse(channel: string, response: unknown): IpcResp
   try {
     const decoder = valueDecoders[channel]
     return { ok: true, value: decoder ? decoder(envelope.value, 'value') : envelope.value }
-  } catch {
-    throw invalidResponse(channel)
+  } catch (error) {
+    throw invalidResponse(channel, error)
   }
 }
 
@@ -309,8 +335,8 @@ function ipcEnvelope(value: unknown, channel: string): IpcResponse<unknown> {
     }
     if (error.details !== undefined) dto.details = object(error.details, 'response.error.details')
     return { ok: false, error: dto }
-  } catch {
-    throw invalidResponse(channel)
+  } catch (error) {
+    throw invalidResponse(channel, error)
   }
 }
 
@@ -690,11 +716,12 @@ function fail(path: string): never {
   throw new TypeError(`Invalid IPC response at ${path}`)
 }
 
-function invalidResponse(channel: string): AppErrorDto {
+function invalidResponse(channel: string, cause?: unknown): AppErrorDto {
+  const reason = cause instanceof Error ? cause.message : ''
   return {
     code: 'INTERNAL_ERROR',
-    message: '应用内部返回的数据格式无效，已停止使用这份结果。请重试；若仍出现，请重新启动岚笺。',
+    message: '应用内部返回的数据格式无效，已停止使用这份结果。请在任务通知中查看失败通道和字段；若仍出现，请重新启动岚笺。',
     recoverable: true,
-    details: { channel }
+    details: { channel, ...(reason ? { reason: reason.slice(0, 1000) } : {}) }
   }
 }

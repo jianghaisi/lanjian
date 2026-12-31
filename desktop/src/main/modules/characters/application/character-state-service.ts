@@ -1,10 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { AppError } from '../../../core/errors/app-error'
-import { projectDirectory } from '../../../platform/storage/project-path'
 import type { Chapter, ChapterDraftProposal, CharacterDynamicChange, CharacterDynamicField, CharacterStateConflict, CharacterStateEvent, CharacterStateView, CharacterStableConflict, PlanningCharacterSeed, PlanningCharacterSeedPreview } from '../../../../contracts/index'
-import { writeJson } from '../../../platform/storage/json-store'
 
 export type CharacterEvidenceSource = {
   id: string
@@ -17,7 +13,6 @@ type FormalCharacterStatePort = {
   active(workItemId: string): Promise<boolean>
   characterStateReady(workItemId: string): Promise<boolean>
   characterState(workItemId: string): Promise<{ state: CharacterStateView; contentHash: string }>
-  importCharacterState(workItemId: string, state: CharacterStateView, observedMirrorHash?: string): Promise<CharacterStateView>
   replaceCharacterState(workItemId: string, expectedContentHash: string, state: CharacterStateView): Promise<CharacterStateView>
 }
 
@@ -310,50 +305,26 @@ export class CharacterStateService {
     })
   }
 
-  private async file(root: string): Promise<string> {
-    return projectDirectory(root, join(root, '.webnovel', 'story-state', 'characters.json'))
-  }
-
   private async read(root: string): Promise<CharacterStateView> {
-    if (this.formalStates && await this.formalStates.active(root)) {
-      if (!await this.formalStates.characterStateReady(root)) {
-        const legacy = await this.readLegacy(root)
-        const imported = await this.formalStates.importCharacterState(root, legacy.state, legacy.observedHash)
-        if (!validStore(imported, root)) throw invalidState()
-      }
-      const formal = await this.formalStates.characterState(root)
-      if (!validStore(formal.state, root)) throw invalidState()
-      const view = project(1, root, formal.state.anchors, formal.state.events, formal.state.pendingConflicts || [])
-      this.formalHashes.set(view, formal.contentHash)
-      return view
+    if (!this.formalStates || !await this.formalStates.active(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '人物状态需要 SQLite 正式数据源；当前作品尚未完成格式改造。', { recoverable: true })
     }
-    return (await this.readLegacy(root)).state
-  }
-
-  private async readLegacy(root: string): Promise<{ state: CharacterStateView; observedHash?: string }> {
-    let raw: string
-    try { raw = await readFile(await this.file(root), 'utf8') }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: project(1, root, [], [], []) }
-      throw error
+    if (!await this.formalStates.characterStateReady(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '人物状态尚未完成格式改造，请先执行一次性作品改造。', { recoverable: true })
     }
-    let value: unknown
-    try { value = JSON.parse(raw) }
-    catch { throw invalidState() }
-    if (!validStore(value, root)) throw invalidState()
-    return {
-      state: project(1, root, value.anchors, value.events, value.pendingConflicts || []),
-      observedHash: hash(raw)
-    }
+    const formal = await this.formalStates.characterState(root)
+    if (!validStore(formal.state, root)) throw invalidState()
+    const view = project(1, root, formal.state.anchors, formal.state.events, formal.state.pendingConflicts || [])
+    this.formalHashes.set(view, formal.contentHash)
+    return view
   }
 
   private async save(root: string, current: CharacterStateView, next: CharacterStateView): Promise<void> {
-    if (this.formalStates && await this.formalStates.active(root)) {
-      const expectedContentHash = this.formalHashes.get(current) || hash(JSON.stringify(current))
-      await this.formalStates.replaceCharacterState(root, expectedContentHash, next)
-      return
+    if (!this.formalStates || !await this.formalStates.active(root) || !await this.formalStates.characterStateReady(root)) {
+      throw new AppError('FEATURE_UNAVAILABLE', '人物状态需要先完成 SQLite 格式改造，未写入旧作品文件。', { recoverable: true })
     }
-    await writeJson(await this.file(root), next)
+    const expectedContentHash = this.formalHashes.get(current) || hash(JSON.stringify(current))
+    await this.formalStates.replaceCharacterState(root, expectedContentHash, next)
   }
 
   private async serializeMutation<T>(mutation: () => Promise<T>): Promise<T> {

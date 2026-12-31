@@ -153,7 +153,6 @@ test('event projection and operation results are deeply validated before rendere
   }), { receipt, mirror: { status: 'pending', issue: 'stale' } })
   assert.deepEqual(unwrapValidatedIpcResponse('events:operation-receipt', { ok: true, value: receipt }), receipt)
   assert.equal(unwrapValidatedIpcResponse('events:operation-receipt', { ok: true, value: null }), null)
-  assert.equal(unwrapValidatedIpcResponse('events:operation-cancel', { ok: true, value: true }), true)
 
   const migrationPreview = { previewId: migrationOperationId, fingerprint: hash, expiresAt: 1_800_000,
     summary: { rowCount: 1, referenceCount: 0, groupCount: 0, invalidRowCount: 0, blockedRowCount: 0,
@@ -192,7 +191,6 @@ test('event projection and operation results are deeply validated before rendere
     ['events:model-candidates-generate', { ...modelBatch, candidates: [{ ...modelBatch.candidates[0], id: 'forged:0' }] }],
     ['events:operation-commit', { receipt, mirror: { status: 'failed', issue: 'none' } }],
     ['events:operation-receipt', { ...receipt, kind: 'reorder' }],
-    ['events:operation-cancel', 'true'],
     ['events:migration-preview', { ...migrationPreview, requiredMirrorAcknowledgements: ['timeline', 'timeline'] }],
     ['events:migration-page', { ...page, nextOffset: 1 }],
     ['events:migration-review', { ...grant, displayOrderRowIndices: [0, 0] }],

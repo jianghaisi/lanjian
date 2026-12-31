@@ -106,7 +106,7 @@ test('discovers sibling works when a profile registered only one work without a 
   const userData = join(root, 'user-data')
   const settings = new SettingsStore(userData, codec)
   const projects = new ProjectService(settings)
-  const names = ['甲书', '乙书', '丙书', '丁书', '三千盏星灯，他们都叫我主公']
+  const names = ['甲书', '乙书', '丙书', '丁书', '3000个宗师，他们都叫我主公']
   const created = []
   for (const name of names) created.push((await projects.create({ parentPath: libraryRoot, name })).project)
   const saved = await settings.load()

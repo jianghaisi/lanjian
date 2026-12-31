@@ -161,12 +161,11 @@ test('concurrent A/B streaming survives focus changes; same task IDs cannot canc
   await data.projects.switch(data.project.path)
   const completed = await waitFor(service, first.id, 'succeeded')
   assert.equal(completed.turn?.workItemId, data.project.id)
-  assert.ok(completed.partial?.content.includes(data.project.path))
+  assert.equal(completed.partial, undefined)
   await data.projects.switch(second.path)
   const paused = await service.status(secondTask.id)
   assert.equal(paused.status, 'paused')
-  assert.ok(paused.partial?.content.includes(second.path))
-  assert.ok(!paused.partial?.content.includes(data.project.path))
+  assert.equal(paused.partial, undefined)
   assert.equal((await documents.chapter(1)).content, '旧句。')
 })
 
@@ -388,7 +387,7 @@ test('records the resolved SQLite model configuration identifier on a writing ta
   assert.equal(resolverCalls, 1)
 })
 
-test('persists cancellation and retries as a child run with a new attempt', async (context) => {
+test('drops unfinished text on cancellation and retries as a child run with a new attempt', async (context) => {
   let calls = 0
   let workItemId = ''
   const data = await fixture(context, async (_input, signal, _prepared, onDelta) => {
@@ -407,13 +406,23 @@ test('persists cancellation and retries as a child run with a new attempt', asyn
   const streaming = await waitFor(data.service, started.id, 'streaming')
   assert.ok((streaming.partial?.content.length || 0) > 500)
   assert.equal(streaming.contextPackage?.contextCount, 1)
+  const duringStream = await data.databases.openExisting(data.project.path)
+  assert.ok(duringStream)
+  try { assert.equal(duringStream.generationArtifactForTask(started.id, 'writing_agent_stream'), null) }
+  finally { duringStream.close() }
   await assert.rejects(data.service.start({ operationId: '00000000-0000-4000-8000-000000000020', request }), (error: { code?: string }) => error.code === 'CONFLICT')
   const cancelled = await data.service.cancel(started.id)
   assert.equal(cancelled.status, 'cancelled')
-  assert.equal(cancelled.partial?.content, streaming.partial?.content)
+  assert.equal(cancelled.partial, undefined)
+  const afterCancel = await data.databases.openExisting(data.project.path)
+  assert.ok(afterCancel)
+  try { assert.equal(afterCancel.generationArtifactForTask(started.id, 'writing_agent_stream'), null) }
+  finally { afterCancel.close() }
+  const restarted = new WritingAgentTaskService(data.runner, data.projects, data.databases)
+  assert.equal((await restarted.status(started.id)).partial, undefined)
+  assert.equal((await restarted.recent(1)).find(task => task.id === started.id)?.partial, undefined)
   await assert.rejects(data.service.decide({ taskId: started.id, decision: 'applied' }), (error: { code?: string }) => error.code === 'CONFLICT')
-  const discardedPartial = await data.service.decide({ taskId: started.id, decision: 'discarded' })
-  assert.equal(discardedPartial.partial?.status, 'discarded')
+  await assert.rejects(data.service.decide({ taskId: started.id, decision: 'discarded' }), (error: { code?: string }) => error.code === 'CONFLICT')
   const retried = await data.service.retry(started.id, '00000000-0000-4000-8000-000000000003')
   const completed = await waitFor(data.service, retried.id, 'succeeded')
   assert.equal(completed.attempt, 2)
@@ -423,9 +432,9 @@ test('persists cancellation and retries as a child run with a new attempt', asyn
   const deletable = await data.service.start({ operationId: '00000000-0000-4000-8000-000000000004', request })
   await waitFor(data.service, deletable.id, 'streaming')
   const cancelledForDeletion = await data.service.cancel(deletable.id)
-  assert.equal(cancelledForDeletion.partial?.status, 'partial')
+  assert.equal(cancelledForDeletion.partial, undefined)
   const dismissed = await data.service.dismiss(deletable.id)
-  assert.equal(dismissed.partial?.status, 'discarded')
+  assert.equal(dismissed.partial, undefined)
   assert.ok(!(await data.service.recent(1)).some((task) => task.id === deletable.id))
 })
 
@@ -517,7 +526,7 @@ test('rejects retry operation keys belonging to a different parent or request', 
   await assert.rejects(data.service.retry(second.id, mismatchedOperation), (error: { code?: string }) => error.code === 'CONFLICT')
 })
 
-test('persists a native pause and resumes as a traceable resuming child run', async (context) => {
+test('persists a native pause without preview text and resumes as a traceable resuming child run', async (context) => {
   let calls = 0
   let workItemId = ''
   const data = await fixture(context, async (_input, signal, _prepared, onDelta) => {
@@ -536,7 +545,7 @@ test('persists a native pause and resumes as a traceable resuming child run', as
   const streaming = await waitFor(data.service, started.id, 'streaming')
   const paused = await data.service.pause(started.id)
   assert.equal(paused.status, 'paused')
-  assert.equal(paused.partial?.content, streaming.partial?.content)
+  assert.equal(paused.partial, undefined)
 
   const database = await data.databases.openExisting(data.project.path)
   assert.ok(database)
@@ -547,7 +556,7 @@ test('persists a native pause and resumes as a traceable resuming child run', as
   } finally { database.close() }
 
   const restarted = new WritingAgentTaskService(data.runner, data.projects, data.databases)
-  assert.equal((await restarted.recent(1))[0].status, 'paused')
+  assert.equal((await restarted.recent(1))[0].partial, undefined)
   const operationId = '00000000-0000-4000-8000-000000000061'
   const resumed = await restarted.resume(started.id, operationId)
   assert.equal(resumed.status, 'resuming')
@@ -575,7 +584,7 @@ test('persists a native pause and resumes as a traceable resuming child run', as
   assert.equal(calls, 2)
 })
 
-test('flushes the final buffered stream fragment before marking a task cancelled', async (context) => {
+test('shows the latest stream fragment in memory and clears it when cancelled', async (context) => {
   let workItemId = ''
   let markBuffered!: () => void
   const buffered = new Promise<void>((resolve) => { markBuffered = resolve })
@@ -593,13 +602,13 @@ test('flushes the final buffered stream fragment before marking a task cancelled
   const started = await data.service.start({ operationId: '00000000-0000-4000-8000-000000000052', request })
   await buffered
   const beforeCancel = await data.service.status(started.id)
-  assert.equal(beforeCancel.partial?.content, '开头。')
+  assert.equal(beforeCancel.partial?.content, '开头。最后一小段。')
   const cancelled = await data.service.cancel(started.id)
   assert.equal(cancelled.status, 'cancelled')
-  assert.equal(cancelled.partial?.content, '开头。最后一小段。')
+  assert.equal(cancelled.partial, undefined)
 })
 
-for (const stage of ['context', 'partial', 'candidate', 'completion'] as const) {
+for (const stage of ['context', 'candidate', 'completion'] as const) {
   test(`a ${stage} storage failure preserves recovery evidence and allows explicit retry`, async context => {
     const marker = 'synthetic-private-sql-detail'
     const partial = '已收到且应保留的片段。'.repeat(70)
@@ -615,7 +624,6 @@ for (const stage of ['context', 'partial', 'candidate', 'completion'] as const) 
     const databasePath = join(data.project.path, ...WORKSPACE_DATABASE_RELATIVE_PATH.split('/'))
     const trigger = {
       context: 'BEFORE INSERT ON context_packages',
-      partial: "BEFORE UPDATE OF content ON generation_artifacts WHEN NEW.artifact_type = 'writing_agent_stream'",
       candidate: "BEFORE INSERT ON generation_artifacts WHEN NEW.artifact_type = 'writing_agent_turn'",
       completion: "BEFORE UPDATE OF status ON task_runs WHEN NEW.status = 'succeeded'"
     }[stage]
@@ -628,8 +636,7 @@ for (const stage of ['context', 'partial', 'candidate', 'completion'] as const) 
     assert.doesNotMatch(JSON.stringify(failed), new RegExp(marker))
     assert.equal(failed.artifact, undefined)
     assert.equal(failed.turn, undefined)
-    assert.equal(failed.partial?.content, stage === 'context' ? undefined : stage === 'partial' ? partial : partial + tail)
-    if (stage !== 'context') assert.equal(failed.partial?.status, 'partial')
+    assert.equal(failed.partial, undefined)
     assert.equal(calls, stage === 'context' ? 0 : 1)
     const stored = await data.databases.openExisting(data.project.path)
     assert.ok(stored)
@@ -686,7 +693,7 @@ for (const phase of ['preparing', 'streaming'] as const) {
     assert.equal(failed.error?.message, 'AI 任务未完成，请检查模型连接后重试。')
     assert.doesNotMatch(JSON.stringify(failed), new RegExp(marker))
     assert.equal(failed.artifact, undefined)
-    assert.equal(failed.partial?.content, phase === 'streaming' ? partial + tail : undefined)
+    assert.equal(failed.partial, undefined)
     assert.equal(prepareCalls, 1)
     assert.equal(modelCalls, phase === 'streaming' ? 1 : 0)
     const database = await data.databases.openExisting(data.project.path)
@@ -782,7 +789,7 @@ test('turns orphaned active rows into interrupted tasks and keeps their request 
   assert.equal((await waitFor(restarted, retry.id, 'succeeded')).attempt, 2)
 })
 
-test('native pause flushes buffered text and rejects late completion without changing the manuscript', async (context) => {
+test('native pause drops buffered text and rejects late completion without changing the manuscript', async (context) => {
   let release!: () => void
   let ready!: () => void
   let ended!: () => void
@@ -807,16 +814,16 @@ test('native pause flushes buffered text and rejects late completion without cha
   await buffered
   const paused = await data.service.pause(started.id)
   assert.equal(paused.status, 'paused')
-  assert.equal(paused.partial?.content, '开头。末尾。')
+  assert.equal(paused.partial, undefined)
   assert.equal((await data.service.pause(started.id)).status, 'paused')
   await assert.rejects(data.service.retry(started.id, randomUUID()), (error: { code?: string }) => error.code === 'CONFLICT')
   release()
   await providerEnded
   const stillPaused = await data.service.status(started.id)
   assert.equal(stillPaused.status, 'paused')
-  assert.equal(stillPaused.partial?.content, '开头。末尾。')
+  assert.equal(stillPaused.partial, undefined)
   assert.equal(stillPaused.artifact, undefined)
-  assert.equal((await data.service.decide({ taskId: started.id, decision: 'discarded' })).partial?.status, 'discarded')
+  await assert.rejects(data.service.decide({ taskId: started.id, decision: 'discarded' }), (error: { code?: string }) => error.code === 'CONFLICT')
   assert.equal((await data.service.cancel(started.id)).status, 'cancelled')
   await assert.rejects(data.service.resume(started.id, randomUUID()), (error: { code?: string }) => error.code === 'CONFLICT')
   assert.deepEqual(nonTaskDatabaseSnapshot(data.project.path), before)
@@ -859,8 +866,7 @@ for (const action of ['pause', 'cancel'] as const) {
     await abortChunk
     assert.equal(sourceSignal?.aborted, true)
     assert.equal(stopped.status, action === 'pause' ? 'paused' : 'cancelled')
-    assert.equal(stopped.partial?.content, content)
-    assert.equal(stopped.partial?.status, 'partial')
+    assert.equal(stopped.partial, undefined)
     assert.equal(stopped.artifact, undefined)
     assert.equal(stopped.turn, undefined)
     assert.equal(calls, 1)
@@ -874,7 +880,7 @@ for (const action of ['pause', 'cancel'] as const) {
     assert.deepEqual(await data.service.status(parent.id), stopped)
     assert.deepEqual(await data.service.status(child.id), completed)
     const restored = new WritingAgentTaskService(data.runner, data.projects, data.databases)
-    assert.deepEqual(await restored.status(parent.id), stopped)
+    assert.equal((await restored.status(parent.id)).partial, undefined)
     assert.deepEqual(await restored.status(child.id), completed)
     assert.equal(calls, 2)
     assert.deepEqual(nonTaskDatabaseSnapshot(data.project.path), before)

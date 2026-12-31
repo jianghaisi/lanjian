@@ -94,7 +94,7 @@ export async function runNarrativeTerminalSmoke(window: BrowserWindow, capturePa
   }
   const openSettings = async () => {
     await click('.activitybar [data-activity="settings"]')
-    await setValue('.settings-search input', '写作伙伴')
+    await setValue('.settings-search input', '看板娘')
     await click('[data-testid="settings-nav-companion"]')
     await waitFor(`document.querySelector('[data-testid="companion-settings"]')`, 'companion-settings')
   }

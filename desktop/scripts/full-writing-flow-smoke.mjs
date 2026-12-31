@@ -74,13 +74,13 @@ const capture = async (name, width, height, zoom) => {
 try {
   await start()
   await page.locator('[data-testid="create-work-item"]').click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('完整流程桌面验收')
+  await page.locator('input[placeholder="作品名"]').fill('完整流程桌面验收')
   await page.locator('input[placeholder="选择本地文件夹"]').evaluate((input, path) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, path)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }, parentPath)
   await page.locator('.create-book-modal footer .control-button.primary').click()
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
+  await page.getByTestId('book-home').waitFor()
   await openWriting()
   const initial = await page.evaluate(() => window.novelDesktop.workspace.getBookProfile())
   assert.equal(initial.chapterGenerationMode, 'reviewed')

@@ -260,7 +260,7 @@ export async function runWorkspaceDesignSmoke(window: BrowserWindow, capturePath
           const fullCatalogSearch = filteredRows.length===1&&filteredRows[0].textContent.includes('待删旧章');
           search.value = savedSearch; search.dispatchEvent(new Event('input',{bubbles:true})); await wait(100);
           const trashButton=document.querySelector('[data-testid="open-chapter-trash"]');
-          const rowDelete=document.querySelector('.chapter-row-delete');
+          const rowDelete=document.querySelector('[data-testid="chapter-tree-window"] .chapter-tree-row-shell');
           trashButton?.click();await wait(100);
           const trashSurface=document.querySelector('[data-testid="chapter-trash-list"]');
           const trashBack=document.querySelector('[data-testid="close-chapter-trash"]');
@@ -351,19 +351,26 @@ export async function runWorkspaceDesignSmoke(window: BrowserWindow, capturePath
       if (page === 'settings') {
         const categoryState = await window.webContents.executeJavaScript(`(()=>{const visible=e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;return {labels:Array.from(document.querySelectorAll('.settings-category-navigation button span')).map(e=>e.textContent.trim()),visibleSections:Array.from(document.querySelectorAll('.settings-category-sections .tree-item')).filter(visible).length};})()`)
         if (categoryState.labels.join('|') !== '常用|AI 与模型|写作|数据与备份|高级' || categoryState.visibleSections > 3) throw new Error('Settings categories are missing or still expose too many choices: ' + JSON.stringify(categoryState))
-        const searchState = await window.webContents.executeJavaScript(`(async()=>{const input=document.querySelector('.settings-search input');if(!input)return {ok:false};input.value='主题';input.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,80));const labels=Array.from(document.querySelectorAll('.settings-category-sections .tree-item')).map(e=>e.textContent.replace(/\\s+/g,' ').trim());document.querySelector('.settings-search button')?.click();return {ok:labels.length===1&&labels[0].includes('外观与版式'),labels};})()`)
+        const searchState = await window.webContents.executeJavaScript(`(async()=>{const input=document.querySelector('.settings-search input');if(!input)return {ok:false};input.value='主题';input.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,80));const labels=Array.from(document.querySelectorAll('.settings-category-sections .tree-item')).map(e=>e.textContent.replace(/\\s+/g,' ').trim());document.querySelector('.settings-search button')?.click();return {ok:labels.length===1&&labels[0].includes('外观与画面'),labels};})()`)
         if (!searchState.ok) throw new Error('Settings search did not find the interface theme setting: ' + JSON.stringify(searchState))
-        const categoryBySection: Record<string, string> = { connection: 'ai', routing: 'ai', context: 'ai', writing: 'writing', prompts: 'writing', project: 'data', trial: 'data', research: 'advanced', about: 'advanced' }
-        for (const section of ['connection', 'routing', 'context', 'writing', 'prompts', 'project', 'trial', 'research', 'about']) {
+        const categoryBySection: Record<string, string> = { connection: 'ai', routing: 'ai', context: 'ai', writing: 'writing', prompts: 'writing', project: 'data', trial: 'data', advanced: 'advanced' }
+        for (const section of ['connection', 'routing', 'context', 'writing', 'prompts', 'project', 'trial', 'advanced']) {
           const category = categoryBySection[section]
           await window.webContents.executeJavaScript(`(async()=>{
             document.querySelector('[data-testid="settings-category-${category}"]')?.click();
             await new Promise(r=>setTimeout(r,120));
-            const e=document.querySelector('[data-testid="settings-nav-${section}"]');
-            if(!e)throw new Error('Missing settings navigation: ${section}');
+            if('${section}'==='advanced'){
+              // 「高级」是单页分类：侧栏不再列单项子列表，两张卡片直接出现在同一页。
+              if(document.querySelector('[data-testid="settings-nav-advanced"]'))throw new Error('Single-page category still lists a sub-item');
+              if(!document.querySelector('[data-testid="settings-page-research"]')||!document.querySelector('[data-testid="settings-page-about"]'))throw new Error('Advanced page cards missing');
+              if(document.querySelector('.assistant-panel')?.getBoundingClientRect().width>0)throw new Error('Settings has assistant');
+              return;
+            }
+            const e=document.querySelector('[data-testid="settings-section-tab-${section}"]');
+            if(!e)throw new Error('Missing settings tab: ${section}');
             e.scrollIntoView({block:'nearest'});e.click();
             await new Promise(r=>setTimeout(r,350));
-            if(!document.querySelector('[data-testid="settings-nav-${section}"].selected'))throw new Error('Settings selection or navigation disappeared: ${section}');
+            if(e.getAttribute('aria-selected')!=='true')throw new Error('Settings tab selection disappeared: ${section}');
             if(document.querySelector('.assistant-panel')?.getBoundingClientRect().width>0)throw new Error('Settings has assistant');
             if('${section}'==='routing'){
               const choices=Array.from(document.querySelectorAll('.routing-choice button'));
@@ -375,7 +382,7 @@ export async function runWorkspaceDesignSmoke(window: BrowserWindow, capturePath
       }
     }
   }
-  await window.webContents.executeJavaScript(`(async()=>{document.querySelector('[data-testid="settings-category-common"]')?.click();await new Promise(r=>setTimeout(r,100));const e=document.querySelector('[data-testid="settings-nav-appearance"]');if(!e)throw new Error('Appearance navigation missing');e.click();for(let i=0;i<50&&!document.querySelector('[data-testid="theme-moye"]');i++)await new Promise(r=>setTimeout(r,100));if(document.querySelector('[data-testid="library-appearance-settings"]')||document.querySelector('[data-testid="loader-preferences"]')||document.querySelector('[data-testid="settings-page-appearance"]'))throw new Error('Duplicate appearance controls remain in project settings');})()`)
+  await window.webContents.executeJavaScript(`(async()=>{document.querySelector('[data-testid="settings-category-common"]')?.click();await new Promise(r=>setTimeout(r,100));const e=document.querySelector('[data-testid="settings-section-tab-appearance"]');if(!e)throw new Error('Appearance navigation missing');e.click();for(let i=0;i<50&&!document.querySelector('[data-testid="theme-moye"]');i++)await new Promise(r=>setTimeout(r,100));if(document.querySelector('[data-testid="library-appearance-settings"]')||document.querySelector('[data-testid="loader-preferences"]')||document.querySelector('[data-testid="settings-page-appearance"]'))throw new Error('Duplicate appearance controls remain in project settings');})()`)
   // Theme ids are tested through the actual radio UI, not by patching root CSS.
   const dark = await window.webContents.executeJavaScript(`(async()=>{const radio=document.querySelector('[data-testid="theme-moye"]');if(!radio)throw new Error('Dark theme radio not found');radio.click();await new Promise(r=>setTimeout(r,250));return document.documentElement.dataset.theme;})()`)
   if (dark !== 'moye') throw new Error('Dark theme did not apply')

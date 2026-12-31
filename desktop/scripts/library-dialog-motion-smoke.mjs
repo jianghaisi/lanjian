@@ -46,7 +46,7 @@ try {
   await page.reload(); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
   const create = page.getByTestId('create-work-item')
   const form = page.locator('.create-book-modal')
-  const name = page.getByPlaceholder('例如：灯火照长安')
+  const name = page.getByPlaceholder('作品名')
   async function settle(selector) {
     await page.locator(selector).evaluate(async e => { await Promise.allSettled(e.getAnimations({ subtree: true }).map(a => a.finished)) })
   }
@@ -106,7 +106,7 @@ try {
   await page.getByTestId('manuscript-input').waitFor(); await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' })
   const transfer = page.getByTestId('chapter-transfer-toggle')
   async function openImport() {
-    await transfer.click(); await page.getByTestId('continue-manuscript-files').click()
+    await transfer.click(); await page.getByTestId('import-manuscript-in-book').click()
     await page.locator('.txt-import-modal').waitFor(); await settle('.txt-import-backdrop')
   }
   await openImport()

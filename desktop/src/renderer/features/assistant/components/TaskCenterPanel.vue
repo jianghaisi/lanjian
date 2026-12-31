@@ -66,6 +66,9 @@ const timeLabel = (value) => new Intl.DateTimeFormat('zh-CN', { month: 'numeric'
         <div class="task-card-body">
           <header><div><b>{{ item.label }}</b><span v-if="item.chapterId">第 {{ item.chapterId }} 章</span></div><em :key="statusLabel(item)" class="task-status-label" :data-running="activeStatuses.has(item.status)"><i aria-hidden="true"><svg v-if="item.status === 'succeeded'" viewBox="0 0 12 12"><path d="M2 6l2.5 2.5L10 3" /></svg></i>{{ statusLabel(item) }}</em></header>
           <p>{{ item.detail }}</p>
+          <div v-if="item.progress" class="task-card-progress"><progress :value="item.progress.completed" :max="item.progress.total"></progress><span>{{ item.progress.completed }} / {{ item.progress.total }} · {{ item.progress.message }}</span></div>
+          <details v-if="item.rawResult"><summary>查看模型返回结果</summary><pre>{{ item.rawResult }}</pre></details>
+          <p v-if="item.planning?.volumes?.length" class="task-card-result-summary">已生成 {{ item.planning.volumes.length }} 卷候选</p>
           <small>{{ timeLabel(item.updatedAt) }}<span v-if="item.attempt > 1">第 {{ item.attempt }} 次</span></small>
           <details v-if="item.errorMessage"><summary>查看原因</summary><p>{{ item.errorMessage }}</p></details>
           <div class="task-card-actions">
@@ -77,7 +80,6 @@ const timeLabel = (value) => new Intl.DateTimeFormat('zh-CN', { month: 'numeric'
     <div v-if="!visibleItems.length" class="task-center-empty">
       <span aria-hidden="true">静</span>
       <b>{{ filter === 'all' ? '还没有任务记录' : '没有需要处理的任务' }}</b>
-      <p>写作、灵感、谋篇与重要变化提炼会统一出现在这里。</p>
     </div>
   </section>
 </template>
@@ -89,7 +91,7 @@ const timeLabel = (value) => new Intl.DateTimeFormat('zh-CN', { month: 'numeric'
 .task-center-list{position:relative}
 .task-record-leave-active{position:absolute;inset-inline:0;transition:opacity 160ms ease,transform 160ms ease;pointer-events:none}
 .task-record-leave-to{opacity:0;transform:translateY(-4px)}
-.task-status-label{display:inline-flex;align-items:center;gap:5px;animation:task-status-in 180ms ease-out}
+.task-status-label{display:inline-flex;align-items:center;gap:4px;animation:task-status-in 180ms ease-out}
 .task-center .task-card-body>header>.task-status-label{color:var(--color-jade,var(--jade));font-size:11px}
 .task-center :is(.is-paused,.is-failed,.is-interrupted) .task-card-body>header>.task-status-label{color:var(--color-danger,var(--cinnabar))}
 .task-center .is-continued .task-card-body>header>.task-status-label{color:var(--color-muted,var(--muted))}
@@ -97,7 +99,7 @@ const timeLabel = (value) => new Intl.DateTimeFormat('zh-CN', { month: 'numeric'
 .task-status-label i:empty:before{content:'';width:4px;height:4px;border:1px solid currentColor;border-radius:50%}
 .task-status-label[data-running=true] i:before{background:currentColor;animation:task-signal 1.6s ease-in-out infinite}
 .task-status-label svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-dasharray:14;animation:task-check 260ms ease-out}
-.task-refresh-mark{display:inline-block;margin-inline-end:5px}
+.task-refresh-mark{display:inline-block;margin-inline-end:4px}
 .task-center-refresh[aria-busy=true] .task-refresh-mark{animation:task-refresh .9s linear infinite}
 @keyframes task-status-in{from{opacity:0;translate:0 3px}to{opacity:1;translate:0 0}}
 @keyframes task-signal{50%{opacity:.35;scale:.8}}

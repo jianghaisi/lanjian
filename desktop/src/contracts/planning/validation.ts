@@ -3,7 +3,6 @@ import { invalid } from '../core/validation'
 export const planningLimits = {
   maxOutlineVolume: 10_000,
   maxOutlineLength: 2_000_000,
-  maxSourceNotesLength: 1_000_000,
   maxWorldViewLength: 1_000_000,
   maxTimelineEvents: 10_000,
   maxRealms: 1_000,

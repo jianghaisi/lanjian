@@ -1,12 +1,15 @@
 import type { DesktopApi } from '../contracts/index'
-import type { DesktopPetApi } from '../contracts/companion/desktop-pet'
-import type { CompanionVoiceApi } from '../contracts/companion/companion-voice-contracts'
-import type { CompanionSettingsApi } from '../contracts/companion/companion-settings'
-import type { CompanionAsrApi } from '../contracts/companion/companion-asr'
-import type { CompanionCareApi } from '../contracts/companion/companion-care'
+import type { WorkbenchRegistry } from './app/registry/workbench-registry'
+import type { NotificationStore } from './ui/feedback/notification-store'
 
 declare global {
-  interface Window { novelDesktop?: DesktopApi; desktopPet?: DesktopPetApi; petVoice?: CompanionVoiceApi; companionSettings?: CompanionSettingsApi; companionAsr?: CompanionAsrApi; companionCare?: CompanionCareApi }
+  interface Window {
+    novelDesktop?: DesktopApi
+    lanjianWorkbench?: {
+      registry: WorkbenchRegistry
+      notifications: NotificationStore
+    }
+  }
 }
 
 export {}

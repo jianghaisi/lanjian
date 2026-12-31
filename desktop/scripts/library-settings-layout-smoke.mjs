@@ -87,7 +87,7 @@ try {
     const actual = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
     assert.ok(Math.abs(actual.width - view.width / view.zoom) < 3 && Math.abs(actual.height - view.height / view.zoom) < 3, 'requested native size and zoom were applied')
     await capture(`${index}-top.png`)
-    for (const [step, selector] of [['top', '[data-testid="theme-settings"]'], ['appearance', '[data-testid="library-appearance-settings"]'], ['voice', '[data-testid="companion-voice-settings"]'], ['end', '[data-testid="library-global-models"]']]) {
+    for (const [step, selector] of [['top', '[data-testid="theme-settings"]'], ['voice', '[data-testid="companion-voice-settings"]'], ['end', '[data-testid="library-global-models"]']]) {
       await page.locator(selector).evaluate(node => node.scrollIntoView({ block: 'start' }))
       await page.waitForTimeout(250)
       const result = { view, step, ...await measure() }; results.push(result)
@@ -97,7 +97,7 @@ try {
         assert.ok(result.headerHit, 'close remains visible and hit-testable at every scroll depth')
         assert.equal(result.dialogScrollTop, 0, 'only the content body scrolls')
         assert.equal(result.overflow, false, 'no horizontal content overflow')
-        assert.equal(result.headings.length, 5, 'library keeps theme, artwork, voice, dialogue and loading')
+        assert.equal(result.headings.length, 4, 'library keeps theme, voice, dialogue and loading')
         assert.equal(await page.getByTestId('desktop-pet-settings').count(), 0, 'desktop controls belong to writing settings')
         assert.deepEqual(result.escapedControls, [], 'controls fit available dialog width')
         assert.ok(!/transparent|rgba|color\(/.test(result.background), 'dialog is fully opaque')

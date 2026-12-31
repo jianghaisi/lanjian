@@ -3,26 +3,21 @@ import ArchivePageHeader from '../../../ui/ArchivePageHeader.vue'
 import { genreCatalog } from '../../../../contracts/worldbuilding/genre-catalog'
 import BookDefinitionForm from './BookDefinitionForm.vue'
 import StudioIcon from '../../../ui/StudioIcon.vue'
-import FormalSkeletonAdoption from '../../planning/components/FormalSkeletonAdoption.vue'
-import ChapterEventPreview from '../../planning/components/ChapterEventPreview.vue'
-import { toRefs, ref, watch } from 'vue'
+import { toRefs } from 'vue'
+import { useWorkspace } from '../../../app/workspace-context'
 
-const props = defineProps({ scope: { type: Object, required: true } })
+const workspace = useWorkspace()
 const emit = defineEmits(['import-project'])
 const {
   active,
   adoptedPlanningVolumeCount,
   ai,
-  autosaveCheckpointDelaySeconds,
-  autosaveVersionIdleSeconds,
+  addCharacter,
   bookProfile,
   bookSubgenreOptions,
   busy,
   cancelAutomaticPlanning,
   cancelPlanningChapterDetail,
-  cancelPlanningChapterSkeleton,
-  characterAliasDraft,
-  characterAliasesLoaded,
   continuationAnalysis,
   continuationAreaLabels,
   continuationBlockedReason,
@@ -36,16 +31,13 @@ const {
   continuationSelectedVolumeReceipt,
   continuationVolumeTarget,
   discardPlanningProposal,
-  editCharacterAliases,
   generateContinuationAnalysis,
-  groupedCharacterAliases,
   handleBookGenreChange,
   legacyBookSubgenre,
   markPlanningChapterDetailEdited,
   markPlanningCharacterSeedsEdited,
   markPlanningCheatSystemEdited,
   markPlanningPowerSystemEdited,
-  markPlanningSkeletonEdited,
   markPlanningTotalEdited,
   markPlanningVolumeOutlineEdited,
   markPlanningVolumeStructureEdited,
@@ -64,6 +56,7 @@ const {
   openContinuationTotalOutlineAdoption,
   openContinuationVolumeOutlineAdoption,
   openContinuationWorldViewAdoption,
+  openChapterDetailTaskModal,
   openPlanningChapterDetailAdoption,
   openPlanningCharacterSeedAdoption,
   openPlanningCheatSystemAdoption,
@@ -85,57 +78,33 @@ const {
   planningDetailStatuses,
   planningDraft,
   planningDraftSaveState,
-  refreshJointChapterAdoption,
   planningFoundationAdoptedCount,
   planningFoundationReady,
   planningJob,
   planningMaterialsReady,
   planningRunning,
-  planningSkeletonRunning,
-  planningSkeletonStatus,
-  planningSkeletonVolumes,
   planningStageLabel,
+  planningStartState,
+  planningStartError,
   planningTotalConfirmed,
   planningVolumesConfirmed,
   preparationMode,
+  profileSavedAt,
+  profileSaveProgress,
   saveBookProfile,
+  removeCharacter,
+  updateCharacter,
   saveBookProfileAndContinue,
-  saveCharacterAliases,
   saveContinuationAnalysis,
   selectWorkspaceLeaf,
   startAutomaticPlanning,
-  resumeAutomaticPlanning,
-  inspectPlanningResult,
-  listPlanningHistory,
-  selectPlanningHistory,
   startPlanningChapterDetail,
-  startPlanningChapterSkeleton,
-  updatePlanningChapterDetailList,
-  updateSkeletonCharacters
-} = toRefs(props.scope)
-const recoveryHistory = ref([])
-watch(() => planningJob.value?.workItemId, () => { recoveryHistory.value = [] })
-async function openRecoveryHistory(event) {
-  if (!event.target.open) return
-  const owner = planningJob.value?.workItemId
-  const records = await listPlanningHistory.value()
-  if (planningJob.value?.workItemId === owner) recoveryHistory.value = records
-}
+  updatePlanningChapterDetailList
+} = toRefs(workspace)
 </script>
 
 <style scoped>
-.planning-progress { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.planning-progress > button { justify-self: start; max-width: 100%; }
-.planning-progress details { min-width: 0; max-width: 100%; }
-.planning-progress pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--sans); }
-.planning-recovery-history { padding-left: 18px; max-height: 180px; overflow: auto; }
-
-.profile-editor .planning-chapter-skeleton { color: var(--color-ink); background: var(--color-surface); }
-.profile-editor .planning-chapter-skeleton > header,
-.profile-editor .skeleton-volume > summary { color: var(--color-ink); background: var(--color-paper); border-color: var(--color-line); }
-.profile-editor .skeleton-volume > summary:hover { background: var(--color-surface); }
-.profile-editor .skeleton-volume > ol > li { background: var(--color-surface); }
-.profile-editor .planning-chapter-skeleton > header em { color: var(--color-jade); background: var(--color-surface); border-color: var(--color-line); }
+.profile-editor .planning-batch-hint { margin: 0; padding: 0 18px 12px; color: var(--color-muted); font-size: 12px; line-height: 1.7; }
 .profile-editor .planning-chapter-details,
 .profile-editor .detail-chapters,
 .profile-editor .detail-chapter > div { color: var(--color-ink); background: var(--color-surface); border-color: var(--color-line); }
@@ -146,20 +115,8 @@ async function openRecoveryHistory(event) {
 
 <template>
   <div class="profile-editor archive-page" :class="{ 'preparation-editor': active === 'preparation' }">
-    <ArchivePageHeader v-if="active === 'profile'" eyebrow="01 / BOOK DEFINITION · 作品档案" title="作品定义" description="设定题材、篇幅与全书约束。">
-      <button
-        v-if="!newProjectGuide"
-        class="control-button primary save-action"
-        type="button"
-        :disabled="busy"
-        @click="saveBookProfile"
-      >
-        <StudioIcon name="save" :size="16" />保存作品定义
-      </button>
-    </ArchivePageHeader>
-    <nav v-if="active === 'preparation' && preparationMode !== 'skeleton'" aria-label="筹备方式">
-      <button class="text-action" type="button" :disabled="busy" :aria-pressed="preparationMode === 'automatic'" data-testid="preparation-automatic" @click="preparationMode = 'automatic'">自动筹备</button>
-      <button class="text-action" type="button" :disabled="busy" :aria-pressed="preparationMode === 'continuation'" data-testid="preparation-continuation" @click="preparationMode = 'continuation'">旧稿接续</button>
+    <nav v-if="active === 'preparation' && preparationMode !== 'skeleton'" aria-label="筹备导航">
+      <button class="text-action preparation-return" type="button" data-testid="preparation-return-total" @click="selectWorkspaceLeaf('total-outline')"><StudioIcon name="undo" :size="15"/>返回总纲</button>
     </nav>
     <section
       v-if="active === 'profile' && newProjectGuide"
@@ -185,9 +142,8 @@ async function openRecoveryHistory(event) {
       </button>
     </section>
     <ArchivePageHeader v-if="active === 'preparation'" eyebrow="05 / STORY PLANNING · 创作工作稿"
-      :title="preparationMode === 'skeleton' ? '章节安排' : preparationMode === 'automatic' ? '创作筹备' : '旧稿接续'"
-      :description="preparationMode === 'skeleton' ? '按卷安排每章的核心事件、人物、地点与章末结果，再扩写详细章纲。' : preparationMode === 'automatic' ? '从素材整理可修改的候选。采用后，再到人物、世界观和大纲中复核。' : '逐项核对原文证据，决定哪些事实与设定可以接续。'">
-      <span class="candidate-safety-mark">候选工作区 · 采用后进入正式内容</span>
+      :title="preparationMode === 'skeleton' ? '详细章纲' : '旧稿接续'"
+      :description="preparationMode === 'skeleton' ? '卷纲确认后可直接分批生成详细章纲；每批按本书设置的一卷章数与单章字数自动处理，不需要手填批量。' : '逐项核对原文证据，决定哪些事实与设定可以接续。'">
     </ArchivePageHeader>
     <section
       v-if="active === 'preparation' && preparationMode === 'continuation' && !continuationBlockedReason && !continuationAnalysis"
@@ -554,102 +510,15 @@ async function openRecoveryHistory(event) {
     <BookDefinitionForm
       v-if="active === 'profile'"
       v-model="bookProfile"
-      v-model:aliases="characterAliasDraft"
-      v-model:checkpoint-seconds="autosaveCheckpointDelaySeconds"
-      v-model:version-seconds="autosaveVersionIdleSeconds"
-      :busy="busy"
       :genre-catalog="genreCatalog"
       :book-subgenre-options="bookSubgenreOptions"
       :legacy-book-subgenre="legacyBookSubgenre"
-      :character-aliases-loaded="characterAliasesLoaded"
-      :grouped-character-aliases="groupedCharacterAliases"
+      :save-progress="profileSaveProgress"
       @genre-change="handleBookGenreChange"
-      @edit-aliases="editCharacterAliases"
-      @save-aliases="saveCharacterAliases"
+      @save="saveBookProfile({ quiet: true })"
     />
-    <section v-if="active === 'profile' && !newProjectGuide" class="profile-next-step" data-testid="profile-next-step">
-      <div>
-        <span>下一步 · 素材 → 灵感便签</span><b>整理已有资料，或去采风。</b
-        ><details><summary>还没有素材？</summary><p>可以先记灵感，再补充资料。</p></details>
-      </div>
-      <button class="control-button primary" type="button" @click="selectWorkspaceLeaf('ideas')">
-        <span>前往素材</span><StudioIcon name="arrow" :size="15" />
-      </button>
-    </section>
-    <section
-      v-if="active === 'preparation' && preparationMode !== 'continuation'"
-      class="planning-run"
-      data-testid="planning-run"
-    >
-      <header>
-        <div>
-          <span>自动谋篇 · 候选工作区</span><b>从类别与素材，一次生成创作蓝图、总纲和卷纲</b
-          ><small>分三阶段生成；停止、失败或切换书稿都不会改写正式设定与大纲。</small>
-        </div>
-        <button
-          v-if="!planningRunning"
-          class="ink-action compact-search"
-          type="button"
-          data-testid="start-planning"
-          :disabled="busy || !planningMaterialsReady || !(ai.modelConfigured ?? ai.apiKeyConfigured)"
-          @click="startAutomaticPlanning"
-        >
-          <StudioIcon name="spark" :size="16" />{{ planningJob ? '重新生成' : '自动谋篇' }}
-        </button>
-        <button
-          v-else
-          class="text-action compact"
-          type="button"
-          data-testid="cancel-planning"
-          @click="cancelAutomaticPlanning()"
-        >
-          停止
-        </button>
-      </header>
-      <p
-        v-if="!planningRunning && (!planningMaterialsReady || !(ai.modelConfigured ?? ai.apiKeyConfigured))"
-        class="workspace-action-hint"
-        data-testid="planning-requirement-hint"
-      >
-        <span>{{
-          !planningMaterialsReady
-            ? '先补充作品素材，自动谋篇才有内容可以参考。'
-            : '尚未配置可用的模型接口；你仍可直接在谋篇中手写。'
-        }}</span
-        ><button class="control-button secondary compact" type="button" @click="openPlanningRequirement">
-          {{ !planningMaterialsReady ? '去整理素材' : '去设置接口' }}<StudioIcon name="arrow" :size="14" />
-        </button>
-      </p>
-      <div v-if="planningJob" class="planning-progress" :class="planningJob.status">
-        <div>
-          <b>{{ planningStageLabel }}</b
-          ><span>{{ planningJob.progress.completed }} / {{ planningJob.progress.total }}</span>
-        </div>
-        <progress :value="planningJob.progress.completed" :max="planningJob.progress.total"></progress>
-        <small>{{ planningJob.progress.message }}</small>
-        <p v-if="planningJob.error">{{ planningJob.error.message }}</p>
-        <template v-if="planningJob.status === 'failed' || planningJob.status === 'cancelled'">
-          <p v-if="planningJob.recovery">{{ planningJob.recovery.saved ? '阶段结果已保存，重启后仍可查看。' : '结果尚未可靠保存，请先复制或导出再退出。' }}</p>
-          <button v-if="planningJob.recovery?.saved && planningJob.recovery.action !== 'none'" class="control-button primary compact" type="button" :disabled="busy" data-testid="resume-planning" @click="resumeAutomaticPlanning">
-            {{ { review: '重新复核并继续', stage: '从本阶段重试', save: '重试保存' }[planningJob.recovery.action] }}
-          </button>
-          <small v-if="planningJob.recovery?.action === 'review' || planningJob.recovery?.action === 'stage'">继续会调用模型并产生相应费用；已通过的阶段和原结果会保留。</small>
-          <small v-if="planningJob.recovery?.action === 'save'">仅保存已完成的候选，不调用模型。</small>
-          <button class="text-action compact" type="button" @click="inspectPlanningResult()">查看候选与复核详情</button>
-          <button class="text-action compact" type="button" @click="inspectPlanningResult('copy')">复制结果</button>
-          <button class="text-action compact" type="button" @click="inspectPlanningResult('export')">导出结果</button>
-        </template>
-        <details v-if="planningJob.recovery && !planningRunning" @toggle="openRecoveryHistory">
-          <summary>查看本书谋篇记录</summary>
-          <ul class="planning-recovery-history"><li v-for="entry in recoveryHistory" :key="entry.id">
-            <button class="text-action compact" type="button" @click="selectPlanningHistory(entry.id)">{{ new Date(entry.startedAt).toLocaleString() }} · {{ { blueprint: '创作蓝图', totalOutline: '总纲', volumePlan: '卷纲' }[entry.stage] }} · {{ { failed: '未完成', cancelled: '已停止', completed: '已完成', running: '进行中' }[entry.status] }}</button>
-          </li></ul>
-        </details>
-        <details v-if="planningJob.rawResult" open><summary>候选与复核详情</summary><pre>{{ planningJob.rawResult }}</pre></details>
-      </div>
-    </section>
     <article
-      v-if="active === 'preparation' && preparationMode !== 'continuation' && planningDraft"
+      v-if="active === 'preparation' && preparationMode === 'automatic' && planningDraft"
       class="planning-proposal"
       data-testid="planning-proposal"
     >
@@ -715,46 +584,30 @@ async function openRecoveryHistory(event) {
         </li>
         <li
           :class="{
-            complete: Boolean(planningDraft.chapterSkeleton) && !planningSkeletonStatus.stale,
-            current: planningVolumesConfirmed && (!planningDraft.chapterSkeleton || planningSkeletonStatus.stale)
+            complete:
+              planningVolumesConfirmed &&
+              Boolean(planningDraft.chapterDetails?.length) &&
+              planningDraft.chapterDetails?.length === planningDraft.volumes.length &&
+              !nextPlanningDetailVolume,
+            current: planningVolumesConfirmed && Boolean(nextPlanningDetailVolume)
           }"
         >
           <i>4</i
           ><span
-            ><b>章节安排</b
-            ><small>{{
-              planningDraft.chapterSkeleton
-                ? planningSkeletonStatus.stale
-                  ? '上游变化，待重生成'
-                  : `${planningDraft.chapterSkeleton.chapters.length} 章已保存`
-                : planningVolumesConfirmed
-                  ? '可以按卷生成'
-                  : '等待卷纲确认'
-            }}</small></span
-          >
-        </li>
-        <li
-          :class="{
-            complete:
-              Boolean(planningDraft.chapterDetails?.length === planningDraft.volumes.length) &&
-              !nextPlanningDetailVolume,
-            current:
-              Boolean(planningDraft.chapterSkeleton) &&
-              !planningSkeletonStatus.stale &&
-              Boolean(nextPlanningDetailVolume)
-          }"
-        >
-          <i>5</i
-          ><span
             ><b>详细章纲</b
             ><small>{{
-              planningDraft.chapterDetails?.length
-                ? `${planningDraft.chapterDetails.length}/${planningDraft.volumes.length} 卷候选`
-                : '等待章节安排'
+              planningVolumesConfirmed
+                ? planningDraft.chapterDetails?.length
+                  ? `${planningDraft.chapterDetails.length}/${planningDraft.volumes.length} 卷候选`
+                  : '可以按卷分批生成'
+                : '等待卷纲确认'
             }}</small></span
           >
         </li>
       </ol>
+      <p class="planning-batch-hint" data-testid="planning-chapter-batch-hint">
+        卷纲确认后即可分批生成章纲：每批按本书设置的一卷章数与单章字数自动处理，不需要手填批量。
+      </p>
       <div class="workspace-action-hint planning-formal-outline-guide" data-testid="planning-formal-outline-guide">
         <div>
           <p v-if="!planningDraft.adoption?.totalOutline">下面的总纲仍是候选。先依次核对四项设定，再预览采用总纲；每一步都会展示本次要写入的内容。</p>
@@ -855,30 +708,13 @@ async function openRecoveryHistory(event) {
         >
           前往卷纲复核</button
         ><button
-          v-else-if="planningSkeletonRunning"
-          class="ink-action compact-search is-stopping"
-          type="button"
-          data-testid="cancel-chapter-skeleton"
-          @click="cancelPlanningChapterSkeleton"
-        >
-          <span>停止生成 · 不保留半套</span></button
-        ><button
-          v-else-if="!planningDraft.chapterSkeleton || planningSkeletonStatus.stale"
-          class="ink-action compact-search"
-          type="button"
-          data-testid="start-chapter-skeleton"
-          :disabled="planningDraftSaveState === 'error'"
-          @click="startPlanningChapterSkeleton"
-        >
-          {{ planningDraft.chapterSkeleton ? '重新生成全书章节安排' : '生成全书章节安排' }}</button
-        ><button
           v-else-if="planningDetailRunning"
           class="ink-action compact-search is-stopping"
           type="button"
           data-testid="cancel-chapter-detail"
-          @click="cancelPlanningChapterDetail"
+          @click="openChapterDetailTaskModal"
         >
-          停止第 {{ planningDetailJob.volume }} 卷生成</button
+          查看第 {{ planningDetailJob.volume }} 卷生成进度</button
         ><button
           v-else-if="nextPlanningDetailVolume"
           class="ink-action compact-search"
@@ -899,6 +735,7 @@ async function openRecoveryHistory(event) {
           预览采用第 {{ nextPlanningChapterDetailCandidate.chapter }} 章章纲</button
         ><span v-else class="planning-completion-note">详细章纲已逐章写入正式编辑区；请复核确认后再生成正文。</span>
       </footer>
+
 
       <section class="planning-blueprint">
         <div>
@@ -1049,9 +886,6 @@ async function openRecoveryHistory(event) {
                   >已写入正式章纲 · 待复核</em
                 >
               </summary>
-              <ChapterEventPreview :proposal-id="planningDraft.id" :work-item-id="planningDraft.workItemId"
-                :chapter-id="chapter.chapter" :candidate="planningDraft" :saved="planningDraftSaveState === 'saved'"
-                :disabled="planningDetailRunning || planningAdoptionBusy" @adopted="refreshJointChapterAdoption" />
               <label v-if="chapter.storyContent !== undefined">故事章纲<textarea v-assist-field="{ id: 'AppShell.chapter.storyContent', read: () => chapter.storyContent, write: value => { chapter.storyContent = String(value); markPlanningChapterDetailEdited(chapter.chapter) }, identity: () => chapter }" v-model="chapter.storyContent" :disabled="planningDetailRunning" @input="markPlanningChapterDetailEdited(chapter.chapter)" /></label>
               <details :open="chapter.storyContent === undefined"><summary>写作约束（单独核对）</summary>
               <div>
@@ -1212,20 +1046,6 @@ async function openRecoveryHistory(event) {
               v-model="volume.goal"
               @input="markPlanningVolumeOutlineEdited(volume.order)" /></label
           ><label
-            >本卷故事<textarea
-              v-assist-field="{
-                id: 'AppShell.volume.summary',
-                read: () => volume.storyContent ?? volume.summary,
-                write: (value) => {
-                  volume[volume.storyContent === undefined ? 'summary' : 'storyContent'] = String(value)
-                  markPlanningVolumeOutlineEdited(volume.order)
-                },
-                identity: () => volume
-              }"
-              v-model="volume[volume.storyContent === undefined ? 'summary' : 'storyContent']"
-              @input="markPlanningVolumeOutlineEdited(volume.order)"
-            ></textarea></label
-          ><label
             >卷末状态<textarea
               v-assist-field="{
                 id: 'AppShell.volume.ending',
@@ -1242,136 +1062,11 @@ async function openRecoveryHistory(event) {
           </label>
         </article>
       </section>
-      <section
-        v-if="planningDraft.chapterSkeleton"
-        class="planning-chapter-skeleton"
-        :class="{ stale: planningSkeletonStatus.stale }"
-        data-testid="chapter-skeleton-candidate"
-      >
-        <header>
-          <div>
-            <b>全书章节安排</b
-            ><small
-              >{{ planningDraft.chapterSkeleton.chapters.length }} 章 · 单章目标
-              {{ planningDraft.chapterSkeleton.targetWordsPerChapter }} 字 · 这里只定事件停点，不是详细章纲</small
-            >
-          </div>
-          <em>{{ planningSkeletonStatus.stale ? '上游已变化' : '候选已保存' }}</em>
-        </header>
-        <p v-if="planningSkeletonStatus.stale" class="skeleton-stale-note">
-          {{ planningSkeletonStatus.reason }}旧章节安排不会被删除，可在重新生成前保留比较。
-        </p>
-        <details
-          v-for="volume in planningSkeletonVolumes"
-          :key="volume.order"
-          class="skeleton-volume"
-          :open="volume.order === 1"
-        >
-          <summary>
-            <i>{{ String(volume.order).padStart(2, '0') }}</i
-            ><span
-              ><b>第 {{ volume.order }} 卷 · {{ volume.title }}</b
-              ><small>{{ volume.chapters.length }} 章 · {{ volume.goal }}</small></span
-            >
-          </summary>
-          <FormalSkeletonAdoption
-            :proposal-id="planningDraft.id" :work-item-id="planningDraft.workItemId" :volume="volume.order"
-            :candidate="volume.chapters" :saved="planningDraftSaveState === 'saved'"
-            :disabled="planningSkeletonRunning || planningAdoptionBusy"
-          />
-          <ol>
-            <li v-for="chapter in volume.chapters" :key="chapter.chapter">
-              <span class="skeleton-number">{{ String(chapter.chapter).padStart(3, '0') }}</span>
-              <label
-                >章名<input
-                  v-assist-field="{
-                    id: 'AppShell.chapter.title',
-                    read: () => chapter.title,
-                    write: (value) => {
-                      chapter.title = String(value)
-                      markPlanningSkeletonEdited()
-                    },
-                    identity: () => chapter
-                  }"
-                  v-model="chapter.title"
-                  :disabled="planningSkeletonRunning"
-                  @input="markPlanningSkeletonEdited"
-              /></label>
-              <label class="skeleton-event"
-                >核心事件<textarea
-                  v-assist-field="{
-                    id: 'AppShell.chapter.coreEvent',
-                    read: () => chapter.coreEvent,
-                    write: (value) => {
-                      chapter.coreEvent = String(value)
-                      markPlanningSkeletonEdited()
-                    },
-                    identity: () => chapter
-                  }"
-                  v-model="chapter.coreEvent"
-                  :disabled="planningSkeletonRunning"
-                  @input="markPlanningSkeletonEdited"
-                ></textarea>
-              </label>
-              <label
-                >人物<input
-                  v-assist-field="{
-                    id: 'AppShell.chapter.characters',
-                    read: () => chapter.characters.join('、'),
-                    write: (value) => updateSkeletonCharacters(chapter, String(value)),
-                    identity: () => chapter
-                  }"
-                  :value="chapter.characters.join('、')"
-                  :disabled="planningSkeletonRunning"
-                  @input="updateSkeletonCharacters(chapter, $event.target.value)"
-              /></label>
-              <label
-                >地点<input
-                  v-assist-field="{
-                    id: 'AppShell.chapter.location',
-                    read: () => chapter.location,
-                    write: (value) => {
-                      chapter.location = String(value)
-                      markPlanningSkeletonEdited()
-                    },
-                    identity: () => chapter
-                  }"
-                  v-model="chapter.location"
-                  :disabled="planningSkeletonRunning"
-                  @input="markPlanningSkeletonEdited"
-              /></label>
-              <label class="skeleton-result"
-                >章末结果<textarea
-                  v-assist-field="{
-                    id: 'AppShell.chapter.result',
-                    read: () => chapter.result,
-                    write: (value) => {
-                      chapter.result = String(value)
-                      markPlanningSkeletonEdited()
-                    },
-                    identity: () => chapter
-                  }"
-                  v-model="chapter.result"
-                  :disabled="planningSkeletonRunning"
-                  @input="markPlanningSkeletonEdited"
-                ></textarea>
-              </label>
-            </li>
-          </ol>
-        </details>
-      </section>
-
     </article>
   </div>
 </template>
 
 <style scoped>
-.planning-progress { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.planning-progress > button { justify-self: start; max-width: 100%; }
-.planning-progress details { min-width: 0; max-width: 100%; }
-.planning-progress pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--sans); }
-.planning-recovery-history { padding-left: 18px; max-height: 180px; overflow: auto; }
-
 .planning-proposal > .planning-formal-outline-guide { margin: 0; padding: 12px 18px; border-top: 0; }
 .planning-formal-outline-guide p { margin: 0 0 8px; }
 .planning-proposal > footer { flex-wrap: wrap; border-bottom: 1px solid var(--line); }

@@ -24,7 +24,6 @@ export function createLibraryState(ports) {
 
   const txtPreview = ref(null)
 
-  const txtMaterialPreview = ref(null)
 
   const importManifest = ref(null)
 
@@ -228,7 +227,6 @@ export function createLibraryState(ports) {
     recentlyTrashedProject,
     txtImportEntry,
     txtPreview,
-    txtMaterialPreview,
     importManifest,
     manifestRoles,
     manifestChapterSelections,

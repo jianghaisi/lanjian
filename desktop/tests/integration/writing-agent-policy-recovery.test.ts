@@ -161,17 +161,19 @@ test('actual installed ZIP and SQLite retry after reopening retain original meth
   assert.equal((await f.documents.chapter(1)).content, request.currentDraft)
 })
 
-test('pause, restart and explicit resume preserve pre-stop partial and original policy, with zero automatic resend', async t => {
+test('pause and restart discard unfinished preview while explicit resume preserves original policy without automatic resend', async t => {
   const f = await fixture(t); let entered!: () => void
   const waiting = new Promise<void>(r => { entered = r })
   f.respond(async input => { await input.onDelta?.('只读问题分析。', '只读问题分析。'); entered(); await new Promise<void>(r => input.signal?.addEventListener('abort', () => r(), { once: true })); throw new DOMException('stopped', 'AbortError') })
   const task = await f.service.start({ request, operationId: randomUUID() }); await waiting
-  const parent = await f.service.pause(task.id); assert.equal(parent.partial?.content, '只读问题分析。')
+  assert.equal((await f.service.status(task.id)).partial?.content, '只读问题分析。')
+  const parent = await f.service.pause(task.id); assert.equal(parent.partial, undefined)
   await f.select([]); const { service } = f.reopen(); await service.status(task.id); assert.equal(f.calls.length, 1)
   f.respond(async () => '本次检索未找到足够依据。')
   const child = await service.resume(task.id, randomUUID()); await finished(service, child.id)
   assert.equal(f.captures(), 1); assert.match(JSON.stringify(f.calls[1].messages), /ORIGINAL_work-query.md/)
-  assert.equal((await service.status(task.id)).partial?.content, parent.partial?.content)
+  assert.equal((await service.status(task.id)).partial, undefined)
+  assert.equal(f.db.generationArtifactForTask(task.id, 'writing_agent_stream'), null)
   assert.equal((await f.documents.chapter(1)).content, request.currentDraft)
 })
 

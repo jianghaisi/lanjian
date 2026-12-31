@@ -38,7 +38,7 @@ test('planning and worldbuilding candidate services receive optional plugin sour
   const source={id:'style',sourceType:'writing-plugin',sourceId:'author/style',sourceVersion:'1/digest/2',content:'插件参考：古典克制',authority:'optional',untrusted:true}
   type PlanningArgs=ConstructorParameters<typeof PlanningDraftService>
   const profile={genre:'仙侠',targetWords:100000} as Awaited<ReturnType<PlanningArgs[1]['bookProfile']>>
-  const foundation={creationPath:'materials' as const,sourceNotes:'原素材',worldView:'原事实',useRealms:false,useSystem:false}
+  const foundation={creationPath:'materials' as const,worldView:'原事实',useRealms:false,useSystem:false}
   const parent={projectFingerprint:'a'.repeat(64),key:'total',kind:'summary' as const,title:'原纲',content:'原父级',revision:'b'.repeat(64)}
   let planningContext='', foundationContext=''
   const planner=new PlanningDraftService({complete:async(_i,_d,context)=>{if(_i.startsWith('复核下方完整候选'))return {content:'{"issues":[]}'};planningContext=context!;return {content:JSON.stringify({children:[{title:'子卷',content:'保留原事实',events:[{time:'翌日',characters:['主角'],location:'山门',event:'追查线索'}]}]})}}},{bookProfile:async()=>profile,foundation:async()=>foundation,planningOutline:async()=>parent},undefined,undefined,async()=>[source])
@@ -84,3 +84,4 @@ test('selected checker/template/workflow/reference use actual VM, locked paramet
   assert.ok(restored.budget.snapshot().calls>d.budget.snapshot().calls)
   assert.equal((await manager.captureComposition('book-a')).composition.entries.find(e=>e.contributionId==='workflow')!.params.voice,'新组合')
 })
+

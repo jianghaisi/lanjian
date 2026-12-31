@@ -82,7 +82,12 @@ export function registerAssistantRuns(ipc: IpcRegistrar, ports: { projects: Proj
     },
     async cancelHandoff(record) {
       const handoff = record.view.handoff
-      if (handoff?.result.kind === 'field') await fields.cancel(handoff.result.task!.id, record.view.workItemId)
+      if (handoff?.result.kind === 'field') {
+        const task = await fields.cancel(handoff.result.task!.id, record.view.workItemId)
+        // Return the acknowledged child state with the cancelled parent so the
+        // renderer cannot restore the stale "preparing" snapshot.
+        handoff.result = { ...handoff.result, task }
+      }
       if (handoff?.result.kind === 'prose') {
         const task = handoff.taskId ? await ports.writing.status(handoff.taskId) : await ports.writing.byOperation(handoff.id)
         if (task && ['queued', 'resuming', 'preparing', 'running', 'streaming', 'paused'].includes(task.status)) await ports.writing.cancel(task.id)

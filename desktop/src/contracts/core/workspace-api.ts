@@ -1,5 +1,6 @@
 import type { WorkflowStatus, WorkspaceBootstrapIssue, WorkspaceBootstrapProjection } from '../library/types'
 import type { WorkspaceLoadCheckInput, WorkspaceLoadCheckResult } from '../library/types'
+import type { AutomationLevel, AutomationRunInput, AutomationRunResult, AutomationSettings } from '../planning/automation'
 import type {
   ContextBudgetPreferences,
   ContextChapterSummaryView,
@@ -13,6 +14,9 @@ import type {
   CheatSystemData,
   FoundationData,
   FoundationDraftProposal,
+  FoundationDraftSection,
+  FoundationGenerationPreview,
+  FoundationSectionDraft,
   FoundationStatus,
   PowerSystemData,
   RealmLevel
@@ -38,7 +42,9 @@ import type {
   ResourceLedgerEntryView,
   ResourceLedgerView,
   StoryEntityRelationView,
-  StoryEntityView
+  StoryEntityRefView,
+  StoryEntityView,
+  WorkspaceChapterPanelSnapshotView
 } from '../characters/types'
 import type {
   IdeaGenerationInput,
@@ -63,6 +69,9 @@ export type DesktopWorkspaceApi = {
   getContextBudgetPreferences: () => Promise<ContextBudgetPreferences>
   saveContextBudgetPreferences: (data: ContextBudgetPreferences) => Promise<ContextBudgetPreferences>
   generateFoundationDraft: () => Promise<FoundationDraftProposal>
+  generateFoundationSection: (section: FoundationDraftSection, mode?: 'replace' | 'append', operationId?: string) => Promise<FoundationSectionDraft>
+  cancelFoundationSection: (operationId: string) => Promise<boolean>
+  getFoundationGenerationPreview: (operationId: string) => Promise<FoundationGenerationPreview | null>
   getFoundation: () => Promise<FoundationData>
   saveFoundation: (data: FoundationData) => Promise<FoundationData>
   getFoundationStatus: (chapterId?: number) => Promise<FoundationStatus>
@@ -87,12 +96,20 @@ export type DesktopWorkspaceApi = {
   retryFactExtraction: (jobId: string, operationId: string) => Promise<FactExtractionJob>
   listFactExtractionJobs: (chapterId?: number) => Promise<FactExtractionJob[]>
   approvedFactsBefore: (chapterId: number) => Promise<ApprovedFactView[]>
-  listCharacterAliases: () => Promise<Array<{ characterId: string; canonicalName: string; alias: string }>>
-  replaceCharacterAliases: (input: {
-    canonicalName: string
-    aliases: string[]
-  }) => Promise<Array<{ characterId: string; canonicalName: string; alias: string }>>
   listStoryEntities: () => Promise<StoryEntityView[]>
+  deleteStoryEntity: (id: string) => Promise<void>
+  getChapterLedgerPlan: (chapterId: number) => Promise<Array<{ id: string; chapterId: string; resourceEntityId: string; resourceName: string; delta: number; note: string; ordinal: number }>>
+  replaceChapterLedgerPlan: (chapterId: number, entries: Array<{ resourceEntityId: string; delta: number; note?: string }>) => Promise<Array<{ id: string; chapterId: string; resourceEntityId: string; resourceName: string; delta: number; note: string; ordinal: number }>>
+  /** 章纲四槽位引用（人物/地点/物品/组织）：名称是主进程按当前正式名解析的显示名。 */
+  getChapterOutlineRefs: (chapterId: number) => Promise<StoryEntityRefView[]>
+  /** 整体替换本章章纲引用；传空数组即解除本章全部引用。 */
+  replaceChapterOutlineRefs: (
+    chapterId: number,
+    refs: Array<{ slot: StoryEntityRefView['slot']; entityId: string }>
+  ) => Promise<StoryEntityRefView[]>
+  getAutomationSettings: () => Promise<AutomationSettings>
+  saveAutomationSettings: (level: AutomationLevel) => Promise<AutomationSettings>
+  runChapterAutomation: (input: AutomationRunInput) => Promise<AutomationRunResult>
   saveStoryEntity: (input: {
     id?: string
     entityType: StoryEntityView['entityType']
@@ -114,11 +131,7 @@ export type DesktopWorkspaceApi = {
   ideaGeneration: (taskId: string) => Promise<IdeaGenerationTask>
   cancelIdeaGeneration: (taskId: string) => Promise<IdeaGenerationTask>
   saveIdea: (input: IdeaSaveInput) => Promise<IdeaView>
-  promoteIdeaToWorldRule: (
-    ideaId: string,
-    expectedUpdatedAt: string
-  ) => Promise<{ idea: IdeaView; entity: StoryEntityView }>
-  promoteIdeaToSummary: (ideaId: string, expectedUpdatedAt: string) => Promise<{ idea: IdeaView }>
+  deleteIdea: (ideaId: string) => Promise<{ deleted: true }>
   listStoryEntityRelations: (entityId?: string) => Promise<StoryEntityRelationView[]>
   saveStoryEntityRelation: (input: {
     subjectEntityId: string
@@ -148,6 +161,8 @@ export type DesktopWorkspaceApi = {
   }) => Promise<{ foreshadow: ForeshadowView; action: ForeshadowActionView; idempotent: boolean }>
   getCharacterState: () => Promise<CharacterStateView>
   getCharacterLines: () => Promise<CharacterLinesView>
+  /** 「截至第 N 章」综合面板；不传截至章节表示全书已记录范围。 */
+  getChapterPanel: (throughPosition?: number) => Promise<WorkspaceChapterPanelSnapshotView>
   getWorldMap: () => Promise<import('../world-map/world-map').WorldMapView>
   saveWorldMap: (
     input: import('../world-map/world-map').WorldMapWriteInput

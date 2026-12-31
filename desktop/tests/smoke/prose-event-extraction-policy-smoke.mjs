@@ -69,7 +69,7 @@ try {
       const list = await api.modelConnections.list(), made = await api.modelConnections.create({ expectedRevision: list.revision, name: '方法隔离验证', baseUrl, protocol: 'openai-compatible', apiKey: 'synthetic-only' })
       const connection = made.connections.find(c => c.name === '方法隔离验证'), edit = await api.modelConnections.book()
       await api.modelConnections.saveBook({ token: edit.token, patch: { routingMode: 'shared', globalReferences: [{ id: 'policy-model', globalConnectionId: connection.id }], globalRevisions: [{ id: connection.id, revision: connection.revision }], shared: { connectionId: 'policy-model', model: 'policy-test', temperature: .6, topP: 1, maxTokens: 8192 } } })
-      await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials', sourceNotes: 'AUTHOR_REQUIREMENT：仅提取既有正文证据供审阅。' })
+      await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials' })
       const manifest = await api.imports.chooseDocuments()
       await api.imports.commitManifest({ id: manifest.id, expectedWorkItemId: project.path, files: [{ token: manifest.files[0].token, ownership: 'owned', creationMethod: 'human', title: '静态原材料', selectedChapterIndexes: [0] }] })
       if ((await api.projects.sqliteStorageStatus()).storageMode !== 'sqlite') {
@@ -131,3 +131,4 @@ try {
   await app?.close().catch(async () => { await app?.evaluate(({ app }) => app.exit(2)).catch(() => {}) }); server.closeAllConnections(); await new Promise(r => server.close(r))
   assert.equal(await realpath(root), root); assert.equal(dirname(root), parent); await rm(root, { recursive: true, force: true })
 }
+

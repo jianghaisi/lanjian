@@ -71,14 +71,20 @@ export function compileGeneration(profile: ModelProfile, task: AiTask, target: G
   const knownBudget = !!capabilities.rule || capabilities.maxOutputTokens !== undefined
   const requested = target.protocol === 'local' ? target.localLimits?.recommendedOutputTokens ?? 2048
     : operation === 'probe' ? (capabilities.source === 'official-rule' && target.protocol === 'openai-compatible' && capabilities.thinking.status === 'unsupported' ? 128 : 8192)
-    : knownBudget ? CREATIVE_OUTPUT_BUDGETS[task] * (policy?.version === 2 && capabilities.thinking.status === 'supported' && o.reasoning?.mode !== 'disabled' && o.reasoning?.effort !== 'none' ? 2 : 1) : 8192
-  if (operation === 'probe' && o.maxTokens === undefined) notes.push('这是连接测试预算；保存为创作配置后，会按真实创作任务计算输出上限。')
+    : knownBudget ? CREATIVE_OUTPUT_BUDGETS[task] * (policy?.version === 2 && capabilities.thinking.status === 'supported' && o.reasoning?.mode !== 'disabled' && o.reasoning?.effort !== 'none' ? 2 : 1) : CREATIVE_OUTPUT_BUDGETS[task]
+  // 输出上限只在该发的时候发：Anthropic 必填、本地运行时按清单推荐值、作者显式填写过。
+  // 其余情况（含供应商已声明上限）一律不发，由服务用自己的默认值，避免把应用的估算当成模型能力。
+  const mustSendLength = target.protocol === 'anthropic-native'
+  const sendsOutputLimit = mustSendLength || target.protocol === 'local' || o.maxTokens !== undefined
+  if (operation === 'probe' && o.maxTokens === undefined) notes.push(sendsOutputLimit
+    ? '这是连接测试预算；保存为创作配置后，会按真实创作任务计算输出上限。'
+    : '这是连接测试：没有发送输出预算字段，由服务用自己的默认值。')
   const outputTokens = o.maxTokens ?? Math.min(requested, capabilities.maxOutputTokens ?? requested, Math.max(128, (capabilities.contextTokens ?? Infinity) - (target.localLimits?.systemReserveTokens ?? 1024)), 128000)
   if (!Number.isSafeInteger(outputTokens) || outputTokens < 1 || outputTokens > 128000) parameterError('输出预算必须是有效整数。')
   if (!legacy && capabilities.maxOutputTokens !== undefined && outputTokens > capabilities.maxOutputTokens) parameterError(`最大输出设为 ${outputTokens} tokens，该型号最多输出 ${capabilities.maxOutputTokens} tokens。请降低最大输出，或清空使用自动。`)
-  if (outputTokens < requested && o.maxTokens === undefined) notes.push(`已按型号上限调整为 ${outputTokens} tokens。`)
+  if (sendsOutputLimit && outputTokens < requested && o.maxTokens === undefined) notes.push(`已按型号上限调整为 ${outputTokens} tokens。`)
   if (!legacy && target.protocol !== 'local' && !knownBudget) notes.push(o.maxTokens === undefined
-    ? '型号输出能力未确认：使用兼容输出预算；未自定义的采样和思考由服务决定。'
+    ? '型号输出能力未确认：本次不发送输出上限字段，由服务决定；若被截断，请在模型设置里显式填写最大输出。'
     : `型号输出能力未确认：按自定义上限 ${outputTokens} tokens 请求，是否接受以接口响应为准。`)
   if (legacy) notes.push('保留旧配置；切换到自动后才应用按模型参数。')
   if (!legacy || capabilities.rule) {
@@ -104,11 +110,12 @@ export function compileGeneration(profile: ModelProfile, task: AiTask, target: G
   if (target.protocol === 'openai-compatible' && capabilities.rule?.toolsChat && !capabilities.tools) notes.push('参考规则的官方工具限制不代表当前接口能力；工具调用将按所选协议请求，是否支持以接口实际响应为准。')
   if (capabilities.rule?.reasoning.defaultEffort) notes.push(`思考默认档位：${capabilities.rule.reasoning.defaultEffort}；留空由服务决定。`)
   if (capabilities.rule?.note) notes.push(capabilities.rule.note)
-  if (policy?.version === 2 && knownBudget) notes.push('自动输出预算是应用的创作起点，不是官方最优参数；思考可能占用输出预算。')
+  if (policy?.version === 2 && sendsOutputLimit && capabilities.maxOutputTokens !== undefined) notes.push('自动输出预算是应用的创作起点，不是官方最优参数；思考可能占用输出预算。')
   if (['high', 'xhigh', 'max'].includes(o.reasoning?.effort ?? '') && outputTokens < 32768) notes.push('较高思考档位配合较小输出预算，可能挤占正文空间或导致截断。')
   const localDefaults = policy?.version === 2 && target.protocol === 'local' ? target.localLimits?.samplingDefaults : undefined
   if (localDefaults) notes.push(`本机自动采样：temperature ${localDefaults.temperature}，top_p ${localDefaults.topP}。${localDefaults.note}`)
-  const parameters: Record<string, unknown> = { [capabilities.outputField]: outputTokens }
+  const parameters: Record<string, unknown> = sendsOutputLimit ? { [capabilities.outputField]: outputTokens } : {}
+  if (!legacy && mustSendLength && !knownBudget && o.maxTokens === undefined) notes.push(`该接口要求必须给出 max_tokens：按任务预算 ${outputTokens} tokens 请求，超出型号能力时会被接口拒绝。`)
   if (localDefaults) { parameters.temperature = localDefaults.temperature; parameters.top_p = localDefaults.topP }
   if (o.temperature !== undefined) parameters.temperature = o.temperature
   if (o.topP !== undefined) parameters[target.protocol === 'gemini-native' ? 'topP' : 'top_p'] = o.topP

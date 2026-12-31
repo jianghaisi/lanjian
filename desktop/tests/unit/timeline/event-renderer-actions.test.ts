@@ -15,7 +15,7 @@ test('both timeline routes discard an A→B→A stale candidate and preserve the
   for (const unified of [false, true]) {
     const workspaceRequests = new WorkspaceRequestGuard(), book = { id: 'book-a', path: '/book-a' }, pending: Array<(value: unknown) => void> = []
     const current = { value: book }; workspaceRequests.begin(book)
-    const refs = { current, unifiedEventMode: { value: unified }, timelineAiGenerating: { value: false }, timelineAiCandidates: { value: [] as any[] }, expandedTimelineEntry: { value: '' }, approvedEvents: { value: [] }, timeline: { value: [] }, bookProfile: { value: {} }, foundation: { value: { sourceNotes: '', worldView: '' } }, totalOutline: { value: '' } }
+    const refs = { current, unifiedEventMode: { value: unified }, timelineAiGenerating: { value: false }, timelineAiCandidates: { value: [] as any[] }, expandedTimelineEntry: { value: '' }, approvedEvents: { value: [] }, timeline: { value: [] }, bookProfile: { value: {} }, foundation: { value: { worldView: '' } }, totalOutline: { value: '' } }
     const complete = () => new Promise(resolve => pending.push(resolve))
     const actions = createTimelineEditingActions({ ...refs, workspaceRequests, guard: (fn: () => unknown) => fn(), plainDto: (value: unknown) => value, desktop: { ai: { complete }, events: { generateModelCandidates: complete } } })
     const old = actions.generateTimelineCandidates(); workspaceRequests.begin({ id: 'book-b', path: '/book-b' }); workspaceRequests.begin(book)
@@ -50,6 +50,7 @@ test('renderer projection rows preserve version, lifecycle, candidate and archiv
     candidates: [candidate], archived: [{ lifecycle: { id: 'archived-life', eventId: 'archived-one', revision: 2,
       expectedEventVersionId: 'archived-version', state: 'archived', createdAt: base.committedAt }, approved: archived, candidate: null }] }
   assert.equal(activeEventRows(value)[0]?.lifecycleId, 'lifecycle-one')
+  assert.equal(activeEventRows(value)[0]?.event, '听见回音', '正式事件投影必须保留事件经过供编辑和保存校验')
   assert.equal(candidateEventRows(value)[0]?._unifiedCandidate, true)
   assert.equal(archivedEventRows(value)[0]?.versionId, 'archived-version')
 })
@@ -69,7 +70,7 @@ test('unified chronicle edit commits through desktop.events and refreshes its pr
     unifiedEvents: { value: activeEventRows(currentProjection) as any[] }, archivedUnifiedEvents: { value: [] as any[] },
     unifiedEventCandidates: { value: [] as any[] }, unifiedEventMode: { value: true }, timelineAiCandidates: { value: [] as any[] },
     timelineAiGenerating: { value: false }, approvedEvents: { value: [] as any[] }, current: { value: { id: 'book-one' } },
-    bookProfile: { value: {} }, foundation: { value: { sourceNotes: '', worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
+    bookProfile: { value: {} }, foundation: { value: { worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
     active: { value: '' }, materialSection: { value: '' }, eventDraft: { value: {} }, canonicalEvents: { value: [] as any[] }
   }
   const ports = { ...refs,
@@ -104,6 +105,23 @@ test('unified chronicle edit commits through desktop.events and refreshes its pr
   assert.equal(values.size, 0)
 })
 
+test('legacy silent save preserves edits made during the write without a success notice', async () => {
+  let finish!: (value: any) => void
+  const timeline = { value: [{ id: 'one', time: '晨', characters: '甲', location: '城', event: '出发', result: '' }] }
+  const notices: string[] = []
+  const actions = createTimelineEditingActions({ current: { value: { path: '/one' } }, busy: { value: false },
+    unifiedEventMode: { value: false }, timeline, guard: (fn: () => unknown) => fn(),
+    desktop: { workspace: { saveTimeline: () => new Promise(resolve => { finish = resolve }) } },
+    plainDto: (value: any) => structuredClone(value), notice: (value: string) => notices.push(value),
+    workspaceRequests: { capture: () => 'one', isCurrent: () => true }, refreshWorkflow: async () => {}
+  } as any)
+  const saving = actions.saveTimeline({ silent: true })
+  timeline.value[0].event = '到达'
+  finish({ events: [{ ...timeline.value[0], event: '出发' }] })
+  assert.equal(await saving, true)
+  assert.equal(timeline.value[0].event, '到达')
+  assert.deepEqual(notices, [])
+})
 test('unified material candidates use reviewed create and exact-version adoption instead of legacy research writes', async () => {
   const values = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
@@ -125,7 +143,7 @@ test('unified material candidates use reviewed create and exact-version adoption
     unifiedEvents: { value: activeEventRows(currentProjection) as any[] }, archivedUnifiedEvents: { value: [] as any[] },
     unifiedEventCandidates: { value: [] as any[] }, unifiedEventMode: { value: true }, timelineAiCandidates: { value: [] as any[] },
     timelineAiGenerating: { value: false }, approvedEvents: { value: [] as any[] }, current: { value: { id: 'book-one' } },
-    bookProfile: { value: {} }, foundation: { value: { sourceNotes: '', worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
+    bookProfile: { value: {} }, foundation: { value: { worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
     active: { value: '' }, materialSection: { value: '' },
     eventDraft: { value: { sourceId: 'source-one', time: '第三夜', characters: '和田', location: '旧城', event: '查阅地方志', result: '' } },
     canonicalEvents: { value: [] as any[] }
@@ -204,7 +222,7 @@ test('unified AI timeline generation uses persisted model Artifacts before candi
     timelineAiGenerating: { value: false }, approvedEvents: { value: [] as any[] },
     current: { value: { id: 'book-one', title: '旧城疑案' } },
     bookProfile: { value: { genre: '悬疑', subgenre: '', coreIdea: '追查旧案', plannedVolumes: 3, chaptersPerVolume: 20, targetWordsPerChapter: 3000 } },
-    foundation: { value: { sourceNotes: '', worldView: '旧城' } }, totalOutline: { value: '钟楼旧案贯穿全书' }, busy: { value: false },
+    foundation: { value: { worldView: '旧城' } }, totalOutline: { value: '钟楼旧案贯穿全书' }, busy: { value: false },
     active: { value: '' }, materialSection: { value: '' }, eventDraft: { value: {} }, canonicalEvents: { value: [] as any[] }
   }
   const ports = { ...refs,
@@ -277,7 +295,7 @@ test('unified chronicle recovers a durable archive receipt when commit response 
     unifiedEvents: { value: activeEventRows(initial) as any[] }, archivedUnifiedEvents: { value: [] as any[] },
     unifiedEventCandidates: { value: [] as any[] }, unifiedEventMode: { value: true }, timelineAiCandidates: { value: [] as any[] },
     timelineAiGenerating: { value: false }, approvedEvents: { value: [] as any[] }, current: { value: { id: 'book-one' } },
-    bookProfile: { value: {} }, foundation: { value: { sourceNotes: '', worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
+    bookProfile: { value: {} }, foundation: { value: { worldView: '' } }, totalOutline: { value: '' }, busy: { value: false },
     active: { value: '' }, materialSection: { value: '' }, eventDraft: { value: {} }, canonicalEvents: { value: [] as any[] }
   }
   const receipt = { operationId: 'archive-operation:1', kind: 'archive', requestHash: 'e'.repeat(64), eventId: 'event-one',
@@ -390,3 +408,4 @@ test('desktop recovers an early migrated book through explicit state initializat
   assert.deepEqual(notices, ['事件顺序与归档状态已恢复'])
   assert.equal(error.value, '')
 })
+

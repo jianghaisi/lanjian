@@ -315,16 +315,40 @@ export function useDocumentReview(ports: Ports) {
       return snapshot.value.ref
     })
   }
+  let readTargetTimer: ReturnType<typeof setTimeout> | null = null
+  let initialTargetLoad = true
   watch(() => JSON.stringify(ports.target()), () => {
     ++epoch
+    if (readTargetTimer !== null) {
+      clearTimeout(readTargetTimer)
+      readTargetTimer = null
+    }
     busy.value = false
     seenAnnotationChange = annotationChangeSequence
     annotationPageCount = 1; annotationsLoading.value = false
     snapshot.value = null; draft.value = null; reviews.value = []; annotations.value = []; annotationCursor.value = null; error.value = ''; recovery.value = false; annotationOpen.value = false; recoveryHistory.value = []
     availability.value = 'loading'
-    void enqueue(readTarget).catch(() => undefined)
+    if (initialTargetLoad) {
+      initialTargetLoad = false
+      void enqueue(readTarget).catch(() => undefined)
+    } else {
+      const targetEpoch = epoch
+      readTargetTimer = setTimeout(() => {
+        readTargetTimer = null
+        if (!disposed && epoch === targetEpoch) {
+          void enqueue(readTarget).catch(() => undefined)
+        }
+      }, 90)
+    }
   }, { immediate: true })
-  onBeforeUnmount(() => { disposed = true; epoch++ })
+  onBeforeUnmount(() => {
+    disposed = true
+    epoch++
+    if (readTargetTimer !== null) {
+      clearTimeout(readTargetTimer)
+      readTargetTimer = null
+    }
+  })
   return { active, items, busy, inputLocked, error, recovery, pending, staged, reviews, snapshot, availability, draft, open, decide, changed, history, save, retry, restore,
     baseChanged, useLatest, recoveryHistory, loadRecoveryHistory,
     annotations, annotationCursor, annotationsLoading, annotationOpen, annotationMarks, annotationPosition, createAnnotation, changeAnnotation, loadMoreAnnotations, prepareGeneration,

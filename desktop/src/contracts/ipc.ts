@@ -27,7 +27,7 @@ export {
 export {
   decodeChapterPlanningUpdateArgs,
   decodeIdeaSaveArgs,
-  decodeIdeaPromotionArgs,
+  decodeIdeaDeleteArgs,
   decodePlanningOutlineKeyArgs,
   decodeOutlineExpansionArgs,
   decodeIdeaGenerationArgs,
@@ -48,18 +48,18 @@ export {
   decodeOutlineVolumeRenameArgs,
   decodePlannedChapterUpdateArgs,
   decodePlannedChapterStartArgs,
-  decodeOutlineStageCreateArgs,
-  decodeOutlineStageUpdateArgs,
-  decodeOutlineChapterStagePlacementArgs,
   decodeOutlineEventPlacementArgs,
   decodeOutlineChapterPlacementArgs,
   decodeOutlineEventChapterPlacementArgs,
   decodeOutlineVolumeArgs,
+  decodeOutlineVolumeNumberArgs,
   decodeOutlineUpdateArgs,
   decodeChapterOutlineUpdateArgs
 } from './planning/ipc'
 export {
   decodeProjectPathArgs,
+  decodeOptionalProjectRelativePathArgs,
+  decodeProjectRenameArgs,
   decodeProjectCreateArgs,
   decodeAutoBackupPreferencesArgs,
   decodeAutoBackupRunArgs,
@@ -70,13 +70,16 @@ export {
   decodeBookProfileArgs,
   decodeResearchSettingsArgs,
   decodeResearchQueryArgs,
+  decodeResearchModelDraftArgs,
   decodeSourceCardCreateArgs,
   decodeSourceCardUpdateArgs,
   decodeFoundationArgs,
   decodeRealmsArgs,
   decodePowerSystemArgs,
   decodeCheatSystemArgs,
-  decodeSystemTemplateArgs
+  decodeFoundationSectionArgs,
+  decodeSystemTemplateArgs,
+  decodeResearchSourceIdArgs
 } from './worldbuilding/ipc'
 export {
   decodeContextBudgetPreferencesArgs,
@@ -120,15 +123,20 @@ export {
 } from './library/continuation-ipc'
 export { decodeAiSettingsUpdateArgs, decodeAiConnectionDraftArgs } from './models/ipc'
 export {
-  decodeCharacterAliasesArgs,
   decodeStoryEntityArgs,
   decodeStoryEntityRelationArgs,
   decodeResourceLedgerAppendArgs,
   decodeForeshadowActionArgs,
-  decodeOptionalStoryEntityIdArgs
+  decodeOptionalStoryEntityIdArgs,
+  decodeRequiredStoryEntityIdArgs,
+  decodeChapterLedgerChapterArgs,
+  decodeChapterLedgerPlanArgs,
+  decodeChapterPanelArgs
 } from './characters/ipc'
-export { decodeEventCandidateCreateArgs, decodeResearchEventIdArgs, decodeTimelineArgs, decodeEventOperationPreviewArgs,
+export { decodeChapterOutlineRefsArgs, decodeChapterOutlineRefsChapterArgs } from './characters/ipc'
+export { decodeEventCandidateCreateArgs, decodeEventCandidateUpdateArgs, decodeResearchEventIdArgs, decodeTimelineArgs, decodeEventOperationPreviewArgs,
   decodeEventMaterialCandidatePreviewArgs, decodeEventModelCandidateGenerationArgs, decodeEventModelCandidatePreviewArgs,
   decodeEventOperationTokenArgs, decodeEventOperationReceiptArgs, decodeEventMigrationPageArgs, decodeEventMigrationReviewArgs,
   decodeEventMigrationCancelArgs, decodeOptionalEventOperationIdArgs } from './timeline/ipc'
 export { decodeSettlementChapterArgs, decodeSettlementIdArgs, decodeSettlementDraftArgs, decodeSettlementPreviewArgs, decodeSettlementWithdrawArgs, decodeSettlementStartArgs } from './timeline/prose-event-settlement-ipc'
+export { decodeAutomationLevelArgs, decodeAutomationRunArgs } from './planning/automation'

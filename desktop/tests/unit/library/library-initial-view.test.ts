@@ -5,13 +5,11 @@ import { shouldApplyProjectLibraryRefresh } from '../../../src/renderer/features
 
 const libraryUrl = new URL('../../../src/renderer/features/library/components/ProjectLibrary.vue', import.meta.url)
 
-test('project library keeps the continue hero until the author explicitly opens all works', async () => {
+test('project library renders the minimalist shelf without WebGL stage or legacy expand state', async () => {
   const source = await readFile(libraryUrl, 'utf8')
-  assert.match(source, /const allWorksExpanded = ref\(false\)/)
-  assert.doesNotMatch(source, /projectCount > 1|initialLibraryViewResolved|libraryViewManuallyChosen/)
-  assert.equal(source.match(/allWorksExpanded\.value = true/g)?.length, 1)
-  assert.match(source, /async function showAllWorks\(\)[\s\S]*allWorksExpanded\.value = true/)
-  assert.match(source, /async function returnToOverview\(\)[\s\S]*allWorksExpanded\.value = false/)
+  assert.match(source, /class="vsc-minimal-library project-library"/)
+  assert.match(source, /data-testid="project-library"/)
+  assert.doesNotMatch(source, /<StudioLibrary|LibraryVrmCharacter|allWorksExpanded|library-overview-panel/)
 })
 
 test('app shell marks the first successful authoritative project read separately from loading completion', async () => {
@@ -21,7 +19,7 @@ test('app shell marks the first successful authoritative project read separately
   assert.match(source, /:loaded="projectsLoaded"/)
   assert.match(source, /shouldReconcileLibrary[\s\S]*refreshProjects\(\)\.catch/)
   assert.match(source, /if \(\s*!shouldApplyProjectLibraryRefresh\(\{[\s\S]*requestGeneration[\s\S]*currentGeneration: (?:ports\.)?projectLibraryRefreshGeneration/)
-  assert.equal(source.match(/refreshProjects\(\{ allowRemoval: true \}\)/g)?.length, 2)
+  assert.equal(source.match(/refreshProjects\(\{ allowRemoval: true \}\)/g)?.length, 3)
 })
 
 test('passive library refresh cannot replace a loaded shelf with a smaller late snapshot', () => {

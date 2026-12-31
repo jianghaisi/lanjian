@@ -12,10 +12,17 @@ export type AiToolMessage = {role:'system'|'user'|'assistant'|'tool';content:str
 export type AiToolStep = {content:string;toolCalls:AiToolCall[];geminiParts?:GeminiToolPart[];providerContent?:ProviderToolContent;diagnostics?:GenerationDiagnostics}
 export type AssistantConversationProgress = { operationId:string; step:number; message:string }
 
+/**
+ * 作者附图：只在本次请求里传输，模型步进时按协议转成图片块。
+ * 不写进 AiToolMessage 历史，也不参与 run 记录里的消息列表（那里有 250KB 上限）。
+ */
+export type AssistantImageInput = { mimeType:'image/png'|'image/jpeg'|'image/webp'; dataBase64:string; name:string }
+export const ASSISTANT_IMAGE_BASE64_LIMIT = 400000
+
 export type AssistantConversationRequest = {
   operationId:string;workItemId:string|null;page:string;message:string;editorFingerprint?:string
   targets:FieldTarget[];focusedTargetId?:string;chapterId:number|null;selectedCharacters:number
-  history:Array<{role:'user'|'assistant';content:string}>;model?:string;connectionId?:string;maxTokensOverride?:number
+  history:Array<{role:'user'|'assistant';content:string}>;model?:string;connectionId?:string;maxTokensOverride?:number;attachment?:AssistantImageInput
 }
 export type AssistantConversationResult = {
   kind:'message'|'field'|'prose'|'navigate';message:string;tools:string[];task?:FieldTask;instruction?:string;workspaceId?:AssistantWorkspaceId
@@ -24,15 +31,24 @@ const invalid=():never=>{throw new AppError('VALIDATION_ERROR','助笔对话请�
 const obj=(v:unknown,keys:string[]):Record<string,unknown>=>!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k))?invalid():v as Record<string,unknown>
 const str=(v:unknown,max:number)=>typeof v==='string'&&v.length<=max?v:invalid()
 const id=(v:unknown)=>{const s=str(v,200);return /^[\w.:-]+$/.test(s)?s:invalid()}
+export function decodeAssistantImageInput(value:unknown):AssistantImageInput {
+  const v=obj(value,['mimeType','dataBase64','name'])
+  if(v.mimeType!=='image/png'&&v.mimeType!=='image/jpeg'&&v.mimeType!=='image/webp')return invalid()
+  const data=str(v.dataBase64,ASSISTANT_IMAGE_BASE64_LIMIT)
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(data))return invalid()
+  const name=str(v.name,200)
+  if(/[\u0000-\u001f\u007f]/.test(name))return invalid()
+  return {mimeType:v.mimeType,dataBase64:data,name}
+}
 export function decodeAssistantConversationRequest(input:unknown):AssistantConversationRequest {
-  const v=obj(input,['operationId','workItemId','page','message','editorFingerprint','targets','focusedTargetId','chapterId','selectedCharacters','history','model','connectionId','maxTokensOverride'])
+  const v=obj(input,['operationId','workItemId','page','message','editorFingerprint','targets','focusedTargetId','chapterId','selectedCharacters','history','model','connectionId','maxTokensOverride','attachment'])
   const workItemId=v.workItemId===null?null:str(v.workItemId,32767),message=str(v.message,12000)
   if(!message.trim()||!Array.isArray(v.targets)||v.targets.length>120||!Array.isArray(v.history)||v.history.length>12)return invalid()
   const targets=v.targets.map(decodeFieldTarget)
   if(targets.some(t=>t.workItemId!==workItemId)||new Set(targets.map(t=>t.instanceId)).size!==targets.length||JSON.stringify(targets).length>500000)return invalid()
   const history=v.history.map(item=>{const h=obj(item,['role','content']);if(h.role!=='user'&&h.role!=='assistant')return invalid();return {role:h.role as 'user'|'assistant',content:str(h.content,12000)}})
   if(JSON.stringify(history).length>60000||v.chapterId!==null&&(!Number.isSafeInteger(v.chapterId)||Number(v.chapterId)<1)||!Number.isSafeInteger(v.selectedCharacters)||Number(v.selectedCharacters)<0||Number(v.selectedCharacters)>5000000)return invalid()
-  return {...(v.editorFingerprint===undefined?{}:{editorFingerprint:/^[a-f0-9]{64}$/.test(String(v.editorFingerprint))?String(v.editorFingerprint):invalid()}),...localOutputOverride(v.maxTokensOverride,v.connectionId),operationId:id(v.operationId),workItemId,page:str(v.page,200),message,targets,chapterId:v.chapterId as number|null,selectedCharacters:Number(v.selectedCharacters),history,...(v.focusedTargetId===undefined?{}:{focusedTargetId:id(v.focusedTargetId)}),...(v.model===undefined?{}:{model:str(v.model,200)}),...(v.connectionId===undefined?{}:{connectionId:id(v.connectionId)})}
+  return {...(v.editorFingerprint===undefined?{}:{editorFingerprint:/^[a-f0-9]{64}$/.test(String(v.editorFingerprint))?String(v.editorFingerprint):invalid()}),...localOutputOverride(v.maxTokensOverride,v.connectionId),operationId:id(v.operationId),workItemId,page:str(v.page,200),message,targets,chapterId:v.chapterId as number|null,selectedCharacters:Number(v.selectedCharacters),history,...(v.focusedTargetId===undefined?{}:{focusedTargetId:id(v.focusedTargetId)}),...(v.model===undefined?{}:{model:str(v.model,200)}),...(v.connectionId===undefined?{}:{connectionId:id(v.connectionId)}),...(v.attachment===undefined?{}:{attachment:decodeAssistantImageInput(v.attachment)})}
 }
 export function decodeAssistantConversationResult(input:unknown):AssistantConversationResult {
   const v=obj(input,['kind','message','tools','task','instruction','workspaceId']);if(!['message','field','prose','navigate'].includes(String(v.kind))||!Array.isArray(v.tools)||v.tools.length>24)return invalid()

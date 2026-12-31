@@ -2,6 +2,7 @@ import type {
   BookProfile,
   CheatSystemData,
   FoundationData,
+  FoundationDraftSection,
   PowerSystemData,
   RealmLevel,
   SourceCardCreateInput,
@@ -66,59 +67,67 @@ export const decodeBookProfileArgs: ArgsDecoder<[BookProfile]> = (args) => {
     {
       ...(revision === undefined ? {} : { revision: revision as string }),
       ...(sourceIds === undefined ? {} : { assistantCandidateIds: sourceIds }),
-      genre: requiredString(value.genre, 'genre', 80),
-      subgenre: boundedString(value.subgenre, 'subgenre', 120).trim(),
-      coreIdea: requiredString(value.coreIdea, 'coreIdea', 5_000),
-      plannedVolumes: boundedInteger(value.plannedVolumes, 'plannedVolumes', 1, bookProfileLimits.maxVolumes),
+      genre: requiredString(value.genre, 'genre', 80, '主类别'),
+      subgenre: boundedString(value.subgenre, 'subgenre', 120, '细分类').trim(),
+      coreIdea: requiredString(value.coreIdea, 'coreIdea', 5_000, '核心设想'),
+      plannedVolumes: boundedInteger(value.plannedVolumes, 'plannedVolumes', 1, bookProfileLimits.maxVolumes, '计划卷数'),
       chaptersPerVolume: boundedInteger(
         value.chaptersPerVolume,
         'chaptersPerVolume',
         1,
-        bookProfileLimits.maxChaptersPerVolume
+        bookProfileLimits.maxChaptersPerVolume,
+        '每卷章节数'
       ),
       targetWordsPerChapter: boundedInteger(
         value.targetWordsPerChapter,
         'targetWordsPerChapter',
         bookProfileLimits.minWordsPerChapter,
-        bookProfileLimits.maxWordsPerChapter
+        bookProfileLimits.maxWordsPerChapter,
+        '每章目标字数'
       ),
       targetWords: boundedInteger(
         value.targetWords,
         'targetWords',
         bookProfileLimits.minTotalWords,
-        bookProfileLimits.maxTotalWords
+        bookProfileLimits.maxTotalWords,
+        '全书目标字数'
       ),
       audienceScale: boundedString(
         value.audienceScale,
         'audienceScale',
-        bookProfileLimits.maxWritingConstraintLength
+        bookProfileLimits.maxWritingConstraintLength,
+        '受众与内容尺度'
       ).trim(),
-      defaultPov: boundedString(value.defaultPov, 'defaultPov', bookProfileLimits.maxWritingConstraintLength).trim(),
+      defaultPov: boundedString(value.defaultPov, 'defaultPov', bookProfileLimits.maxWritingConstraintLength, '默认视角').trim(),
       narrativeDistance: boundedString(
         value.narrativeDistance,
         'narrativeDistance',
-        bookProfileLimits.maxWritingConstraintLength
+        bookProfileLimits.maxWritingConstraintLength,
+        '默认叙述距离'
       ).trim(),
       writingStyle: boundedString(
         value.writingStyle,
         'writingStyle',
-        bookProfileLimits.maxWritingConstraintLength
+        bookProfileLimits.maxWritingConstraintLength,
+        '文风提示'
       ).trim(),
       proseExpansionMode: proseExpansionMode as BookProfile['proseExpansionMode'],
       reviewStrictness: reviewStrictness as BookProfile['reviewStrictness'],
       chapterGenerationMode: chapterGenerationMode as BookProfile['chapterGenerationMode'],
-      autosaveEnabled: boundedBoolean(value.autosaveEnabled, 'autosaveEnabled'),
+      autosaveEnabled: boundedBoolean(value.autosaveEnabled, 'autosaveEnabled', '自动保存'),
       autosaveDelayMs: boundedInteger(
         value.autosaveDelayMs,
         'autosaveDelayMs',
         bookProfileLimits.minAutosaveDelayMs,
-        bookProfileLimits.maxAutosaveDelayMs
+        bookProfileLimits.maxAutosaveDelayMs,
+        '自动保存延迟'
       ),
       autosaveMergeWindowMs: boundedInteger(
         value.autosaveMergeWindowMs,
         'autosaveMergeWindowMs',
         bookProfileLimits.minAutosaveMergeWindowMs,
-        bookProfileLimits.maxAutosaveMergeWindowMs
+        bookProfileLimits.maxAutosaveMergeWindowMs,
+        '自动保存合并窗口'
       )
     }
   ]
@@ -141,11 +150,23 @@ export const decodeResearchSettingsArgs: ArgsDecoder<
   return [update]
 }
 
-export const decodeResearchQueryArgs: ArgsDecoder<[string]> = (args) => {
-  exactArgs(args, 1)
-  const query = requiredString(args[0], 'query', 500)
+export const decodeResearchQueryArgs: ArgsDecoder<[string, string?]> = (args) => {
+  if (args.length !== 1 && args.length !== 2) invalid('query', '参数数量错误')
+  const query = requiredString(args[0], 'query', 20_000)
   if (query.length < 2) invalid('query', '至少需要两个字')
-  return [query]
+  return args.length === 2 ? [query, uuid(args[1], 'operationId')] : [query]
+}
+
+/** 联网模型列表可以带一份未保存的地址/密钥草稿；缺省时使用已保存的联网凭据。 */
+export const decodeResearchModelDraftArgs: ArgsDecoder<[{ baseUrl?: string; apiKey?: string }]> = (args) => {
+  exactArgs(args, 1)
+  if (args[0] === undefined) return [{}]
+  const value = record(args[0], 'connection')
+  rejectUnknown(value, 'connection', ['baseUrl', 'apiKey'])
+  const draft: { baseUrl?: string; apiKey?: string } = {}
+  if ('baseUrl' in value) draft.baseUrl = httpUrl(value.baseUrl, 'baseUrl')
+  if ('apiKey' in value) draft.apiKey = boundedString(value.apiKey, 'apiKey', 4_096).trim()
+  return [draft]
 }
 
 export const decodeSourceCardCreateArgs: ArgsDecoder<[SourceCardCreateInput]> = (args) => {
@@ -193,48 +214,68 @@ export const decodeSourceCardCreateArgs: ArgsDecoder<[SourceCardCreateInput]> = 
   return [input]
 }
 
+export const decodeResearchSourceIdArgs: ArgsDecoder<[string]> = (args) => {
+  if (args.length !== 1) invalid('args', '必须只传资料编号')
+  const id = boundedString(args[0], 'id', 512).trim()
+  if (!id) invalid('id', '资料编号不能为空')
+  return [id]
+}
+
 export const decodeSourceCardUpdateArgs: ArgsDecoder<[string, SourceCardUpdateInput]> = (args) => {
   exactArgs(args, 2)
   const id = uuid(args[0], 'sourceId')
   const value = record(args[1], 'source')
   rejectUnknown(value, 'source', ['title', 'url', 'author', 'publishedAt', 'excerpt', 'userNotes'])
-  const input: SourceCardUpdateInput = {
-    title: requiredString(value.title, 'title', 200),
-    userNotes: boundedString(value.userNotes, 'userNotes', 20_000).trim()
-  }
+  const input: SourceCardUpdateInput = { title: requiredString(value.title, 'title', 200) }
+  if ('userNotes' in value) input.userNotes = boundedString(value.userNotes, 'userNotes', 20_000).trim()
   if ('excerpt' in value) input.excerpt = boundedString(value.excerpt, 'excerpt', 20_000).trim()
   if ('url' in value) input.url = value.url === '' ? undefined : httpUrl(value.url, 'url')
   if ('author' in value) input.author = boundedString(value.author, 'author', 200).trim() || undefined
   if ('publishedAt' in value)
     input.publishedAt = boundedString(value.publishedAt, 'publishedAt', 100).trim() || undefined
-  if (!input.excerpt && !input.userNotes) invalid('source', '摘录和个人笔记至少填写一项')
+  // Partial updates may retain existing content; the service validates the merged card.
+  if ('excerpt' in value && 'userNotes' in value && !input.excerpt && !input.userNotes)
+    invalid('source', '摘录和个人笔记至少填写一项')
   return [id, input]
 }
 
 export const decodeFoundationArgs: ArgsDecoder<[FoundationData]> = (args) => {
   exactArgs(args, 1)
-  const value = exactRecord(args[0], 'foundation', [
-    'creationPath',
-    'sourceNotes',
+  const value = record(args[0], 'foundation')
+  rejectUnknown(value, 'foundation', [
+    'creationPath', 'characters',
     'worldView',
     'useRealms',
     'useSystem'
   ])
+  if (!('creationPath' in value)) invalid('foundation.creationPath', '不能为空')
+  if (!('worldView' in value)) invalid('foundation.worldView', '不能为空')
+  if (!('useRealms' in value)) invalid('foundation.useRealms', '不能为空')
+  if (!('useSystem' in value)) invalid('foundation.useSystem', '不能为空')
   if (value.creationPath !== 'research' && value.creationPath !== 'materials')
     invalid('creationPath', '不是受支持的创作路径')
   if (typeof value.useRealms !== 'boolean') invalid('useRealms', '必须是布尔值')
   if (typeof value.useSystem !== 'boolean') invalid('useSystem', '必须是布尔值')
+  if (value.characters !== undefined && (!Array.isArray(value.characters) || value.characters.length > 200)) invalid('characters', '必须是 200 人以内的数组')
   return [
     {
       creationPath: value.creationPath,
-      sourceNotes: boundedString(value.sourceNotes, 'sourceNotes', planningLimits.maxSourceNotesLength),
       worldView: boundedString(value.worldView, 'worldView', planningLimits.maxWorldViewLength),
       useRealms: value.useRealms,
-      useSystem: value.useSystem
+      useSystem: value.useSystem,
+      ...(Array.isArray(value.characters) ? {
+        characters: value.characters.map((item, index) => {
+          const character = exactRecord(item, `characters[${index}]`, ['id', 'name', 'introduction'])
+          return {
+            id: requiredString(character.id, `characters[${index}].id`, 100),
+            name: requiredString(character.name, `characters[${index}].name`, 120),
+            introduction: boundedString(character.introduction, `characters[${index}].introduction`, 2_000)
+          }
+        })
+      } : {})
     }
   ]
 }
-
 export const decodeRealmsArgs: ArgsDecoder<[RealmLevel[]]> = (args) => {
   exactArgs(args, 1)
   if (!Array.isArray(args[0])) invalid('levels', '必须是数组')
@@ -266,4 +307,20 @@ export const decodeCheatSystemArgs: ArgsDecoder<[CheatSystemData]> = (args) => {
 export const decodeSystemTemplateArgs: ArgsDecoder<[string]> = (args) => {
   exactArgs(args, 1)
   return [boundedString(args[0], 'template', planningLimits.maxSystemTemplateLength)]
+}
+
+/** 按块起草；人物可覆盖或新增，世界观可覆盖或依现有内容改写。 */
+export const decodeFoundationSectionArgs: ArgsDecoder<[FoundationDraftSection, ('replace' | 'append')?, string?]> = (args) => {
+  if (args.length < 1 || args.length > 3) invalid('foundationSection', '参数数量错误')
+  const section = requiredString(args[0], 'foundationSection', 40)
+  if (!['worldView', 'characters', 'realms', 'systemTemplate'].includes(section)) invalid('foundationSection', '不是受支持的设定分块')
+  if (args.length === 1) return [section as FoundationDraftSection, undefined]
+  let mode: 'replace' | 'append' | undefined
+  if (args[1] !== undefined) {
+    if (section !== 'characters' && section !== 'worldView') invalid('foundationGenerationMode', '只适用于人物或世界观生成')
+    const input = requiredString(args[1], 'foundationGenerationMode', 20)
+    if (input !== 'replace' && input !== 'append') invalid('foundationGenerationMode', '请选择覆盖或根据现有内容改写')
+    mode = input
+  } else if (args.length === 2) invalid('foundationGenerationMode', '请选择生成方式')
+  return args.length === 3 ? [section as FoundationDraftSection, mode, uuid(args[2], 'operationId')] : [section as FoundationDraftSection, mode]
 }

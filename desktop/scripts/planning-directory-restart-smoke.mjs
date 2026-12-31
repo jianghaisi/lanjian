@@ -30,10 +30,10 @@ try {
 
   await page.getByRole('button', { name: '返回我的作品', exact: true }).click()
   await page.getByTestId('create-work-item').first().click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('空白对照作品')
+  await page.locator('input[placeholder="作品名"]').fill('空白对照作品')
   await page.locator('input[placeholder="选择本地文件夹"]').evaluate((input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }, source.parent)
   await page.locator('.create-book-modal footer .control-button.primary').click()
-  await page.getByTestId('new-project-guide').waitFor()
+  await page.getByTestId('book-home').waitFor()
   await page.locator('[data-nav-parent="planning"] svg').first().click()
   await page.getByRole('textbox', { name: '全局总纲正文' }).waitFor()
   assert.equal(await page.locator('[data-testid^="planning-volume-"]').count(), 0)

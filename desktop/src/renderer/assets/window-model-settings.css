@@ -1,0 +1,119 @@
+/* Model settings share the spatial paper surface; their text is never scaled. */
+.global-models-body { display: contents; }
+
+:root[data-ui-style=spatial] .local-appearance-dialog.global-models-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  inset: 16px;
+  inline-size: min(1120px, calc(100% - 32px));
+  block-size: min(850px, calc(100% - 32px));
+  max-inline-size: none;
+  max-block-size: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 1px var(--surface-raised), 0 24px 72px #0003, 0 3px 8px #0001;
+}
+:root[data-ui-style=spatial] .global-models-dialog > header {
+  position: static;
+  min-block-size: 62px;
+  margin: 0;
+  padding: 12px 24px;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(115deg, var(--surface-raised), var(--surface));
+}
+:root[data-ui-style=spatial] .global-models-dialog > header h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: 600 23px/1.35 var(--serif);
+}
+:root[data-ui-style=spatial] .global-models-dialog > header button {
+  flex: none;
+  min-block-size: 34px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+:root[data-ui-style=spatial] .global-models-body {
+  display: block;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 20px 24px 28px;
+  scroll-padding-block: 16px;
+}
+:root[data-ui-style=spatial] .global-model-settings {
+  --form-text: 14px;
+  --form-help: 12px;
+  --form-control-height: 38px;
+  gap: 20px;
+}
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-dossier, .connection-empty, .profile-face, .connection-form-heading) {
+  color: var(--ink);
+  background: linear-gradient(125deg, var(--surface-raised), var(--surface));
+  border-color: var(--line-strong);
+  border-radius: 6px;
+}
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-dossier, .connection-empty) {
+  border-width: 1px;
+  box-shadow: 0 8px 20px #00000009, inset 0 1px var(--surface-raised);
+}
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-detail-heading h4, .connection-empty h4, .connection-form-heading h4, .profile-heading h4, .connection-address p, .profile-source select) { color: var(--ink); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-empty > p, .credential-status, .connection-facts span, .connection-address > span, .profile-face .archive-kicker, .profile-heading p, .source-caption, .catalog-note, .single-source button, .model-choice-row .archive-field-label) { color: var(--muted); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-dossier .archive-kicker, .connection-empty .archive-kicker, .connection-form-heading .archive-kicker) { color: var(--jade-deep); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-facts, .connection-facts > div + div, .connection-dossier .credential-status, .profile-source) { border-color: var(--line); }
+:root[data-ui-style=spatial] .global-model-settings .connection-detail-heading { border-left-color: var(--gold); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-select.selected, .routing-mode label.active) {
+  color: var(--ink);
+  border-color: var(--gold);
+  background: var(--jade-wash);
+  box-shadow: inset 3px 0 var(--gold);
+}
+:root[data-ui-style=spatial] .global-model-settings .connection-select.selected :is(span, small) { color: var(--ink-2); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-select.selected::after, .model-family-mark) { color: var(--jade-deep); }
+:root[data-ui-style=spatial] .global-model-settings :is(.connection-detail-heading button.archive-action.control-button, .model-choice-row button.fetch-models.archive-action, .model-choice-row .model-catalog-trigger, .profile-source select, .model-family-mark) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line-strong);
+  border-radius: 3px;
+}
+:root[data-ui-style=spatial] .global-model-settings :is(.model-trigger-copy small, .model-trigger-chevron) { color: var(--muted); }
+:root[data-ui-style=spatial] .global-model-settings button.archive-action.primary,
+:root[data-ui-style=spatial] .global-model-settings button.connection-step.assign.control-button {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+  border-radius: 3px;
+}
+:root[data-ui-style=spatial] .global-model-settings .profile-settings { padding: 18px 22px; }
+:root[data-ui-style=spatial] .global-model-settings .profile-scope { color: var(--ink-2); border-color: var(--line); }
+:root[data-ui-style=spatial] .global-model-settings .profile-heading { border-color: var(--gold); }
+:root[data-ui-style=spatial] .global-model-settings .profile-face { border-width: 1px; border-style: solid; }
+:root[data-ui-style=spatial] .global-model-settings .parameter-editor .budget-summary strong { font-size: inherit; font-weight: 600; }
+:root[data-ui-style=spatial] .global-model-settings .parameter-editor .parameter-mode { align-items: end; }
+:root[data-ui-style=spatial] .global-model-settings .parameter-evidence {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+:root[data-ui-style=spatial] .global-model-settings .parameter-evidence > p { margin-top: 8px; }
+:root[data-ui-style=spatial] .global-model-settings .model-defaults > summary { color: var(--ink); font: 600 17px/1.5 var(--serif); }
+:root[data-ui-style=spatial] .global-model-settings .model-actions { padding-block: 8px; }
+:root[data-ui-style=spatial] .global-model-settings .book-model-actions { bottom: 0; }
+:root[data-ui-style=spatial] .global-model-settings :is(input, select, button, summary, a):focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+@media (max-height: 540px) {
+  :root[data-ui-style=spatial] .local-appearance-dialog.global-models-dialog[open] { inset: 8px; inline-size: calc(100% - 16px); block-size: calc(100% - 16px); }
+  :root[data-ui-style=spatial] .global-models-dialog > header { min-block-size: 52px; padding: 8px 18px; }
+  :root[data-ui-style=spatial] .global-models-dialog > header h2 { font-size: 20px; }
+  :root[data-ui-style=spatial] .global-models-body { padding: 14px 18px 20px; }
+}

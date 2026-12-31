@@ -15,6 +15,8 @@ import { EventProjectionService } from '../../../src/main/modules/timeline/appli
 import { LocalEventSourceSnapshotReader } from '../../../src/main/modules/timeline/adapters/event-source-snapshot'
 import { eventReceiptHash } from '../../../src/main/modules/timeline/adapters/event-migration-receipt-evidence'
 import { SqliteWorkspaceDatabaseFactory } from '../../../src/main/platform/storage/workspace-database'
+import { removeEmptyIdeaEvidenceSchema } from '../../fixtures/remove-empty-review-schema'
+import { WORKSPACE_DATABASE_SCHEMA_VERSION } from '../../../src/main/core/ports/workspace-database'
 import { canonicalDirectory } from '../../../src/main/platform/storage/project-path'
 import { WorkspaceBackupService } from '../../../src/main/modules/library/application/workspace-backup-service'
 import { ManuscriptCommitJournal } from '../../../src/main/modules/manuscript/adapters/manuscript-commit-journal'
@@ -148,7 +150,8 @@ test('multiple plans remain intact; relevant version drift invalidates actual fa
  const ledger={version:1,total:{revision:1,hash:'a'.repeat(64)},assignments:[],volumes:[],chapterPlacements:[],manuscriptStarts:[],eventChapterPlacements:plans.map(p=>({eventId:p.receipt.eventId,chapterId:8,assignedAt:stamp,updatedAt:stamp})),chapters:[],chapterConfirmations:[{chapterId:8,outlineHash:'a'.repeat(64),basedOnTotalRevision:1,eventIds:confirmedVersions.map(e=>e.eventId),eventVersions:confirmedVersions,confirmedAt:stamp}],outlineReviewAcknowledgements:[],planningConfirmations:[]}
  try{const content=JSON.stringify(ledger);db.importOutlinePlanningState(content,eventReceiptHash(content))}finally{db.close()}
  const page=decodeSettlementPage(await f.service.page(8));assert.equal(page.source.plans.length,2)
- assert.equal(page.source.contractEvents.length,2);assert.ok(page.source.contractEvents.every(e=>e.current))
+ // V3 keeps explicit planned-event placement as optional context; chapter confirmations do not create a second contract snapshot.
+ assert.equal(page.source.contractEvents.length,0)
  const draft=await f.service.saveDraft({...candidate,chapterId:8,sourceFingerprint:page.source.basis.fingerprint})
  assert.ok(draft.supplements.includes('time'))
  const p=await f.service.preview({chapterId:8,sourceFingerprint:page.source.basis.fingerprint,selections:[{draftId:draft.id,draftRevision:draft.revision,outcome:'deviates-from',plans:page.source.plans.map(p=>({eventId:p.eventId,versionId:p.versionId}))}]})
@@ -165,13 +168,16 @@ test('multiple plans remain intact; relevant version drift invalidates actual fa
  await ops.commit(changed.token)
  assert.equal((await f.service.page(8)).history[0]!.status.state,'needs-review')
  assert.ok(!(await f.projection.readForConsumer())!.approved.some(e=>e.eventId===actual.eventId))
- const source=(await f.service.page(8)).source,original=source.contractEvents.find(e=>e.eventId===plan.eventId)!
- assert.equal(original.current,false);assert.equal(original.versionId,plan.versionId);assert.equal(original.content!.event,plan.content.event)
+ const source=(await f.service.page(8)).source
+ assert.equal(source.contractEvents.length,0)
  assert.equal(source.plans.find(e=>e.eventId===plan.eventId)!.content.event,'已修改的关联计划')
- const legacy={...ledger,chapterConfirmations:ledger.chapterConfirmations.map(({eventVersions,...confirmation})=>confirmation)}
+ // A V3 confirmation without planned-event fields remains readable and keeps explicit placements available.
+ const current={...ledger,chapterConfirmations:[{chapterId:8,outlineHash:'a'.repeat(64),basedOnTotalRevision:1,confirmedAt:stamp}]}
  const writer=await f.factory.open(f.root)
- try{const old=JSON.stringify(ledger),next=JSON.stringify(legacy);writer.replaceOutlinePlanningState(eventReceiptHash(old),next,eventReceiptHash(next))}finally{writer.close()}
- assert.ok((await f.service.page(8)).source.contractEvents.every(e=>e.versionId===null&&e.content===null&&!e.current))
+ try{const old=JSON.stringify(ledger),next=JSON.stringify(current);writer.replaceOutlinePlanningState(eventReceiptHash(old),next,eventReceiptHash(next))}finally{writer.close()}
+ const v3Page=await f.service.page(8)
+ assert.equal(v3Page.source.contractEvents.length,0)
+ assert.equal(v3Page.source.plans.length,2)
 })
 test('external file changes and same-text restored new versions invalidate evidence without overwriting history',async t=>{
  const f=await fixture(t,true),p=await prepare(f);await f.service.commit(p.token)
@@ -241,8 +247,15 @@ test('lost close response recovers a durable receipt and rejects a blind second 
 test('schema 48 upgrades only empty evidence tables; read-only older snapshots do not migrate and failed migration rolls back',async t=>{
  const f=await fixture(t),raw=new DatabaseSync(f.path)
  try{
+  // 回到 schema 47：把后续版本新增的一切撤掉，迁移 48–54 才能按原样重放。
   for(const table of ['event_settlement_receipts','event_settlement_decisions','event_settlement_drafts'])raw.exec('DROP TABLE '+table)
-  raw.exec("DROP TRIGGER projects_schema_version_v48_after_insert; CREATE TRIGGER projects_schema_version_v47_after_insert AFTER INSERT ON projects BEGIN UPDATE projects SET current_schema_version = 47 WHERE id = NEW.id; END; UPDATE projects SET current_schema_version=47; DELETE FROM schema_migrations WHERE version=48; PRAGMA user_version=47;")
+  // schema 49/51/53 的灵感证据与总纲自动保存结构也要撤掉（迁移 50 会重建 ideas 表，
+  // 新版证据触发器引用 ideas 会让那次重建失败）。
+  removeEmptyIdeaEvidenceSchema(raw)
+  // 每个版本迁移都会先删掉上一版的版本触发器，当前 schema 上只剩最新那一个。
+  raw.exec(`DROP TRIGGER projects_schema_version_v${WORKSPACE_DATABASE_SCHEMA_VERSION}_after_insert;
+    CREATE TRIGGER projects_schema_version_v47_after_insert AFTER INSERT ON projects BEGIN UPDATE projects SET current_schema_version = 47 WHERE id = NEW.id; END;
+    UPDATE projects SET current_schema_version=47; DELETE FROM schema_migrations WHERE version>=48; PRAGMA user_version=47;`)
  }finally{raw.close()}
  const bytes=await import('node:fs/promises').then(fs=>fs.readFile(f.path))
  await assert.rejects(f.service.page(8),{code:'FEATURE_UNAVAILABLE'})

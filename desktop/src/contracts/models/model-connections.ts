@@ -65,6 +65,8 @@ export type ConnectionUpdate = {
   id: string
   connectionRevision: number
   name?: string
+  baseUrl?: string
+  protocol?: RemoteModelProtocol
   enabled?: boolean
   apiKey?: string
   clearApiKey?: boolean
@@ -109,12 +111,14 @@ export function decodeConnectionRemove(value: unknown): ConnectionRemove {
 }
 
 export function decodeConnectionUpdate(value: unknown): ConnectionUpdate {
-  const r = connectionRecord(value, ['expectedRevision', 'id', 'connectionRevision', 'name', 'enabled', 'apiKey', 'clearApiKey'])
+  const r = connectionRecord(value, ['expectedRevision', 'id', 'connectionRevision', 'name', 'baseUrl', 'protocol', 'enabled', 'apiKey', 'clearApiKey'])
   const result: ConnectionUpdate = {
     expectedRevision: connectionRevision(r.expectedRevision), id: globalConnectionId(r.id),
     connectionRevision: connectionRevision(r.connectionRevision, 1)
   }
   if (Object.hasOwn(r, 'name')) result.name = modelConnectionName(r.name)
+  if (Object.hasOwn(r, 'baseUrl')) result.baseUrl = modelConnectionEndpoint(r.baseUrl)
+  if (Object.hasOwn(r, 'protocol')) result.protocol = remoteModelProtocol(r.protocol)
   if (Object.hasOwn(r, 'enabled')) {
     if (typeof r.enabled !== 'boolean') invalid()
     result.enabled = r.enabled
@@ -125,7 +129,14 @@ export function decodeConnectionUpdate(value: unknown): ConnectionUpdate {
     result.clearApiKey = r.clearApiKey
   }
   if (result.clearApiKey && result.apiKey !== undefined) invalid()
-  if (result.name === undefined && result.enabled === undefined && result.apiKey === undefined && !result.clearApiKey) invalid()
+  if (
+    result.name === undefined &&
+    result.baseUrl === undefined &&
+    result.protocol === undefined &&
+    result.enabled === undefined &&
+    result.apiKey === undefined &&
+    !result.clearApiKey
+  ) invalid()
   return result
 }
 
@@ -200,8 +211,13 @@ export function assertGlobalConnectionTransition(before: GlobalConnectionDocumen
   assertModelDefaultsTransition(before.newBookDefaults, after.newBookDefaults)
   for (const previous of before.connections) {
     const next = after.connections.find(c => c.id === previous.id)
-    if (!next || next.baseUrl !== previous.baseUrl || next.protocol !== previous.protocol) invalid()
-    const changed = previous.name !== next.name || previous.enabled !== next.enabled || previous.encryptedApiKey !== next.encryptedApiKey
+    if (!next) invalid()
+    const changed =
+      previous.name !== next.name ||
+      previous.baseUrl !== next.baseUrl ||
+      previous.protocol !== next.protocol ||
+      previous.enabled !== next.enabled ||
+      previous.encryptedApiKey !== next.encryptedApiKey
     if (next.revision !== (changed ? nextConnectionRevision(previous.revision) : previous.revision)) invalid()
   }
   for (const next of after.connections) {

@@ -259,7 +259,7 @@ try {
   const mainWindow = await app.browserWindow(page)
   const compact = await mainWindow.evaluate(async w => { w.unmaximize(); for (let i = 0; w.isMaximized() && i < 50; i++) await new Promise(r => setTimeout(r, 50)); const [width, height] = w.getMinimumSize(); w.setSize(Math.max(width, 1100), Math.max(height, 800)); return Math.max(width, 1100) })
   await page.waitForFunction(width => innerWidth <= width, compact); await shot('library-compact', true)
-  await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click(); await page.getByTestId('theme-moye').check(); await settings(); await ready(); await shot('library-dark', true)
+  await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click(); await page.getByTestId('theme-moye').check(); await settings(); await ready(); await shot('library-dark', true)
   await app.close(); app = await _electron.launch({ args: [build, '--disable-gpu'], env }); page = await app.firstWindow(); page.setDefaultTimeout(30000)
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForFunction(() => Boolean(window.novelDesktop?.writingPlugins)); await boot(); await page.locator('.project-library').waitFor(); await settings(); await ready()
   assert.equal(await library().locator('.catalog-item').count(), 10)

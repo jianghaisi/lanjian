@@ -55,3 +55,4 @@ export function parseMentions(text: string, allPatterns: Map<string, string[]>, 
   if (choices.size > 1) throw new AppError('VALIDATION_ERROR', '提及名称对应多位成员，请选择成员或使用唯一 @成员ID。', { recoverable: true });
   return { targetCatId: choices.values().next().value ?? defaultCatId, matched: choices.size > 0 };
 }
+

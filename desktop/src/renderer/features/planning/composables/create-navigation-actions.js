@@ -26,13 +26,18 @@ export function createPlanningNavigationActions(ports) {
     try {
       const target = ports.chapters.value.find((item) => item.id === chapter.id)
       if (!target) throw new Error('目标章节已变化，请重新选择。')
-      return await ports.selectChapter(target, null, {
-        isCurrent,
-        commit: () => {
-          ports.active.value = 'outline'
-          ports.outlineMode.value = 'chapter'
-        }
-      })
+      return await ports.selectChapter(
+        target,
+        null,
+        {
+          isCurrent,
+          commit: () => {
+            ports.active.value = 'outline'
+            ports.outlineMode.value = 'chapter'
+          }
+        },
+        { backgroundProjection: true }
+      )
     } catch (error) {
       if (isCurrent())
         ports.outlineOpenError.value = `第 ${chapter.position} 章未打开：${error?.message || '读取失败，请重试。'}`

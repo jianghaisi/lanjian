@@ -1,0 +1,286 @@
+/*
+ * 作品定义页（设定/作品定义.md）响应式卡片与多尺寸对称网格规范：
+ * 1. 同时适配新版 .vsc-workbench-shell 与旧版 .narrative-terminal.redesigned-studio.archive-workspace；
+ * 2. 每一块业务模块（核心设想 / 作品类型 / 篇幅计划 / 默认写作约束）独占一整行卡片，严禁回退到旧版 3 列网格；
+ * 3. 容器级自适应（@container）：
+ *    - 宽容器（> 620px）：篇幅计划 4 项（计划卷数 × 每卷章节数 × 每章目标字数 = 全书目标字数）严格单行 1×4；
+ *    - 中等缩放/分栏容器（401px – 620px）：自动切换为严格对称的 2×2 双列算式矩阵，绝不出现 3+1 孤立换行；
+ *    - 窄容器（<= 400px）：自动切换为 4×1 纵向单列算式，作品类型同步退回 2×1 单列。
+ */
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-editor {
+  container: profile-editor / inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 980px;
+  margin-inline: auto;
+  padding: 20px clamp(16px, 3cqi, 36px) 36px;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards {
+  container: profile-cards / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding-block: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > * {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0;
+  margin: 0;
+  padding: 18px 22px 22px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: 8px;
+  outline: 0;
+  background: var(--vsc-bg-editor, var(--surface));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--vsc-fg, var(--ink));
+  font: 400 13.5px/1.6 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card > header {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-card > header > div {
+  flex: 1 1 220px;
+  min-inline-size: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-card h3 {
+  margin: 0;
+  border-inline-start: 3px solid var(--vsc-accent, var(--jade));
+  padding-inline-start: 10px;
+  color: var(--vsc-fg, var(--ink));
+  font: 600 15px/1.45 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-card > .profile-row {
+  grid-column: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px 0 0;
+  border-block-start: 1px solid color-mix(in srgb, var(--vsc-border, var(--line)) 68%, transparent);
+  color: var(--vsc-fg, var(--ink));
+  font: 500 13px/1.45 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-card > header + .profile-row {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-row > .profile-row-label {
+  color: var(--vsc-fg-secondary, var(--ink));
+  font: 500 12.5px/1.45 var(--vsc-font-sans, var(--sans));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-row > small {
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 400 12px/1.55 var(--vsc-font-sans, var(--sans));
+}
+
+/* 默认写作约束：始终保持一栏一行，彻底屏蔽旧版 desktop.css 遗留的 repeat(3, 1fr) 3+1 孤行换行 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-writing-brief {
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-writing-brief > .profile-row {
+  grid-column: 1 / -1;
+}
+
+/* 输入框、下拉框、自适应文本域与数字后缀框统一尺寸 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--vsc-border-strong, var(--line-strong));
+  border-radius: 6px;
+  background: var(--vsc-bg-input, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  font: 400 13.5px/1.55 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select) {
+  block-size: 36px;
+  padding-block: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-number-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-number-input input[type=number] {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-number-input > span {
+  flex: none;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 400 12px/1.4 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-content-sized {
+  block-size: auto;
+  min-block-size: 38px;
+  field-sizing: content;
+  overflow-y: hidden;
+  resize: none;
+}
+
+/* 作品类型：主类别 + 细分类对称双列 1×2 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-kind {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-kind > header {
+  grid-column: 1 / -1;
+  margin-block-end: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-kind > .profile-row {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+/* 篇幅计划（宽容器 > 620px）：1×4 完整单行算式（卷数 × 每卷章节数 × 单章字数 = 全书目标字数） */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-length-plan {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.08fr) auto minmax(0, 1.24fr);
+  gap: 12px 10px;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan > header {
+  grid-column: 1 / -1;
+  margin-block-end: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan > .profile-row {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan .profile-length-op {
+  align-self: end;
+  display: grid;
+  place-items: center;
+  min-block-size: 36px;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 600 16px/1 var(--vsc-font-sans, var(--sans));
+  user-select: none;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: auto;
+  align-content: start;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-summary output {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  block-size: 36px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--vsc-accent, var(--jade)) 35%, var(--vsc-border-strong, var(--line-strong)));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 10%, var(--vsc-bg-editor, var(--surface)));
+  color: var(--vsc-fg, var(--ink));
+  font: 600 14px/1.3 var(--vsc-font-sans, var(--sans));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-summary output > span {
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 400 12px/1.4 var(--vsc-font-sans, var(--sans));
+}
+
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--vsc-accent, var(--jade));
+  outline-offset: -2px;
+}
+
+/* 中等缩放 / 分栏容器（401px – 620px）：篇幅计划平滑降级为严格对称的 2×2 矩阵，绝不出现 3+1 孤立模块 */
+@container profile-cards (max-width: 620px) {
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-length-plan {
+    grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+    gap: 14px 8px;
+  }
+
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan > .profile-length-op:nth-of-type(2) {
+    display: none;
+  }
+}
+
+/* 窄容器（<= 420px）：卡片内边距收紧，篇幅计划退为 4×1 纵向单列，作品类型同步退为 2×1 单列 */
+@container profile-cards (max-width: 420px) {
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card {
+    padding: 15px 16px 18px;
+  }
+
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-kind {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards > .profile-card.profile-length-plan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan > .profile-length-op:nth-of-type(2) {
+    display: grid;
+  }
+
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .profile-grid.profile-cards .profile-length-plan .profile-length-op {
+    align-self: center;
+    justify-self: center;
+    min-block-size: 0;
+    padding-block: 2px;
+    font-size: 14px;
+  }
+}

@@ -37,10 +37,10 @@ try {
   }
   if (!resume) {
   await click('[data-testid="create-work-item"]')
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('谋篇验证（隔离样例）')
+  await page.locator('input[placeholder="作品名"]').fill('谋篇验证（隔离样例）')
   await page.locator('input[placeholder="选择本地文件夹"]').evaluate((input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }, parent)
   await click('.create-book-modal footer .control-button.primary')
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
+  await page.getByTestId('book-home').waitFor()
   await page.locator('[data-nav-parent="planning"] svg').first().click()
   await page.locator('.planning-sidebar').waitFor()
   assert.equal(await page.locator('[data-nav-parent="master-outline"]').count(), 0)
@@ -72,12 +72,11 @@ try {
   await page.waitForFunction(async () => (await window.novelDesktop.chapterOutlines.get(1)).content.includes('收到来信'))
   checks.push('unassigned chapter is directly editable and saves to the correct outline')
   await capture('03-chapter')
-  await click('[data-nav-leaf="volume-lines"]')
-  await page.locator('.volume-outline-reading').waitFor()
-  assert.match(await page.locator('.volume-outline-reading').innerText(), /第一卷/)
-  await click('[data-nav-leaf="chapter-skeleton"]')
-  assert.equal(await page.locator('.planning-sidebar').count(), 1)
-  checks.push('overview and chapter arrangement retain the single directory')
+  assert.equal(await page.locator('[data-nav-leaf="volume-lines"]').count(), 0)
+  assert.equal(await page.locator('[data-nav-leaf="chapter-skeleton"]').count(), 0)
+  await click('[data-testid="planning-volume-1"]')
+  assert.match(await volumeEditor.innerText(), /第一卷/)
+  checks.push('planning exposes only total, volume, and chapter outlines')
   await page.locator('[data-testid="planning-chapter-1"]').click()
   assert.match(await page.getByRole('textbox', { name: '当前章纲正文', exact: true }).innerText(), /收到来信/)
   // A real composition event must block navigation, including requests to another outline kind.
@@ -185,10 +184,6 @@ try {
       if (!preview.canActivate || !preview.token) return { ok: false, step, preview }
       await window.novelDesktop.projects.activateSqliteStorage(preview.token)
     }
-    step = 'create-stage'
-    const existingStage = (await window.novelDesktop.outlines.list()).stages?.find(stage => stage.title === '寻找见证者')
-    const stageId = existingStage?.stage || (await window.novelDesktop.outlines.createStage(1, '寻找见证者')).stage.stage
-    await window.novelDesktop.outlines.updateStage(stageId, '寻找见证者', '阶段纲：从来信到证人。')
     return { ok: true }
     } catch (error) { return { ok: false, step, error: error?.message || JSON.stringify(error) } }
   })
@@ -219,14 +214,11 @@ try {
   await click('[data-testid="save-planned-chapter"]')
   await page.waitForFunction(async () => (await window.novelDesktop.outlines.getPlannedChapter(900)).content.includes('保存重开'))
   await page.waitForFunction(() => !document.querySelector('[data-testid="save-planned-chapter"]')?.disabled)
-  await page.locator('[data-testid^="open-stage-"]').first().click()
-  await page.getByRole('textbox', { name: '当前阶段纲正文' }).waitFor()
-  assert.match(await page.getByRole('textbox', { name: '当前阶段纲正文' }).innerText(), /从来信到证人/)
   await page.locator('[data-nav-parent="chronicle"] svg').first().click()
   await page.locator('[data-nav-parent="planning"] svg').first().click()
-  await page.getByRole('textbox', { name: '当前阶段纲正文' }).waitFor()
-  assert.match(await page.getByRole('textbox', { name: '当前阶段纲正文' }).innerText(), /从来信到证人/)
-  checks.push('440 chapters, non-55 placement, unassigned chapters, standalone outline and stage survive reload and directory search')
+  await page.getByRole('textbox', { name: '独立章纲正文' }).waitFor()
+  assert.match(await page.getByRole('textbox', { name: '独立章纲正文' }).innerText(), /保存重开仍然保留/)
+  checks.push('440 chapters, non-55 placement, unassigned chapters and standalone outline survive reload and directory search')
 
   await click('[data-nav-leaf="total-outline"]')
   for (const [width, height, zoom, theme] of [[1366, 768, 1, 'qingzhou'], [1366, 768, 1.25, 'moye'], [1784, 1118, 1, 'moye']]) {

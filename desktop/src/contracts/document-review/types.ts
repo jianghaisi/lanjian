@@ -1,4 +1,4 @@
-export type DocumentKind = 'body' | 'total' | 'volume' | 'stage' | 'chapter-outline'
+export type DocumentKind = 'body' | 'total' | 'volume' | 'chapter-outline'
 
 /** Main resolves the legacy locator once; persisted references use the database identity. */
 export type DocumentLocator = { workItemId: string; kind: DocumentKind; legacyId?: number }

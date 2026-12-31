@@ -7,20 +7,6 @@ export function createPlanningState(ports) {
 
   const volumeOutline = ref('')
 
-  const stageOutlines = ref([])
-
-  const selectedStage = ref(null)
-
-  const stageTitle = ref('')
-
-  const stageOutline = ref('')
-
-  const lastSavedStageTitle = ref('')
-
-  const lastSavedStageOutline = ref('')
-
-  const stageDraftTitle = ref('')
-
   const outlineMode = ref('total')
 
   const outlineInspectorOpen = ref(false)
@@ -37,6 +23,16 @@ export function createPlanningState(ports) {
 
   const outlineLeavePending = ref(false)
 
+  const outlineSaveRace = ref('')
+
+  const planningStartState = ref('idle')
+
+  const planningStartError = ref('')
+
+  const planningConfigOpen = ref(false)
+
+  const planningProgressVisible = ref(true)
+
   const outlineLoading = ref('')
 
   const outlineOpenError = ref('')
@@ -44,10 +40,12 @@ export function createPlanningState(ports) {
   const lastPlanningLeaf = ref('total-outline')
 
   const planningJob = ref(null)
+  const planningRecoveryDraft = ref(null)
 
   const planningDraft = ref(null)
 
   const planningDraftSaveState = ref('saved')
+  const planningOutlineChoiceOpen = ref(false)
 
   const planningAdoptionPreview = ref(null)
 
@@ -67,11 +65,11 @@ export function createPlanningState(ports) {
 
   const planningAdoptionBusy = ref(false)
 
-  const planningSkeletonJob = ref(null)
-
-  const planningSkeletonStatus = ref({ exists: false, stale: false, chapterCount: 0, volumeCount: 0 })
-
   const planningDetailJob = ref(null)
+/** 已有本卷章纲时等待作者选择“接着生成 / 覆盖生成”。 */
+const chapterDetailChoice = ref(null)
+  const planningGenerationPreview = ref(null)
+  const planningDetailGenerationPreview = ref(null)
 
   const planningDetailStatuses = ref([])
 
@@ -91,7 +89,7 @@ export function createPlanningState(ports) {
 
   const creatingIdea = ref(false)
 
-  const ideaDraft = ref({ title: '', content: '', status: 'candidate' })
+  const ideaDraft = ref({ title: '', content: '', targetType: '' })
 
   const ideaGenerationSource = ref(null)
 
@@ -163,9 +161,7 @@ export function createPlanningState(ports) {
       ? 'total'
       : outlineMode.value === 'volume' && selectedVolume.value
         ? `volume-${selectedVolume.value}`
-        : outlineMode.value === 'stage' && selectedStage.value
-          ? `stage-${selectedStage.value}`
-          : null
+        : null
   )
 
   const lastSavedVolumeOutline = ref('')
@@ -186,14 +182,12 @@ export function createPlanningState(ports) {
   const outlineStorageKey = computed(() =>
     outlineMode.value === 'total'
       ? 'total'
-      : `${outlineMode.value}:${outlineMode.value === 'volume' ? selectedVolume.value : outlineMode.value === 'stage' ? selectedStage.value : ports.selectedId.value}`
+      : `${outlineMode.value}:${outlineMode.value === 'volume' ? selectedVolume.value : ports.selectedId.value}`
   )
 
   const outlineStorageDescription = computed(() => ports.outlineStorageFeedback.describe(outlineStorageKey.value))
 
   const planningRunning = computed(() => planningJob.value?.status === 'running')
-
-  const planningSkeletonRunning = computed(() => planningSkeletonJob.value?.status === 'running')
 
   const planningDetailRunning = computed(() => planningDetailJob.value?.status === 'running')
 
@@ -209,15 +203,6 @@ export function createPlanningState(ports) {
               'confirmed'
         )
     )
-  )
-
-  const planningSkeletonVolumes = computed(() =>
-    (planningDraft.value?.volumes || []).map((volume) => ({
-      ...volume,
-      chapters: (planningDraft.value?.chapterSkeleton?.chapters || []).filter(
-        (chapter) => chapter.volume === volume.order
-      )
-    }))
   )
 
   const planningDetailCandidates = computed(
@@ -244,17 +229,15 @@ export function createPlanningState(ports) {
     if (!adoption.cheatSystem) return '前置设定 3/4 · 再定特殊优势'
     if (!adoption.totalOutline) return '前置设定 4/4 · 总纲待采用'
     if (!adoption.volumeStructure) return `总纲已采用 · 正式版本 ${adoption.totalOutline.revision}`
-    if (!planningTotalConfirmed.value) return '篇卷目录已建立 · 总纲待复核'
+    if (!planningTotalConfirmed.value) return '篇卷目录已建立 · 可继续生成卷纲'
     if (ports.nextPlanningVolumeCandidate.value)
       return `总纲已确认 · 已采用 ${ports.adoptedPlanningVolumeCount.value}/${planningDraft.value?.volumes.length || 0} 卷`
-    if (!planningVolumesConfirmed.value) return '卷纲候选已采用 · 等待逐卷确认'
-    if (!planningDraft.value?.chapterSkeleton) return '篇卷已确认 · 章节安排待生成'
-    if (planningSkeletonStatus.value.stale) return '上游已变化 · 章节安排待重生成'
+    if (!planningVolumesConfirmed.value) return '卷纲候选已采用 · 全部卷纲确认后生成章纲'
     if (ports.nextPlanningDetailVolume.value)
-      return `全书章节安排已保存 · ${planningDraft.value.chapterSkeleton.chapters.length} 章`
+      return `卷纲已确认 · 第 ${ports.nextPlanningDetailVolume.value.order} 卷章纲待生成`
     if (ports.nextPlanningChapterDetailCandidate.value)
       return `详细章纲已齐 · 已写入 ${ports.adoptedPlanningChapterCount.value}/${planningDetailCandidates.value.length} 章`
-    return `正式章纲已逐章写入 · ${ports.adoptedPlanningChapterCount.value} 章待复核`
+    return `正式章纲已逐章写入 · ${ports.adoptedPlanningChapterCount.value} 章`
   })
 
   const planningAdoptionMarker = computed(() => {
@@ -262,8 +245,7 @@ export function createPlanningState(ports) {
     if (!planningDraft.value?.adoption?.totalOutline) return '纲'
     if (!planningDraft.value?.adoption?.volumeStructure) return '卷'
     if (!planningVolumesConfirmed.value) return ports.adoptedPlanningVolumeCount.value ? '审' : '采'
-    if (ports.nextPlanningDetailVolume.value)
-      return planningDraft.value?.chapterSkeleton && !planningSkeletonStatus.value.stale ? '目' : '章'
+    if (ports.nextPlanningDetailVolume.value) return '章'
     return ports.nextPlanningChapterDetailCandidate.value ? '采' : '审'
   })
 
@@ -275,17 +257,14 @@ export function createPlanningState(ports) {
     if (!adoption.cheatSystem) return '力量体系已采用；下一步核对金手指或特殊优势，不改系统模板。'
     if (!adoption.totalOutline) return '四项前置设定已经明确；现在再采用基于这些设定生成的总纲。'
     if (!adoption.volumeStructure) return '下一步只建立卷号与卷名，不写卷纲正文。'
-    if (!planningTotalConfirmed.value) return '目录已建立；先确认父级总纲，再逐卷采用卷纲正文。'
+    if (!planningTotalConfirmed.value) return '目录已建立；可直接到卷纲界面生成卷纲正文。'
     if (ports.nextPlanningVolumeCandidate.value)
-      return `已采用 ${ports.adoptedPlanningVolumeCount.value}/${planningDraft.value?.volumes.length || 0} 卷；每卷采用后仍需人工确认。`
-    if (!planningVolumesConfirmed.value) return '卷纲候选已进入正式编辑区；逐卷确认后才会开放全书章节安排。'
-    if (!planningDraft.value?.chapterSkeleton) return '篇卷均已确认；现在可以按卷生成全书章节安排，不会写正式章纲。'
-    if (planningSkeletonStatus.value.stale)
-      return planningSkeletonStatus.value.reason || '上游已经变化，请重新生成章节安排。'
-    if (ports.nextPlanningDetailVolume.value) return '章节安排已保存为候选，可继续修改；详细章纲与正文尚未自动生成。'
+      return `已采用 ${ports.adoptedPlanningVolumeCount.value}/${planningDraft.value?.volumes.length || 0} 卷。`
+    if (!planningVolumesConfirmed.value) return '卷纲候选已进入正式编辑区；可继续分批生成章纲。'
+    if (ports.nextPlanningDetailVolume.value) return '卷纲已准备好；直接按卷分批生成章纲。'
     if (ports.nextPlanningChapterDetailCandidate.value)
-      return `详细章纲候选已齐备；下一步只预览并写入第 ${ports.nextPlanningChapterDetailCandidate.value.chapter} 章，仍需人工复核。`
-    return '详细章纲已逐章进入正式编辑区；请在谋篇区复核确认，正文仍不会自动生成。'
+      return `详细章纲候选已齐备；下一步预览并写入第 ${ports.nextPlanningChapterDetailCandidate.value.chapter} 章。`
+    return '详细章纲已逐章进入正式编辑区。'
   })
 
   const planningStageLabel = computed(
@@ -298,13 +277,14 @@ export function createPlanningState(ports) {
   )
 
   const ideaDraftDirty = computed(() => {
-    if (creatingIdea.value) return Boolean(ideaDraft.value.title.trim() || ideaDraft.value.content.trim())
+    if (creatingIdea.value)
+      return Boolean(ideaDraft.value.title.trim() || ideaDraft.value.content.trim() || ideaDraft.value.targetType)
     const idea = ports.selectedIdea.value
     if (!idea) return false
     return (
       ideaDraft.value.title !== idea.title ||
       ideaDraft.value.content !== idea.content ||
-      ideaDraft.value.status !== idea.status
+      (ideaDraft.value.targetType || '') !== (idea.targetType || '')
     )
   })
 
@@ -312,22 +292,16 @@ export function createPlanningState(ports) {
     () => outlinePlanning.value.volumes.find((item) => item.volume === selectedVolume.value) || null
   )
 
-  const selectedStageMeta = computed(
-    () => stageOutlines.value.find((item) => item.stage === selectedStage.value) || null
-  )
-
-  const selectedVolumeStages = computed(() =>
-    stageOutlines.value.filter((stage) => stage.volume === ports.selectedChapterVolume.value)
-  )
-
-  const outlineFullCatalog = computed(() =>
-    planningChapterCatalog(
+  const outlineFullCatalog = computed(() => {
+    // 谋篇回收站里的章纲只隐藏目录条目，磁盘上的章纲文件保持原样。
+    const trashedChapters = new Set((outlinePlanning.value.deletedPlannedChapters || []).map((item) => item.chapterId))
+    return planningChapterCatalog(
       ports.chapters.value,
-      standaloneOutlineEntries.value,
+      standaloneOutlineEntries.value.filter((entry) => !trashedChapters.has(entry.chapterId)),
       outlinePlanning.value.chapterPlacements || [],
       outlinePlanning.value.volumes
     )
-  )
+  })
 
   const planningOutlineReview = computed(() =>
     outlineMode.value === 'total'
@@ -350,9 +324,7 @@ export function createPlanningState(ports) {
       ? totalOutline.value !== lastSavedTotalOutline.value
       : outlineMode.value === 'volume'
         ? volumeOutline.value !== lastSavedVolumeOutline.value
-        : outlineMode.value === 'stage'
-          ? stageOutline.value !== lastSavedStageOutline.value || stageTitle.value !== lastSavedStageTitle.value
-          : false
+        : false
   )
 
   const planningReviewLabel = computed(
@@ -379,13 +351,6 @@ export function createPlanningState(ports) {
   return {
     totalOutline,
     volumeOutline,
-    stageOutlines,
-    selectedStage,
-    stageTitle,
-    stageOutline,
-    lastSavedStageTitle,
-    lastSavedStageOutline,
-    stageDraftTitle,
     outlineMode,
     outlineInspectorOpen,
     selectedVolume,
@@ -394,10 +359,16 @@ export function createPlanningState(ports) {
     outlineLeaveDialog,
     outlineVolumeDialog,
     outlineLeavePending,
+    outlineSaveRace,
+    planningStartState,
+    planningStartError,
+    planningConfigOpen,
+    planningProgressVisible,
     outlineLoading,
     outlineOpenError,
     lastPlanningLeaf,
     planningJob,
+    planningRecoveryDraft,
     planningDraft,
     planningDraftSaveState,
     planningAdoptionPreview,
@@ -409,8 +380,10 @@ export function createPlanningState(ports) {
     planningPowerSystemPreview,
     planningCheatSystemPreview,
     planningAdoptionBusy,
-    planningSkeletonJob,
-    planningSkeletonStatus,
+    planningOutlineChoiceOpen,
+    planningGenerationPreview,
+    chapterDetailChoice,
+    planningDetailGenerationPreview,
     planningDetailJob,
     planningDetailStatuses,
     ideas,
@@ -454,11 +427,9 @@ export function createPlanningState(ports) {
     outlineStorageKey,
     outlineStorageDescription,
     planningRunning,
-    planningSkeletonRunning,
     planningDetailRunning,
     planningTotalConfirmed,
     planningVolumesConfirmed,
-    planningSkeletonVolumes,
     planningDetailCandidates,
     planningFoundationAdoptedCount,
     planningFoundationReady,
@@ -468,8 +439,6 @@ export function createPlanningState(ports) {
     planningStageLabel,
     ideaDraftDirty,
     selectedVolumeMeta,
-    selectedStageMeta,
-    selectedVolumeStages,
     outlineFullCatalog,
     planningOutlineReview,
     planningOutlineApproval,

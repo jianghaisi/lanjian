@@ -4,10 +4,9 @@ defineProps<{ pending: number; staged: number; busy: boolean; error: string; rec
 defineEmits<{ retry: []; restore: [] }>()
 </script>
 <template>
-  <aside v-if="pending || staged || error || recovery || context?.availability.value === 'absent' || context?.recoveryHistory.value.length" class="review-status" :class="{ 'review-uncreated': context?.availability.value === 'absent' }" aria-live="polite" data-testid="document-review-status">
+  <aside v-if="pending || staged || error || recovery || context?.recoveryHistory.value.length" class="review-status" aria-live="polite" data-testid="document-review-status">
     <span v-if="busy">正在处理修订…</span>
     <span v-else-if="recovery">有上次未保存的修订稿，正文尚未被覆盖。</span>
-    <span v-else-if="context?.availability.value === 'absent'">尚无修订记录，首次保存后开始记录。</span>
     <span v-else-if="!error">{{ pending }} 处红字建议<span v-if="staged"> · {{ staged }} 处已保留，等待保存</span></span>
     <span v-if="error" role="alert">{{ error }}</span>
     <button v-if="recovery && !context?.baseChanged.value" type="button" :disabled="busy || context?.inputLocked.value" @click="$emit('restore')">恢复修订稿</button>
@@ -22,7 +21,6 @@ defineEmits<{ retry: []; restore: [] }>()
 </template>
 <style scoped>
 .review-status { display:flex; flex-wrap:wrap; gap:.5rem; padding:.5rem 1rem; color:var(--cinnabar); background:var(--surface); font-size:.8125rem; border-bottom:1px solid var(--line); }
-.review-status.review-uncreated { color:var(--muted); }
 .recovery-compare { flex-basis:100%; max-height:20rem; overflow:auto; color:var(--ink); } .recovery-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; } pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.6 var(--sans); max-height:12rem; overflow:auto; user-select:text; }
-button { margin-left:auto; color:inherit; background:transparent; border:1px solid currentColor; padding:.2rem .65rem; cursor:pointer; }
+button { margin-left:auto; color:inherit; background:transparent; border:1px solid currentColor; padding:0.125rem 0.625rem; cursor:pointer; }
 </style>

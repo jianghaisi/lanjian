@@ -28,14 +28,11 @@ export function createPlanningOutlinesActions(ports) {
       ports.active.value,
       ports.outlineMode.value,
       ports.selectedVolume.value,
-      ports.selectedStage.value,
       ports.selectedId.value,
       ports.chapterTitle.value,
       ports.chapterContent.value,
       ports.totalOutline.value,
       ports.volumeOutline.value,
-      ports.stageTitle.value,
-      ports.stageOutline.value,
       ports.chapterOutline.value,
       ports.plannedChapter.value?.chapterId,
       ports.plannedChapterTitle.value,
@@ -50,48 +47,65 @@ export function createPlanningOutlinesActions(ports) {
   }
 
   async function prepareOutlineLeave() {
+    if (!ports.current.value) return true
     if (ports.active.value !== 'outline' || ['plannedChapter', 'recovery'].includes(ports.outlineMode.value))
       return true
     if (ports.outlineComposing.value) {
       ports.notice('请先完成当前中文输入，再切换大纲。')
       return false
     }
-    if (ports.busy.value) {
-      ports.notice('正在保存或处理内容，请稍后再切换。')
+    if (ports.autosaveEnabled && ['total', 'volume', 'chapter'].includes(ports.outlineMode.value)) {
+      if (!(await ports.flushOutlineAutosave('正在保存当前大纲；后续输入会保留。'))) return false
+      if (!ports.planningOutlineDirty.value && (ports.outlineMode.value !== 'chapter' || !ports.chapterOutlineDirty.value)) return true
+      ports.outlineSaveRace.value = '保存期间的新输入已保留；请等待保存状态更新后重试切换。'
+      ports.notice(ports.outlineSaveRace.value)
       return false
     }
     if (
       !(ports.planningOutlineDirty.value || (ports.outlineMode.value === 'chapter' && ports.chapterOutlineDirty.value))
     )
       return true
-    if (ports.outlineLeavePending.value) return false
+    // 上一次的离开确认还在等用户操作：给出提示，不要静默吞掉这次点击。
+    if (ports.outlineLeavePending.value) {
+      ports.notice('还在等你决定大纲修改要保存还是放弃，请先处理离开确认对话框。')
+      return false
+    }
+    const dialog = ports.outlineLeaveDialog.value
+    if (!dialog) {
+      ports.notice('大纲还有未保存的修改，暂时无法切换页面；请先保存大纲。')
+      return false
+    }
     ports.outlineLeavePending.value = true
     try {
       const choice = await new Promise((resolve) => {
         ports.resolveOutlineLeave = resolve
-        ports.outlineLeaveDialog.value?.showModal()
+        // 对话框已处于打开状态或元素不可用时 showModal 会抛错；
+        // 必须回退成「取消」，否则这次切换会永远挂起、之后所有导航都无响应。
+        try {
+          dialog.showModal()
+        } catch {
+          resolve('cancel')
+        }
       })
       if (choice === 'cancel') return false
       if (choice === 'discard') {
         if (ports.outlineMode.value === 'total') ports.totalOutline.value = ports.lastSavedTotalOutline.value
         else if (ports.outlineMode.value === 'volume') ports.volumeOutline.value = ports.lastSavedVolumeOutline.value
-        else if (ports.outlineMode.value === 'stage') {
-          ports.stageOutline.value = ports.lastSavedStageOutline.value
-          ports.stageTitle.value = ports.lastSavedStageTitle.value
-        } else ports.chapterOutline.value = ports.lastSavedChapterOutline.value
+        else ports.chapterOutline.value = ports.lastSavedChapterOutline.value
         return true
       }
       if (ports.outlineMode.value === 'total') await saveOutline()
       else if (ports.outlineMode.value === 'volume') await saveVolumeOutline()
-      else if (ports.outlineMode.value === 'stage') await saveStageOutline()
       else await saveChapterOutline()
       const saved =
         !ports.planningOutlineDirty.value && (ports.outlineMode.value !== 'chapter' || !ports.chapterOutlineDirty.value)
       if (!saved) ports.notice('仍有内容待保存，当前大纲已保留。')
       return saved
-    } catch {
+    } catch (error) {
+      ports.notice(error?.message || '离开大纲前保存失败，大纲已保留，请重试。')
       return false
     } finally {
+      ports.resolveOutlineLeave = null
       ports.outlineLeavePending.value = false
     }
   }
@@ -162,15 +176,45 @@ export function createPlanningOutlinesActions(ports) {
     }
   }
 
-  async function createPlanningChapter() {
+  async function ensureChapterAssignedToVolume(chapterId, preferredVolume = null) {
+    if (!chapterId || !ports.current.value) return
+    const placements = ports.outlinePlanning.value?.chapterPlacements ?? []
+    const existing = placements.find((item) => Number(item.chapterId) === Number(chapterId))
+    let targetVolume =
+      existing?.volume ||
+      (Number.isInteger(preferredVolume) && preferredVolume > 0 ? preferredVolume : null) ||
+      ports.selectedVolume.value ||
+      ports.outlinePlanning.value?.volumes?.[0]?.volume ||
+      null
+    if (!targetVolume) {
+      ports.outlinePlanning.value = await ports.desktop.outlines.createVolume('第一卷')
+      targetVolume = ports.outlinePlanning.value?.volumes?.[0]?.volume || 1
+    }
+    const loadedVol = await ports.desktop.outlines.get(targetVolume).catch(() => null)
+    if (!loadedVol?.currentVersionId) {
+      await ports.desktop.outlines.update(targetVolume, loadedVol?.content ?? '')
+    }
+    if (!existing?.volume) {
+      ports.outlinePlanning.value = await ports.desktop.outlines.placeChapter(chapterId, targetVolume)
+    }
+  }
+
+  async function createPlanningChapter(volume = null) {
     if (!(await prepareOutlineLeave()) || !(await ports.flushPlannedChapterSave())) return
     const previousId = ports.selectedId.value
+    const fallbackVolume =
+      (Number.isInteger(volume) && volume > 0 ? volume : null) ||
+      ports.selectedVolume.value ||
+      ports.outlinePlanning.value?.volumes?.at(-1)?.volume ||
+      null
     try {
-      await ports.newChapter()
-      if (ports.selectedId.value !== previousId)
-        await ports.openChapterFromOutlineCatalog(
-          ports.chapters.value.find((item) => item.id === ports.selectedId.value)
-        )
+      await ports.newChapter(fallbackVolume)
+      if (ports.selectedId.value !== previousId && ports.selectedId.value) {
+        await ensureChapterAssignedToVolume(ports.selectedId.value, fallbackVolume)
+        ports.active.value = 'outline'
+        ports.outlineMode.value = 'chapter'
+        await ports.refreshWorkflow()
+      }
     } catch {
       /* guard preserves the current draft */
     }
@@ -181,7 +225,7 @@ export function createPlanningOutlinesActions(ports) {
   }
 
   async function saveOutline() {
-    if (!ports.current.value || ports.busy.value) return
+    if (!ports.current.value) return
     const request = ports.workspaceRequests.capture(ports.current.value),
       content = ports.totalOutline.value
     const result = await saveDocument('total', request, async () => {
@@ -218,82 +262,10 @@ export function createPlanningOutlinesActions(ports) {
     })
   }
 
-  async function refreshStageOutlines() {
-    const listed = await ports.desktop.outlines.list()
-    ports.stageOutlines.value = listed.stages || []
-  }
-
-  async function openStageOutline(stage) {
-    if (
-      ports.active.value === 'outline' &&
-      ports.outlineMode.value === 'stage' &&
-      ports.selectedStage.value === stage.stage
-    ) {
-      invalidateOutlineRead()
-      return true
-    }
-    const document = ports.stageOutlines.value.find((item) => item.stage === stage.stage)
-    if (!document) return ports.notice('阶段已经变化，请重新选择。')
-    return runOutlineNavigation('阶段纲', async () => () => {
-      ports.selectedStage.value = document.stage
-      ports.selectedVolume.value = document.volume
-      ports.stageTitle.value = document.title
-      ports.stageOutline.value = document.content
-      ports.lastSavedStageTitle.value = document.title
-      ports.lastSavedStageOutline.value = document.content
-      ports.outlineMode.value = 'stage'
-    })
-  }
-
-  async function createOutlineStage() {
-    if (!ports.selectedVolume.value || !ports.stageDraftTitle.value.trim()) return
-    const result = await ports.guard(
-      () => ports.desktop.outlines.createStage(ports.selectedVolume.value, ports.stageDraftTitle.value),
-      `已在第 ${ports.selectedVolume.value} 卷建立阶段纲`
-    )
-    if (!result) return
-    ports.stageDraftTitle.value = ''
-    await refreshStageOutlines()
-    openStageOutline(result.stage)
-  }
-
-  async function saveStageOutline() {
-    if (!ports.selectedStage.value || !ports.stageTitle.value.trim()) return ports.notice('请先选择阶段并填写名称')
-    if (!ports.current.value || ports.busy.value) return
-    const request = ports.workspaceRequests.capture(ports.current.value),
-      stage = ports.selectedStage.value
-    const title = ports.stageTitle.value,
-      content = ports.stageOutline.value
-    const stageDocument = ports.stageOutlines.value.find(item => item.stage === stage)
-    if (!stageDocument) return ports.notice('阶段已经变化，请重新选择。')
-    const result = await saveDocument(`stage:${stage}`, request, async () => {
-      const reviewed = ports.outlineEditor?.value?.saveReviewedDraft ? await ports.outlineEditor.value.saveReviewedDraft({ title, content }) : null
-      if (!reviewed) return ports.desktop.outlines.updateStage(stage, title, content)
-      return { success: true, stage: { ...stageDocument, title: reviewed.snapshot.title, content: reviewed.snapshot.content, mirrorStatus: undefined } }
-    })
-    if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
-    ports.stageOutlines.value = ports.stageOutlines.value.map(item => item.stage !== stage ? item : result.storageMode ? result.stage :
-      { ...item, title: result.stage.title, content: result.stage.content, mirrorStatus: undefined })
-    if (result.storageMode) ports.outlineStorageFeedback.record(`stage:${stage}`, {
-      storageMode: result.storageMode,
-      mirrorStatus: result.stage.mirrorStatus
-    })
-    else void ports.outlineStorageFeedback.refresh()
-    if (ports.selectedStage.value === stage) {
-      ports.lastSavedStageTitle.value = result.stage.title
-      ports.lastSavedStageOutline.value = result.stage.content
-      if (ports.stageTitle.value === title) ports.stageTitle.value = result.stage.title
-    }
-    ports.notice(
-      !result.storageMode ? '当前阶段纲已保存' : result.stage.mirrorStatus === 'synced'
-        ? '当前阶段纲已保存，Markdown 已同步'
-        : '当前阶段纲已存入 SQLite，Markdown 镜像待核对'
-    )
-  }
 
   async function saveVolumeOutline() {
     if (!ports.selectedVolume.value) return ports.notice('请先选择一个篇卷')
-    if (!ports.current.value || ports.busy.value) return
+    if (!ports.current.value) return
     const request = ports.workspaceRequests.capture(ports.current.value),
       volume = ports.selectedVolume.value,
       content = ports.volumeOutline.value
@@ -336,11 +308,12 @@ export function createPlanningOutlinesActions(ports) {
   async function saveChapterOutline() {
     if (ports.chapterOrderIssue.value) return ports.notice('章节顺序账本待核对，暂不能保存章节大纲')
     if (!ports.selectedId.value) return ports.notice('请先建立或选择一个章节')
-    if (!ports.current.value || ports.busy.value) return
+    if (!ports.current.value) return
     const chapterId = ports.selectedId.value
     const request = ports.workspaceRequests.capture(ports.current.value)
     const content = ports.chapterOutline.value
     const result = await saveDocument(`chapter:${chapterId}`, request, async () => {
+      await ensureChapterAssignedToVolume(chapterId)
       const reviewed = ports.outlineEditor?.value?.saveReviewedDraft ? await ports.outlineEditor.value.saveReviewedDraft({ content }) : null
       return reviewed ? { chapterId, content: reviewed.snapshot.content } : ports.desktop.chapterOutlines.update(chapterId, content)
     }, '当前章纲已保存')
@@ -377,34 +350,13 @@ export function createPlanningOutlinesActions(ports) {
     if (ports.chapterOrderIssue.value) return ports.notice('章节顺序账本待核对，暂不能调整章节归卷')
     if (!ports.selectedId.value) return ports.notice('请先建立或选择一个章节')
     const volume = value === 'unassigned' ? null : Number(value)
-    if (volume === null && ports.selectedChapterStage.value) {
-      return ports.notice('请先把当前章从阶段移到“本卷直属”，再设为待归卷')
-    }
     ports.outlinePlanning.value = await ports.guard(
       () => ports.desktop.outlines.placeChapter(ports.selectedId.value, volume),
       volume ? `当前章已归入第 ${volume} 卷` : '当前章已设为待归卷'
     )
-    if (ports.selectedChapterStage.value && ports.selectedChapterStage.value.volume !== volume) {
-      await ports.guard(
-        () => ports.desktop.outlines.placeChapterInStage(ports.selectedId.value, null, volume),
-        '章节已移出原阶段'
-      )
-      await refreshStageOutlines()
-    }
     await ports.refreshWorkflow()
   }
 
-  async function setChapterStage(value) {
-    if (!ports.selectedId.value || !ports.selectedChapterVolume.value) return ports.notice('请先把当前章归入一个篇卷')
-    const stage = value === 'unassigned' ? null : Number(value)
-    const result = await ports.guard(
-      () =>
-        ports.desktop.outlines.placeChapterInStage(ports.selectedId.value, stage, ports.selectedChapterVolume.value),
-      stage ? '当前章已归入所选阶段' : '当前章已移到本卷直属章节'
-    )
-    if (!result) return
-    await refreshStageOutlines()
-  }
 
   function chapterPosition(chapterId) {
     return ports.chapters.value.find((item) => item.id === chapterId)?.position || chapterId
@@ -475,8 +427,14 @@ export function createPlanningOutlinesActions(ports) {
     if (!title) return ports.notice('请先填写卷名')
     ports.outlinePlanning.value = await ports.guard(() => ports.desktop.outlines.createVolume(title), '新篇卷已建立')
     ports.volumeDraft.value = ''
+    const created = ports.outlinePlanning.value?.volumes?.at(-1)
+    if (created) {
+      const loadedVol = await ports.desktop.outlines.get(created.volume).catch(() => null)
+      if (!loadedVol?.currentVersionId) {
+        await ports.desktop.outlines.update(created.volume, loadedVol?.content ?? '').catch(() => null)
+      }
+    }
     await ports.refreshWorkflow()
-    const created = ports.outlinePlanning.value.volumes.at(-1)
     if (created) await openVolumeOutline(created.volume)
   }
 
@@ -507,6 +465,57 @@ export function createPlanningOutlinesActions(ports) {
     ports.outlineMode.value = 'chapter'
   }
 
+  async function deleteOutlineVolume(volume) {
+    const target = ports.outlinePlanning.value.volumes.find((item) => item.volume === volume)
+    if (!target) return
+    try {
+      ports.outlinePlanning.value = await ports.guard(
+        () => ports.desktop.outlines.deleteVolume(volume),
+        `第 ${volume} 卷已移入「最近删除」，可随时恢复`
+      )
+    } catch {
+      // 卷里还有章节或正式事件时后端会拒绝；提示已由 guard 给出。
+      return
+    }
+    await ports.refreshWorkflow()
+  }
+
+  async function restoreOutlineVolume(volume) {
+    try {
+      ports.outlinePlanning.value = await ports.guard(
+        () => ports.desktop.outlines.restoreVolume(volume),
+        `第 ${volume} 卷已恢复`
+      )
+    } catch {
+      return
+    }
+    await ports.refreshWorkflow()
+  }
+
+  async function deletePlannedChapterOutline(chapterId) {
+    try {
+      ports.outlinePlanning.value = await ports.guard(
+        () => ports.desktop.outlines.deletePlannedChapter(chapterId),
+        '这条章纲已移入「最近删除」，可随时恢复'
+      )
+    } catch {
+      return
+    }
+    await ports.refreshWorkflow()
+  }
+
+  async function restorePlannedChapterOutline(chapterId) {
+    try {
+      ports.outlinePlanning.value = await ports.guard(
+        () => ports.desktop.outlines.restorePlannedChapter(chapterId),
+        '章纲已恢复'
+      )
+    } catch {
+      return
+    }
+    await ports.refreshWorkflow()
+  }
+
   return {
     invalidateOutlineRead,
     outlineDraftSnapshot,
@@ -519,10 +528,6 @@ export function createPlanningOutlinesActions(ports) {
     insertOutlineTemplate,
     saveOutline,
     openVolumeOutline,
-    refreshStageOutlines,
-    openStageOutline,
-    createOutlineStage,
-    saveStageOutline,
     saveVolumeOutline,
     acknowledgePlanningReview,
     confirmPlanningOutline,
@@ -530,7 +535,6 @@ export function createPlanningOutlinesActions(ports) {
     acceptRecoveredChapterOutline,
     confirmChapterOutline,
     setChapterPlacement,
-    setChapterStage,
     chapterPosition,
     reorderSelectedChapter,
     eventVolume,
@@ -539,6 +543,10 @@ export function createPlanningOutlinesActions(ports) {
     setEventPlacement,
     createOutlineVolume,
     renameOutlineVolume,
+    deleteOutlineVolume,
+    restoreOutlineVolume,
+    deletePlannedChapterOutline,
+    restorePlannedChapterOutline,
     generateChapterOutline
   }
 }

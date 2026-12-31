@@ -36,7 +36,7 @@ type Checkpoint = {
   }
 }
 
-type ActiveTask = { taskId: string; controller: AbortController; workItemPath: string; request: WritingAgentRequest; streamedContent: string }
+type ActiveTask = { taskId: string; controller: AbortController; workItemPath: string; streamedContent: string; updatedAt?: string }
 type ModelConfigResolver = (input: { workItemPath: string; request: WritingAgentRequest }) => Promise<string | undefined>
 
 const activeWritingStatuses = ['queued', 'resuming', 'preparing', 'running', 'streaming']
@@ -137,7 +137,7 @@ export class WritingAgentTaskService {
         })
       }
       if (!activeWritingStatuses.includes(current.status)) return current
-      if (active?.streamedContent) this.persistPartial(database, taskId, active.request, active.streamedContent)
+      // Unfinished text is a transient preview and is dropped on stop.
       return database.transitionTaskRun({
         id: taskId,
         status: 'cancelled',
@@ -165,7 +165,7 @@ export class WritingAgentTaskService {
       if (!activeWritingStatuses.includes(current.status)) {
         throw new AppError('CONFLICT', '只有正在生成的任务可以暂停。', { recoverable: true })
       }
-      if (active?.streamedContent) this.persistPartial(database, taskId, active.request, active.streamedContent)
+      // A paused run keeps its recovery checkpoint, never its unfinished text.
       // Stop the provider transport, but retain a distinct durable pause. A
       // continuation gets a new child run, never an in-place network restart.
       return database.transitionTaskRun({
@@ -368,7 +368,6 @@ export class WritingAgentTaskService {
         const current = database.taskRun(taskId)
         if (!current || !activeWritingStatuses.includes(current.status)) return
         const checkpoint = this.checkpoint(current)
-        if (active.streamedContent) this.persistPartial(database, taskId, active.request, active.streamedContent)
         database.transitionTaskRun({ id: taskId, status: 'cancelled', checkpointJson: JSON.stringify({ ...checkpoint, phase: 'cancelled' }) })
       }).catch(() => undefined)
     }
@@ -388,7 +387,7 @@ export class WritingAgentTaskService {
     const key = this.activeKey(workItemPath, taskId)
     if (this.active.has(key)) return
     const controller = new AbortController()
-    const active: ActiveTask = { taskId, controller, workItemPath, request, streamedContent: '' }
+    const active: ActiveTask = { taskId, controller, workItemPath, streamedContent: '' }
     this.active.set(key, active)
     void this.execute(workItemPath, taskId, request, controller).finally(() => this.active.delete(key))
   }
@@ -398,35 +397,22 @@ export class WritingAgentTaskService {
   private async execute(workItemPath: string, taskId: string, request: WritingAgentRequest, controller: AbortController): Promise<void> {
     let preparedRun: WritingAgentPreparedRun | undefined
     let streamedContent = ''
-    let lastFlushedLength = 0
-    let lastFlushedAt = 0
-    const flushPartial = async (force = false): Promise<void> => {
-      if (!streamedContent || (!force && streamedContent.length - lastFlushedLength < 512 && Date.now() - lastFlushedAt < 200)) return
+    let streamingStarted = false
+    const publishPreview = async (): Promise<void> => {
+      if (streamingStarted || !streamedContent) return
       await this.withDatabaseWrite(workItemPath, async (database) => {
         if (preparedRun) await this.runner.assertRunAuthorized?.(preparedRun)
         controller.signal.throwIfAborted()
         const task = database.taskRun(taskId)
-        if (!task || !['running', 'streaming'].includes(task.status)) return
+        if (task?.status !== 'running') return
         const checkpoint = this.checkpoint(task)
-        if (task.status === 'running') database.transitionTaskRun({
+        database.transitionTaskRun({
           id: taskId,
           status: 'streaming',
-          checkpointJson: JSON.stringify({ ...checkpoint, phase: 'streaming', streamedCharacters: streamedContent.length })
-        })
-        database.savePartialGenerationArtifact({
-          id: `${taskId}-stream`,
-          taskRunId: taskId,
-          artifactType: 'writing_agent_stream',
-          status: 'partial',
-          content: streamedContent,
-          contentHash: hashText(streamedContent),
-          schemaValid: true,
-          ...(requestAnchorJson(request) ? { selectionAnchorJson: requestAnchorJson(request) } : {}),
-          metadataJson: JSON.stringify({ streamedCharacters: streamedContent.length, updatedAt: this.now().toISOString() })
+          checkpointJson: JSON.stringify({ ...checkpoint, phase: 'streaming' })
         })
       })
-      lastFlushedLength = streamedContent.length
-      lastFlushedAt = Date.now()
+      streamingStarted = true
     }
     try {
       const checkpoint = await this.withDatabaseWrite(workItemPath, (database) => {
@@ -448,15 +434,18 @@ export class WritingAgentTaskService {
         // Stop receiving text immediately, even while the stop write is queued.
         if (controller.signal.aborted) return
         streamedContent = content
+        await publishPreview()
+        if (controller.signal.aborted) return
         const active = this.active.get(this.activeKey(workItemPath, taskId))
-        if (active) active.streamedContent = content
-        await flushPartial()
+        if (active) {
+          active.streamedContent = content
+          active.updatedAt = this.now().toISOString()
+        }
       })
       if (controller.signal.aborted) return
       if (turn.workItemId !== prepared.workItemId || turn.chapterId !== request.chapterId) {
         throw new AppError('CONFLICT', '模型结果不属于任务绑定的作品或章节，未保存候选。', { recoverable: true })
       }
-      await flushPartial(true)
       const content = JSON.stringify(turn)
       await this.withDatabaseWrite(workItemPath, async (database) => {
         await this.runner.assertRunAuthorized?.(prepared)
@@ -475,17 +464,11 @@ export class WritingAgentTaskService {
           ...(requestAnchorJson(request) ? { selectionAnchorJson: requestAnchorJson(request) } : {}),
           metadataJson: JSON.stringify({ model: turn.model, skill: turn.skill.id, createdAt: turn.createdAt })
         })
-        const stream = database.generationArtifactForTask(taskId, 'writing_agent_stream')
-        if (stream?.status === 'partial') database.updateGenerationArtifactStatus(stream.id, 'complete', JSON.stringify({
-          streamedCharacters: stream.content.length,
-          completedAt: this.now().toISOString()
-        }))
       })
     } catch (error) {
       // Only this task's stop signal proves an intentional pause/cancellation.
       // A dependency can abort independently and must leave a retryable failure.
       if (controller.signal.aborted) return
-      await flushPartial(true).catch(() => undefined)
       await this.withDatabaseWrite(workItemPath, (database) => {
         const task = database.taskRun(taskId)
         if (!task || !activeWritingStatuses.includes(task.status)) return
@@ -501,27 +484,6 @@ export class WritingAgentTaskService {
     }
   }
 
-  private persistPartial(database: WorkspaceDatabasePort, taskId: string, request: WritingAgentRequest, content: string): void {
-    const task = database.taskRun(taskId)
-    if (!task || !['running', 'streaming'].includes(task.status) || !content) return
-    const checkpoint = this.checkpoint(task)
-    if (task.status === 'running') database.transitionTaskRun({
-      id: taskId,
-      status: 'streaming',
-      checkpointJson: JSON.stringify({ ...checkpoint, phase: 'streaming', streamedCharacters: content.length })
-    })
-    database.savePartialGenerationArtifact({
-      id: `${taskId}-stream`,
-      taskRunId: taskId,
-      artifactType: 'writing_agent_stream',
-      status: 'partial',
-      content,
-      contentHash: hashText(content),
-      schemaValid: true,
-      ...(requestAnchorJson(request) ? { selectionAnchorJson: requestAnchorJson(request) } : {}),
-      metadataJson: JSON.stringify({ streamedCharacters: content.length, updatedAt: this.now().toISOString() })
-    })
-  }
 
   private async freezeContextPackage(workItemPath: string, taskId: string, prepared: WritingAgentPreparedRun): Promise<void> {
     const request = await this.withDatabase(workItemPath, database => {
@@ -614,11 +576,14 @@ export class WritingAgentTaskService {
   private async snapshot(workItemPath: string, task: WorkspaceTaskRunRecord): Promise<WritingAgentTask> {
     const checkpoint = this.checkpoint(task)
     const skill = resolveWritingAgentSkill(checkpoint.request.message, checkpoint.request.preferredSkill, Boolean(checkpoint.request.selection))
-    const { artifact, partial, contextPackage } = await this.withDatabase(workItemPath, (database) => ({
+    const { artifact, contextPackage } = await this.withDatabase(workItemPath, (database) => ({
       artifact: database.generationArtifactForTask(task.id, 'writing_agent_turn'),
-      partial: database.generationArtifactForTask(task.id, 'writing_agent_stream'),
       contextPackage: database.contextPackageForTask(task.id)
     }))
+    const active = this.active.get(this.activeKey(workItemPath, task.id))
+    const preview = active && !active.controller.signal.aborted && ['running', 'streaming'].includes(task.status) && active.streamedContent
+      ? { id: `${task.id}-preview`, content: active.streamedContent, status: 'partial' as const, updatedAt: active.updatedAt ?? this.now().toISOString() }
+      : undefined
     const turn = artifact?.schemaValid ? decodeTurn(artifact.content, checkpoint) : undefined
     if (turn) this.runner.remember(turn)
     return {
@@ -639,7 +604,7 @@ export class WritingAgentTaskService {
       ...(task.endedAt ? { completedAt: task.endedAt } : {}),
       ...(task.errorCode ? { error: { code: task.errorCode, message: task.errorMessage || 'AI 任务未完成。' } } : {}),
       ...(artifact ? { artifact: { id: artifact.id, status: artifact.status } } : {}),
-      ...(partial ? { partial: { id: partial.id, content: partial.content, status: partial.status, updatedAt: partial.updatedAt } } : {}),
+      ...(preview ? { partial: preview } : {}),
       ...(contextPackage ? { contextPackage: publicContextPackage(contextPackage, skill) } : {}),
       ...(turn ? { turn } : {})
     }

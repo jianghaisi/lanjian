@@ -290,7 +290,6 @@ function bookProfile(value: unknown, path: string): void {
 function foundation(value: unknown, path: string): void {
   const result = object(value, path)
   oneOf(result.creationPath, ['research', 'materials'], `${path}.creationPath`)
-  text(result.sourceNotes, `${path}.sourceNotes`, 2_000_000)
   text(result.worldView, `${path}.worldView`, 2_000_000)
   bool(result.useRealms, `${path}.useRealms`)
   bool(result.useSystem, `${path}.useSystem`)

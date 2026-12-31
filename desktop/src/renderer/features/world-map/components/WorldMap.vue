@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import StudioIcon from '../../../ui/StudioIcon.vue'
+import UiButton from '../../../ui/UiButton.vue'
 import type { WorldMapDocument, WorldMapEvent, WorldMapImageCandidate, WorldMapStylePreset, WorldMapView } from '../../../../contracts/world-map/world-map'
 import { copyWorldMapMarker, createWorldMapLocationIndex } from '../../../../contracts/world-map/world-map-locations'
 
@@ -57,6 +58,10 @@ const generatorOpen = ref(false)
 const inspectorOpen = ref(false)
 const editMode = ref(false)
 const showLabels = ref(true)
+const customLocations = ref<string[]>([])
+const newLandmarkOpen = ref(false)
+const newLandmarkName = ref('')
+const newLandmarkError = ref('')
 const undoHistory = ref<Marker[][]>([])
 let submittedHistoryLength = 0
 const canvas = ref<HTMLElement>()
@@ -94,8 +99,13 @@ const locations = computed(() => {
   const names = new Set(events.value.flatMap(event => locationProjection.value.locationsFor(event.location)))
   // Retain saved pins whose source event was removed, without leaking locations
   // outside a chapter cutoff. Existing pins are never silently deleted.
-  if (throughPosition.value === null) for (const marker of draft.value.markers) {
-    if (!query.value.trim() || normalize(marker.location).includes(normalize(query.value))) names.add(marker.location)
+  if (throughPosition.value === null) {
+    for (const marker of draft.value.markers) {
+      if (!query.value.trim() || normalize(marker.location).includes(normalize(query.value))) names.add(marker.location)
+    }
+    for (const custom of customLocations.value) {
+      if (!query.value.trim() || normalize(custom).includes(normalize(query.value))) names.add(custom)
+    }
   }
   return [...names].sort((a, b) => a.localeCompare(b, 'zh-CN'))
 })
@@ -119,6 +129,7 @@ function install(view: WorldMapView) {
   baseline.value = copy(view.document); draft.value = copy(view.document); baselineRevision.value = view.revision
   pending.value = null; externalChange.value = false; confirmDiscard.value = false; placing.value = ''; coordinateError.value = ''; drag = null
   undoHistory.value = []; submittedHistoryLength = 0; draggingPin.value = false
+  customLocations.value = []; newLandmarkOpen.value = false; newLandmarkName.value = ''; newLandmarkError.value = ''
 }
 watch(() => props.view, view => {
   if (!view) return
@@ -242,6 +253,41 @@ function beginPlace() {
   setEditMode(true); placing.value = selectedLocation.value; coordinateError.value = ''; inspectorOpen.value = false
   void nextTick(() => canvas.value?.focus({ preventScroll: true }))
 }
+function openNewLandmarkForm() {
+  if (!canEdit.value) return
+  newLandmarkOpen.value = true
+  newLandmarkError.value = ''
+  inspectorOpen.value = true
+}
+function addCustomLocation(placeImmediately = true) {
+  if (!canEdit.value) return
+  const name = newLandmarkName.value.trim()
+  if (!name) {
+    newLandmarkError.value = '请输入要标注的地标名称。'
+    return
+  }
+  if (name.length > 120) {
+    newLandmarkError.value = '地标名称请控制在 120 个字符以内。'
+    return
+  }
+  if (!customLocations.value.includes(name)) customLocations.value = [...customLocations.value, name]
+  throughPosition.value = null
+  query.value = ''
+  newLandmarkName.value = ''
+  newLandmarkError.value = ''
+  newLandmarkOpen.value = false
+  setEditMode(true)
+  selectedLocation.value = name
+  selectedEventId.value = ''
+  if (placeImmediately) {
+    placing.value = name
+    inspectorOpen.value = false
+    void nextTick(() => canvas.value?.focus({ preventScroll: true }))
+  } else {
+    putMarker(name, 50, 50)
+    inspectorOpen.value = true
+  }
+}
 function startDrag(event: PointerEvent, marker: Marker) {
   if (event.button !== 0 || !canAdjust.value || drag) return
   event.preventDefault()
@@ -349,10 +395,10 @@ defineExpose({ resetDraft, requestSave })
 <template>
   <section class="world-map" data-testid="world-map-view" :style="{ '--map-marker-scale': 1 / zoom }" :aria-busy="loading || saving" aria-label="小说地点沙盘" @keydown="onMapKeydown">
     <header class="map-heading">
-      <div class="map-title"><h2>世界地图</h2><span class="map-code">WORLD ATLAS / 2D</span></div>
-      <label class="map-search"><StudioIcon name="search" :size="17"/><input v-assist-field="{ id: 'WorldMap.query', read: () => query, write: value => { query = String(value) } }" v-model="query" type="search" maxlength="200" placeholder="搜索地点、事件或人物…" aria-label="搜索地图事件与地点" data-testid="map-search" :disabled="loading && !view"></label>
+      <label class="map-search"><StudioIcon name="search" :size="17"/><input v-assist-field="{ id: 'WorldMap.query', read: () => query, write: value => { query = String(value) } }" v-model="query" class="vsc-bare-search-input" type="search" maxlength="200" placeholder="搜索地点、事件或人物…" aria-label="搜索地图事件与地点" data-testid="map-search" :disabled="loading && !view"></label>
       <div class="map-toolbar">
-        <button type="button" popovertarget="map-generation-settings" :aria-expanded="generatorOpen" :disabled="!view || loading" data-testid="map-generation-settings-trigger"><StudioIcon name="spark" :size="15"/><span>{{ generating ? '正在生成…' : generationError ? '生成异常' : '生成地图' }}</span><small>BETA</small></button>
+        <button type="button" data-testid="map-add-landmark-toggle" :disabled="!canEdit" @click="openNewLandmarkForm">+ 新增地标</button>
+        <UiButton class="ai-function-button" variant="secondary" size="sm" type="button" popovertarget="map-generation-settings" :aria-expanded="generatorOpen" :disabled="!view || loading" data-testid="map-generation-settings-trigger"><StudioIcon name="spark" :size="15"/><span>{{ generating ? '正在生成…' : generationError ? '生成异常' : '生成地图' }}</span><small>BETA</small></UiButton>
         <button type="button" :aria-expanded="inspectorOpen" :disabled="!view" @click="inspectorOpen = !inspectorOpen"><StudioIcon name="list" :size="15"/>地点档案</button>
       </div>
     </header>
@@ -369,7 +415,7 @@ defineExpose({ resetDraft, requestSave })
         <p v-if="!selectedConnection?.apiKeyConfigured" class="generator-note">请先在设置中配置可用的图像接口。</p>
         <p v-if="dirty" class="generator-error">先保存或放弃坐标调整，再生成底图。</p><p v-else-if="!sourceLocations.size" class="generator-note">请先在纪事中填写事件地点。</p>
         <p v-if="generationError" class="generator-error" role="alert">{{ generationError }}</p>
-        <div class="generator-actions"><button v-if="generating" type="button" @click="emit('cancelGeneration')">停止等待</button><button v-else type="button" class="generate-map-action" data-testid="map-generate" :disabled="!canGenerate" @click="requestGeneration">{{ adopting ? '正在采用…' : background ? '重新生成底图' : '生成地图底图' }} ↗</button></div>
+        <div class="generator-actions"><button v-if="generating" type="button" @click="emit('cancelGeneration')">停止等待</button><UiButton v-else class="ai-function-button" variant="secondary" size="sm" type="button" data-testid="map-generate" :disabled="!canGenerate" @click="requestGeneration">{{ adopting ? '正在采用…' : background ? '重新生成底图' : '生成地图底图' }} ↗</UiButton></div>
       </section>
     </section>
 
@@ -380,7 +426,7 @@ defineExpose({ resetDraft, requestSave })
       <div class="map-body" :class="{ 'inspector-closed': !inspectorOpen }">
         <section class="map-stage" aria-label="作者标注的平面位置">
           <div ref="canvas" class="map-canvas" tabindex="0" :class="{ placing: !!placing, panning, annotating: editMode }" data-testid="map-canvas" aria-label="地点沙盘，拖动或方向键平移，加减键缩放，0适应画面；标注模式才会修改地点" @click="placeOnCanvas" @pointerdown="startPan" @pointermove="movePan" @pointerup="finishPan" @pointercancel="finishPan" @wheel.prevent="onWheel" @lostpointercapture="finishPan">
-            <div class="map-coordinate-label top">ATLAS / {{ String(locations.length).padStart(4, '0') }}</div><div class="map-coordinate-label bottom">作者标注 · 非真实比例</div>
+            <div class="map-coordinate-label top">二维空间沙盘 · {{ locations.length }} 处地点</div><div class="map-coordinate-label bottom">作者标注 · 非真实比例</div>
             <div class="map-mode-tools" role="group" aria-label="地图操作模式">
               <button type="button" :aria-pressed="!editMode" data-testid="map-browse-mode" @click.stop="setEditMode(false)">浏览</button>
               <button type="button" :aria-pressed="editMode" :disabled="!canEdit || adopting" data-testid="map-edit-mode" @click.stop="setEditMode(true)">标注</button>
@@ -399,8 +445,8 @@ defineExpose({ resetDraft, requestSave })
             </div>
             <div class="map-view-controls" aria-label="地图视图控制"><button type="button" aria-label="缩小地图" :disabled="zoom <= .5" @click.stop="zoomTo(zoom / 1.2)">−</button><output>{{ Math.round(zoom * 100) }}%</output><button type="button" aria-label="放大地图" :disabled="zoom >= 3" @click.stop="zoomTo(zoom * 1.2)">＋</button><button type="button" @click.stop="resetView" title="完整显示底图，重置缩放与位置">适应画面</button><button type="button" @click.stop="centerView" title="保留缩放，将画面移回中心">回到中心</button></div>
             <p v-if="backgroundError" class="map-background-error" role="alert">{{ backgroundError }}</p>
-            <div v-if="!background && !pins.length" class="map-empty-grid"><span class="map-empty-symbol" aria-hidden="true">⌖</span><small>YOUR WORLD, UNFOLDED.</small><b>{{ locations.length ? '让故事有一张自己的地图' : '故事的空间，从这里展开' }}</b><p>{{ locations.length ? '已有地点已整理好。生成本书底图，或先标注它们的位置。' : '先在事件中记录地点，再为这本小说展开地图。' }}</p><div class="map-empty-actions"><button type="button" popovertarget="map-generation-settings" :disabled="!locations.length">生成本书地图 ↗</button><button v-if="locations.length" type="button" @click.stop="inspectorOpen = true">查看 {{ locations.length }} 个地点</button></div><small>AI 生图 BETA · 不会自动调用接口</small></div>
-            <div class="map-canvas-caption"><span>{{ editMode ? '标注模式 · Esc 返回浏览' : '浏览模式 · 拖动 / 缩放' }}</span><button type="button" disabled title="真实三维暂未开放，当前是二维图片沙盘">3D BETA</button></div>
+            <div v-if="!background && !pins.length" class="map-empty-grid"><StudioIcon name="world" :size="30"/><small>二维小说空间沙盘</small><b>{{ locations.length ? '为故事地点标注空间位置' : '从纪事地点或自定义地标展开版图' }}</b><p>{{ locations.length ? '已有地点已整理就绪，可直接在网格落点或生成本书底图。' : '可直接点击「新增地标」在二维网格上规划地图，或在纪事时间线中填写事件地点后集中标注。' }}</p><div class="map-empty-actions"><button type="button" data-testid="map-empty-add-landmark" :disabled="!canEdit" @click.stop="openNewLandmarkForm">+ 新增地标</button><UiButton class="ai-function-button" variant="secondary" size="sm" type="button" popovertarget="map-generation-settings" :disabled="!locations.length">生成本书底图</UiButton><button v-if="locations.length" type="button" @click.stop="inspectorOpen = true">查看 {{ locations.length }} 个地点</button></div><small>AI 底图仅在主动点击时生成，不会自动调用接口</small></div>
+            <div class="map-canvas-caption"><span>{{ editMode ? '标注模式 · Esc 返回浏览' : '浏览模式 · 拖动平移 / 滚轮缩放' }}</span></div>
             <div v-if="background && !draft.markers.length && locations.length && !editMode" class="map-onboarding">
               <span>底图已就绪，地点尚未绑定</span><button type="button" @click.stop="setEditMode(true)">标注已有地点 ↗</button>
             </div>
@@ -409,8 +455,8 @@ defineExpose({ resetDraft, requestSave })
           </div>
         </section>
 
-        <Transition name="map-dossier"><aside v-if="inspectorOpen" class="map-inspector" aria-label="地点与事件档案"><header><button class="map-inspector-close" type="button" aria-label="关闭地点档案" @click="inspectorOpen = false">×</button><span class="map-code">LOCATION DOSSIER</span><h3>{{ selectedLocation || selectedEvent?.title || '事件档案' }}</h3><p>{{ selectedLocation ? `${relatedEvents.length} 项关联事件` : '选择地点或事件，查看参与人物和来源。' }}</p></header><div class="map-inspector-scroll" tabindex="0" aria-label="可滚动的事件详情">
-          <div class="map-filters"><label>事件范围<select v-assist-field="{id:'WorldMap.throughPosition',read:()=>throughPosition===null?'all':throughPosition,write:value=>{throughPosition=value==='all'?null:Number(value)}}" :value="throughPosition === null ? 'all' : throughPosition" data-testid="map-through-chapter" aria-label="地图事件截至章节" @change="changeThrough"><option value="all">全书 · 含未绑定章节事件</option><option v-for="chapter in chapterChoices" :key="chapter.id" :value="chapter.position">截至第 {{ chapter.position }} 章</option></select></label><p class="map-scope-note">{{ events.length }} 项事件 · {{ locations.length }} 个地点。<span v-if="unassignedCount">{{ unassignedCount }} 项事件未绑定章节。</span>按记录原文显示，不推算距离。</p></div><section class="map-location-index"><header><h4>地点索引</h4><span>{{ pins.length }} 已定位 · {{ unplaced.length }} 未定位</span></header><div class="map-location-list" aria-label="地点索引"><button v-for="location in displayedLocations" :key="location" type="button" data-testid="map-location" :data-location="location" :aria-pressed="selectedLocation === location" :class="{ selected: selectedLocation === location }" @click="selectLocation(location)"><i aria-hidden="true">{{ markerIndex.has(location) ? '◆' : '+' }}</i><span>{{ location }}</span><small>{{ markerIndex.has(location) ? '已定位' : '未定位' }}</small></button><button v-if="locations.length > locationLimit" type="button" @click="locationLimit += 120">再显示地点（剩余 {{ locations.length - locationLimit }}）</button><p v-if="!locations.length">没有符合当前筛选的地点。</p></div></section>
+        <Transition name="map-dossier"><aside v-if="inspectorOpen" class="map-inspector" aria-label="地点与事件档案"><header><button class="map-inspector-close" type="button" aria-label="关闭地点档案" @click="inspectorOpen = false">×</button><span class="map-code">地点与事件详情</span><h3>{{ selectedLocation || selectedEvent?.title || '事件档案' }}</h3><p>{{ selectedLocation ? `${relatedEvents.length} 项关联事件` : '选择地点或事件，查看参与人物和来源。' }}</p></header><div class="map-inspector-scroll" tabindex="0" aria-label="可滚动的事件详情">
+          <div class="map-filters"><label>事件范围<select v-assist-field="{id:'WorldMap.throughPosition',read:()=>throughPosition===null?'all':throughPosition,write:value=>{throughPosition=value==='all'?null:Number(value)}}" :value="throughPosition === null ? 'all' : throughPosition" data-testid="map-through-chapter" aria-label="地图事件截至章节" @change="changeThrough"><option value="all">全书 · 含未绑定章节事件</option><option v-for="chapter in chapterChoices" :key="chapter.id" :value="chapter.position">截至第 {{ chapter.position }} 章</option></select></label><p class="map-scope-note">{{ events.length }} 项事件 · {{ locations.length }} 个地点。<span v-if="unassignedCount">{{ unassignedCount }} 项事件未绑定章节。</span>按记录原文显示，不推算距离。</p></div><section class="map-location-index"><header><h4>地点索引</h4><span>{{ pins.length }} 已定位 · {{ unplaced.length }} 未定位</span></header><form v-if="newLandmarkOpen" class="map-new-landmark-form" data-testid="map-new-landmark-form" @submit.prevent="addCustomLocation(true)"><input v-model="newLandmarkName" maxlength="120" placeholder="输入地标名，例如：青云宗山门" aria-label="新地标名称" data-testid="map-new-landmark-input"><div class="map-new-landmark-actions"><button type="submit" data-testid="map-new-landmark-pick">点击地图落点</button><button type="button" data-testid="map-new-landmark-center" @click="addCustomLocation(false)">直接置于中心</button><button type="button" @click="newLandmarkOpen = false; newLandmarkError = ''">取消</button></div><p v-if="newLandmarkError" class="map-coordinate-error" role="alert">{{ newLandmarkError }}</p></form><button v-else type="button" class="map-inline-add-btn" :disabled="!canEdit" @click="newLandmarkOpen = true">+ 手动新增地标</button><div class="map-location-list" aria-label="地点索引"><button v-for="location in displayedLocations" :key="location" type="button" data-testid="map-location" :data-location="location" :aria-pressed="selectedLocation === location" :class="{ selected: selectedLocation === location }" @click="selectLocation(location)"><i aria-hidden="true">{{ markerIndex.has(location) ? '◆' : '+' }}</i><span>{{ location }}</span><small>{{ markerIndex.has(location) ? '已定位' : '未定位' }}</small></button><button v-if="locations.length > locationLimit" type="button" @click="locationLimit += 120">再显示地点（剩余 {{ locations.length - locationLimit }}）</button><p v-if="!locations.length">没有符合当前筛选的地点，可点击上方「+ 手动新增地标」。</p></div></section>
           <section v-if="selectedLocation" class="map-location-editor"><div class="map-location-actions"><button v-if="selectedMarker" type="button" data-testid="map-focus-location" @click="focusOnLocation()">在图中居中</button><button type="button" data-testid="map-place" :disabled="!canEdit || adopting" @click="beginPlace">{{ selectedMarker ? '重新定位' : '定位' }} <span aria-hidden="true">↗</span></button><button v-if="selectedMarker && editMode" type="button" class="map-remove" data-testid="map-remove" :disabled="!canAdjust" @click="removePin">移除定位</button></div><form v-if="editMode" class="map-coordinate-form" @submit.prevent="applyCoordinates"><label>X / 横向 %<input v-assist-field="{ id: 'WorldMap.coordinateX', read: () => coordinateX, write: value => { coordinateX = Number(value) } }" v-model="coordinateX" type="number" min="0" max="100" step="any" data-testid="map-x" aria-label="地点横向坐标，0到100" :disabled="!canAdjust"></label><label>Y / 纵向 %<input v-assist-field="{ id: 'WorldMap.coordinateY', read: () => coordinateY, write: value => { coordinateY = Number(value) } }" v-model="coordinateY" type="number" min="0" max="100" step="any" data-testid="map-y" aria-label="地点纵向坐标，0到100" :disabled="!canAdjust"></label><button type="submit" data-testid="map-apply-coordinates" :disabled="!canAdjust">应用坐标</button></form><p v-if="coordinateError" class="map-coordinate-error" role="alert">{{ coordinateError }}</p><button v-if="!editMode" type="button" :disabled="!canEdit" @click="setEditMode(true)">编辑地点坐标</button><small v-if="editMode">仅调整沙盘标注；移除定位不会删除地点事件。</small></section>
           <section v-if="people.length" class="map-people"><h4>事件参与人物</h4><div><button v-for="name in people" :key="name" type="button" @click="emit('openCharacter', name)">{{ name }} <span aria-hidden="true">↗</span></button></div><small>同场出现不等于人物关系。</small></section>
           <article v-if="selectedEvent" class="map-event-dossier" data-testid="map-event-detail"><span class="map-code">{{ selectedEvent.source === 'direct' ? '作者纪事' : '正式事件' }}</span><h4>{{ selectedEvent.title || '未命名事件' }}</h4><dl><div><dt>故事时间</dt><dd>{{ selectedEvent.time || '未记录' }}</dd></div><div><dt>地点原文</dt><dd>{{ selectedEvent.location || '未记录' }}</dd></div><div><dt>发生的事</dt><dd>{{ selectedEvent.event || '未补充' }}</dd></div><div><dt>结果</dt><dd>{{ selectedEvent.result || '未记录' }}</dd></div></dl>

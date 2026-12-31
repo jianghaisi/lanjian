@@ -1,29 +1,43 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { X } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import {
+  ArrowRight,
+  Bookmark,
+  BookOpen,
+  FolderOpen,
+  Grid2X2,
+  List,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Trash2,
+  X
+} from '@lucide/vue'
 import type { ProjectSummary } from '../../../../contracts/index'
+import UiAlert from '../../../ui/feedback/UiAlert.vue'
 import { selectContinueProject } from '../composables/continue-project'
-import LibraryArchiveHero from './LibraryArchiveHero.vue'
-import InteractiveArchiveCharacter from '../../companion/components/InteractiveArchiveCharacter.vue'
-import LibraryWorksGallery from './LibraryWorksGallery.vue'
-import defaultBackgroundArtwork from '../../../assets/visuals/background-industrial-city.png'
-import defaultSceneArtwork from '../../../assets/visuals/scene-satellite-city.png'
-import { defaultLibraryCharacterPlacement, type LibraryCharacterPlacement } from '../composables/library-appearance'
-import { useCompanionRuntime } from '../../companion/composables/use-companion-runtime'
+import { readBookLastEdit } from '../../../app/services/book-last-edit-memory'
+import type { LibrarySceneSurface, LibrarySurface } from '../composables/library-appearance'
 
-const props = withDefaults(defineProps<{
+type SortMode = 'recent' | 'title' | 'words'
+type DisplayMode = 'grid' | 'list'
+
+const props = defineProps<{
   search?: string
   projects: ProjectSummary[]
+  loadError?: string
   continueProjectId?: string | null
   loading: boolean
   loaded: boolean
   presented?: boolean
   recentlyTrashedProject: { title: string } | null
-  backgroundArtwork?: string
-  sceneArtwork?: string
-  characterPlacement?: LibraryCharacterPlacement
-}>(), { search: '', presented: true, backgroundArtwork: defaultBackgroundArtwork, sceneArtwork: defaultSceneArtwork, characterPlacement: () => ({ ...defaultLibraryCharacterPlacement }) })
-useCompanionRuntime(computed(() => !props.loading))
+  background?: LibrarySurface
+  stage?: LibrarySurface
+  scene?: LibrarySceneSurface
+}>()
+
 const emit = defineEmits<{
   open: [project: ProjectSummary]
   'open-chapter': [project: ProjectSummary, chapterId: number]
@@ -31,148 +45,1660 @@ const emit = defineEmits<{
   'import-project': []
   forget: [project: ProjectSummary]
   trash: [project: ProjectSummary]
+  rename: [project: ProjectSummary, title: string]
   'open-trash': []
   settings: []
   'dismiss-trash': []
+  retry: []
 }>()
 
-const dialogueUnavailable = ref(false)
-const allWorks = ref<HTMLElement>()
-const overviewPanel = ref<HTMLElement>()
-const allWorksExpanded = ref(false)
-let viewRevision = 0
-const now = ref(new Date())
-let clockTimer = 0
+const localQuery = ref(props.search ?? '')
+const sortMode = ref<SortMode>('recent')
+const displayMode = ref<DisplayMode>('grid')
+const renameTarget = ref<ProjectSummary | null>(null)
+const renameTitle = ref('')
+
+const busy = computed(() => props.presented === false || props.loading || !props.loaded)
+const settled = computed(() => Boolean(props.loaded) && !props.loading)
+
 const continueProject = computed(() => selectContinueProject(props.projects, props.continueProjectId))
-const continueIntent = ref(false)
-const clockTime = computed(() => new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now.value))
-const clockDate = computed(() => {
-  const year = now.value.getFullYear()
-  const month = String(now.value.getMonth() + 1).padStart(2, '0')
-  const day = String(now.value.getDate()).padStart(2, '0')
-  return `${year}.${month}.${day}`
-})
-const clockWeekday = computed(() => new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now.value))
-const clockIso = computed(() => now.value.toISOString())
-const characterStyle = computed(() => ({
-  '--character-scale': props.characterPlacement.scale,
-  '--character-inline-offset': `${props.characterPlacement.inlineOffset}%`,
-  '--character-block-offset': `${props.characterPlacement.blockOffset}%`
-}))
 
-async function showAllWorks() {
-  if (allWorksExpanded.value) return
-  const revision = ++viewRevision
-  allWorksExpanded.value = true
-  await nextTick()
-  const section = allWorks.value
-  if (!section?.isConnected || revision !== viewRevision || !allWorksExpanded.value) return
-  section.querySelector<HTMLElement>('#all-works-title')?.focus({ preventScroll: true })
-}
-async function returnToOverview() {
-  const revision = ++viewRevision
-  const previousFocus = document.activeElement
-  allWorksExpanded.value = false
-  await nextTick()
-  const overview = overviewPanel.value
-  if (!overview?.isConnected || revision !== viewRevision) return
-  // The button cannot receive focus while its ancestor is still clipped to zero.
-  await Promise.allSettled(overview.getAnimations().map(animation => animation.finished))
-  if (revision !== viewRevision || allWorksExpanded.value || !overview.isConnected || document.querySelector('dialog[open]')) return
-  if (document.activeElement !== document.body && document.activeElement !== previousFocus && !overview.contains(document.activeElement)) return
-  overview.querySelector<HTMLElement>('[data-testid="library-all-works"]')?.focus({ preventScroll: true })
-}
-function openChapter(project: ProjectSummary, chapterId: number) { emit('open-chapter', project, chapterId) }
+const recentOthers = computed(() =>
+  props.projects
+    .filter((project) => project.path !== continueProject.value?.path)
+    .slice(0, 2)
+)
 
-function scheduleClock() {
-  window.clearTimeout(clockTimer)
-  const update = () => {
-    now.value = new Date()
-    clockTimer = window.setTimeout(update, 1_000 - (Date.now() % 1_000) + 20)
+const recentCardCount = computed(() => (continueProject.value ? 1 + recentOthers.value.length : 0))
+
+const filteredProjects = computed(() => {
+  const q = localQuery.value.trim().toLocaleLowerCase('zh-CN')
+  const list = q
+    ? props.projects.filter((project) => `${project.title} ${project.genre || ''}`.toLocaleLowerCase('zh-CN').includes(q))
+    : props.projects
+  if (sortMode.value === 'title') {
+    return [...list].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
   }
-  clockTimer = window.setTimeout(update, 1_000 - (Date.now() % 1_000) + 20)
+  if (sortMode.value === 'words') {
+    return [...list].sort((a, b) => (b.manuscript.wordCount ?? -1) - (a.manuscript.wordCount ?? -1))
+  }
+  return list
+})
+
+function coverTone(title: string): number {
+  return [...title].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 4
 }
 
-onMounted(scheduleClock)
-onBeforeUnmount(() => { viewRevision++; window.clearTimeout(clockTimer) })
+function formatWords(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) return '打开后统计'
+  return `${value.toLocaleString('zh-CN')} 字`
+}
+
+function formatLatestChapter(project: ProjectSummary): string {
+  const remembered = readBookLastEdit(project.path)
+  if (remembered?.active && remembered.active !== 'desk' && remembered.activeTabLabel) {
+    return `上次编辑 · ${remembered.activeTabLabel}`
+  }
+  if (remembered?.chapterPosition && remembered?.chapterTitle) {
+    return `第 ${remembered.chapterPosition} 章 · ${remembered.chapterTitle}`
+  }
+  const last = project.manuscript.lastEditedChapter
+  if (last) return `第 ${last.position} 章 · ${last.title}`
+  if (project.manuscript.chapterCount) return `已有 ${project.manuscript.chapterCount} 章正文`
+  return '故事从这里开始'
+}
+
+function formatWorkState(project: ProjectSummary): string {
+  if (!project.manuscript.chapterCount) return '等待动笔'
+  return project.manuscript.status === 'ready' ? '写作中' : '需要核对'
+}
+
+function formatCardAction(project: ProjectSummary): string {
+  const remembered = readBookLastEdit(project.path)
+  if (remembered?.active && remembered.active !== 'desk' && remembered.activeTabLabel) {
+    return `继续 ${remembered.activeTabLabel.replace(/\.md$/, '')}`
+  }
+  if (remembered?.chapterPosition) {
+    return `继续第 ${remembered.chapterPosition} 章`
+  }
+  const last = project.manuscript.lastEditedChapter
+  return last ? `继续第 ${last.position} 章` : '进入作品'
+}
+
+function formatUpdated(project: ProjectSummary): string {
+  const raw = project.manuscript.lastEditedChapter?.updatedAt || project.updated_at
+  const date = new Date(raw ?? '')
+  if (!raw || Number.isNaN(date.getTime())) return '本地作品'
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+}
+
+function beginRename(project: ProjectSummary) {
+  renameTarget.value = project
+  renameTitle.value = project.title
+  void nextTick(() => {
+    document.querySelector<HTMLInputElement>('[data-testid="rename-project-title"]')?.select()
+  })
+}
+
+function submitRename() {
+  const project = renameTarget.value
+  const next = renameTitle.value.trim()
+  if (!project || !next || next === project.title) {
+    renameTarget.value = null
+    return
+  }
+  emit('rename', project, next)
+  renameTarget.value = null
+}
 </script>
 
 <template>
-  <div class="project-library" :class="{ 'is-presented': presented }" data-testid="project-library">
-    <aside class="library-companion-stage" aria-label="作品库主题插画" :style="characterStyle">
-      <img class="archive-companion-background" :src="backgroundArtwork" alt="" draggable="false">
-      <div class="library-character-viewport">
-        <InteractiveArchiveCharacter class="archive-companion-puppet" :style="characterStyle" :continue-work-id="continueProject?.id || null" :continue-intent="continueIntent && !allWorksExpanded" @unavailable="dialogueUnavailable = true" />
-      </div>
-      <div class="stage-manifesto"><p>记录<br>人类的想象<br>也守护<br>未完成的世界。</p><span>ARCHIVE<br>IDEAS<br>FOR A BRIGHTER<br>TOMORROW.</span><i /></div>
-      <div class="stage-colophon"><span>FICTION IS ANOTHER<br>KIND OF TRUTH.</span><p>用文字，保存更多可能。</p></div>
-    </aside>
+  <main
+    class="vsc-minimal-library project-library"
+    data-testid="project-library"
+    aria-label="我的作品"
+    :aria-busy="busy"
+  >
+    <div class="vsc-library-container">
+      <!-- Top Collection Header -->
+      <header class="vsc-library-header">
+        <div class="vsc-library-title-group">
+          <span class="vsc-library-eyebrow">LANJIAN WORKSPACE</span>
+          <div class="vsc-library-title-row">
+            <h1>作品书架</h1>
+            <span class="vsc-library-count" aria-live="polite">{{ projects.length }} 部本地作品</span>
+          </div>
+        </div>
 
-    <main class="library-content" :class="{ 'works-expanded': allWorksExpanded }">
-      <p v-if="dialogueUnavailable" class="library-feedback dialogue-unavailable" role="status">当前立绘覆盖了对话框的可用位置。<button type="button" class="library-button" @click="emit('settings')">调整立绘位置</button><button type="button" class="library-icon-button" aria-label="关闭提示" @click="dialogueUnavailable = false"><X :size="16" /></button></p>
-      <header class="library-heading">
-        <span class="heading-registration" aria-hidden="true" />
-        <div class="heading-title"><span class="terminal-label">MY WORKS / 作品档案</span><h1>我的作品</h1></div>
-        <p class="heading-motto">在文字的废墟上，<br>我们重建更大的真实。</p>
-        <time class="heading-clock" :datetime="clockIso" :aria-label="`${clockDate} ${clockWeekday} ${clockTime}`">
-          <span>{{ clockTime }}</span><small>{{ clockDate }}<b>{{ clockWeekday }}</b></small><i>LOCAL / ARCHIVE TIME</i>
-        </time>
+        <div class="vsc-library-header-tools">
+          <button
+            type="button"
+            class="vsc-lib-btn"
+            title="外观、壁纸与模型设置"
+            aria-label="作品库设置"
+            @click="emit('settings')"
+          >
+            <Settings :size="14" aria-hidden="true" />
+            <span>外观与模型设置</span>
+          </button>
+        </div>
       </header>
 
-      <div ref="overviewPanel" class="library-overview-panel" :aria-hidden="allWorksExpanded" :inert="allWorksExpanded || undefined">
-        <div class="library-overview-panel-inner"><LibraryArchiveHero :project="continueProject" :project-count="projects.length" :loading="loading" @continue-intent="continueIntent = $event" @open="emit('open', $event)" @create="emit('create')" @all="showAllWorks" @trash="emit('open-trash')" @import-project="emit('import-project')" /></div>
-      </div>
+      <!-- Trashed Project Notice -->
+      <UiAlert
+        v-if="recentlyTrashedProject"
+        tone="info"
+        density="compact"
+        :description="`《${recentlyTrashedProject.title}》已移入系统回收站，可随时恢复。`"
+        closable
+        @close="emit('dismiss-trash')"
+      >
+        <template #actions>
+          <button type="button" class="vsc-lib-btn compact" @click="emit('open-trash')">打开回收站</button>
+        </template>
+      </UiAlert>
 
-      <section v-if="recentlyTrashedProject" class="library-feedback" role="status" data-testid="project-trash-success">
-        <span>《{{ recentlyTrashedProject.title }}》已移入系统回收站，可恢复</span>
-        <button class="library-button secondary" type="button" @click="emit('open-trash')">打开回收站</button>
-        <button class="library-icon-button" type="button" aria-label="关闭提示" @click="emit('dismiss-trash')"><X :size="16" /></button>
+      <!-- Load Error Notice -->
+      <UiAlert
+        v-if="!loaded && loadError"
+        tone="danger"
+        title="读取本地作品目录失败"
+        :description="loadError"
+      >
+        <template #actions>
+          <button type="button" class="vsc-lib-btn compact" :disabled="loading" @click="emit('retry')">
+            <RotateCcw :size="14" aria-hidden="true" />
+            <span>{{ loading ? '正在重试…' : '重试读取' }}</span>
+          </button>
+        </template>
+      </UiAlert>
+
+      <!-- Band 1: Recent Inspiration & 3 Quick Actions (Borrowed from former right-hand collection showcase) -->
+      <section class="vsc-showcase-band" aria-labelledby="vsc-recent-heading">
+        <div class="vsc-section-heading">
+          <span class="vsc-section-rule" aria-hidden="true" />
+          <h2 id="vsc-recent-heading">接着上次的灵感</h2>
+        </div>
+
+        <div class="vsc-showcase-overview">
+          <!-- Left: Primary Continue Story + Up to 2 Recent Story Cards -->
+          <div
+            v-if="continueProject"
+            class="vsc-recent-books"
+            :data-recent-count="recentCardCount"
+            role="region"
+            aria-label="最近作品"
+          >
+            <button
+              type="button"
+              class="vsc-recent-card is-primary"
+              data-testid="library-continue-writing"
+              :title="continueProject.title"
+              :aria-label="'进入作品：' + continueProject.title"
+              @click="emit('open', continueProject)"
+            >
+              <div class="vsc-recent-card-top">
+                <span class="vsc-recent-eyebrow">最近的故事 · {{ continueProject.genre || '未分类' }}</span>
+                <Bookmark :size="16" class="vsc-recent-bookmark" aria-hidden="true" />
+              </div>
+              <strong class="vsc-recent-title" :title="continueProject.title">{{ continueProject.title }}</strong>
+              <span class="vsc-recent-chapter">{{ formatLatestChapter(continueProject) }}</span>
+              <div class="vsc-recent-footer">
+                <span class="vsc-recent-stats">
+                  {{ formatWords(continueProject.manuscript.wordCount) }} / {{ continueProject.manuscript.chapterCount }} 章
+                </span>
+                <span class="vsc-recent-enter">
+                  <span>进入工作台</span>
+                  <ArrowRight :size="14" aria-hidden="true" />
+                </span>
+              </div>
+            </button>
+
+            <button
+              v-for="project in recentOthers"
+              :key="project.path"
+              type="button"
+              class="vsc-recent-card is-secondary"
+              :title="project.title"
+              :aria-label="'进入作品：' + project.title"
+              @click="emit('open', project)"
+            >
+              <div class="vsc-recent-card-top">
+                <span class="vsc-recent-eyebrow">你的故事 · {{ project.genre || '未分类' }}</span>
+              </div>
+              <strong class="vsc-recent-other-title" :title="project.title">{{ project.title }}</strong>
+              <span class="vsc-recent-chapter">{{ formatLatestChapter(project) }}</span>
+              <div class="vsc-recent-footer">
+                <span class="vsc-recent-stats">
+                  {{ formatWords(project.manuscript.wordCount) }} · {{ project.manuscript.chapterCount }} 章
+                </span>
+                <ArrowRight :size="14" class="vsc-recent-other-arrow" aria-hidden="true" />
+              </div>
+            </button>
+          </div>
+
+          <!-- Welcome Hero when shelf is empty -->
+          <div v-else-if="settled" class="vsc-welcome-hero">
+            <div class="vsc-welcome-icon" aria-hidden="true">
+              <BookOpen :size="22" :stroke-width="1.6" />
+            </div>
+            <div class="vsc-welcome-copy">
+              <h3>这里，将长出新的世界。</h3>
+              <p>新建一部作品直达 AI 创作对话开启长篇构思，或者导入本地已有的故事书稿。</p>
+            </div>
+          </div>
+          <div v-else class="vsc-welcome-hero is-pending" aria-hidden="true" />
+
+          <!-- Right: 3 Stacked Action Cards -->
+          <nav class="vsc-quick-actions" aria-label="作品管理">
+            <button
+              type="button"
+              class="vsc-action-card is-create"
+              data-testid="create-work-item"
+              @click="emit('create')"
+            >
+              <span class="vsc-action-badge" aria-hidden="true">
+                <Plus :size="17" />
+              </span>
+              <span class="vsc-action-copy">
+                <strong>新建作品</strong>
+                <small>写下一个新的故事</small>
+              </span>
+              <ArrowRight :size="15" class="vsc-action-arrow" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              class="vsc-action-card is-import"
+              data-testid="library-import-project"
+              @click="emit('import-project')"
+            >
+              <span class="vsc-action-badge" aria-hidden="true">
+                <FolderOpen :size="17" />
+              </span>
+              <span class="vsc-action-copy">
+                <strong>导入作品</strong>
+                <small>接着已有的故事写</small>
+              </span>
+              <ArrowRight :size="15" class="vsc-action-arrow" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              class="vsc-action-card is-trash"
+              data-testid="library-open-trash"
+              @click="emit('open-trash')"
+            >
+              <span class="vsc-action-badge" aria-hidden="true">
+                <Trash2 :size="17" />
+              </span>
+              <span class="vsc-action-copy">
+                <strong>回收站</strong>
+                <small>查看移出的作品</small>
+              </span>
+              <ArrowRight :size="15" class="vsc-action-arrow" aria-hidden="true" />
+            </button>
+          </nav>
+        </div>
       </section>
 
-      <p v-if="loading" class="library-empty-state" role="status">正在整理作品…</p>
-      <div v-else ref="allWorks" class="all-works-anchor" :class="{ expanded: allWorksExpanded }"><LibraryWorksGallery :projects="projects" :search="search" :scene-artwork="sceneArtwork" :expanded="allWorksExpanded" @back="returnToOverview" @open="emit('open', $event)" @open-chapter="openChapter" @create="emit('create')" @forget="emit('forget', $event)" @trash="emit('trash', $event)" /></div>
-    </main>
+      <!-- Band 2: All Works Gallery (Book Cards Grid + Compact List Switch) -->
+      <section class="vsc-gallery-band" aria-labelledby="vsc-all-works-heading">
+        <header class="vsc-gallery-toolbar">
+          <div class="vsc-section-heading">
+            <span class="vsc-section-rule" aria-hidden="true" />
+            <h2 id="vsc-all-works-heading">全部作品</h2>
+            <span class="vsc-gallery-count-badge" aria-live="polite" :aria-label="`${filteredProjects.length} 部作品`">
+              {{ String(filteredProjects.length).padStart(2, '0') }}
+            </span>
+          </div>
 
-    <footer class="library-bottom-colophon"><span>岚笺　—　用文字，保存更多可能。</span><span>—　// FOR A MORE HUMAN TOMORROW.</span><span>LOCAL FICTION ARCHIVE</span></footer>
-  </div>
+          <div v-if="projects.length > 0" class="vsc-gallery-controls">
+            <label class="vsc-library-search">
+              <Search :size="14" aria-hidden="true" />
+              <input
+                v-model="localQuery"
+                type="search"
+                data-testid="library-search-input"
+                placeholder="按书名或题材过滤作品…"
+                aria-label="按书名或题材过滤作品"
+                autocomplete="off"
+              />
+              <button
+                v-if="localQuery"
+                type="button"
+                class="vsc-search-clear"
+                aria-label="清空过滤词"
+                @click="localQuery = ''"
+              >
+                <X :size="13" />
+              </button>
+            </label>
+
+            <div class="vsc-library-sort" role="group" aria-label="作品排序">
+              <button
+                v-for="mode in (['recent', 'title', 'words'] as const)"
+                :key="mode"
+                type="button"
+                class="vsc-sort-chip"
+                :class="{ active: sortMode === mode }"
+                :aria-pressed="sortMode === mode"
+                @click="sortMode = mode"
+              >
+                {{ { recent: '最近编辑', title: '书名', words: '字数' }[mode] }}
+              </button>
+            </div>
+
+            <div class="vsc-display-switch" role="group" aria-label="作品显示方式">
+              <button
+                type="button"
+                class="vsc-display-btn"
+                :class="{ active: displayMode === 'grid' }"
+                :aria-pressed="displayMode === 'grid'"
+                aria-label="网格显示"
+                title="网格书卡视图"
+                @click="displayMode = 'grid'"
+              >
+                <Grid2X2 :size="14" />
+              </button>
+              <button
+                type="button"
+                class="vsc-display-btn"
+                :class="{ active: displayMode === 'list' }"
+                :aria-pressed="displayMode === 'list'"
+                aria-label="列表显示"
+                title="紧凑列表视图"
+                @click="displayMode = 'list'"
+              >
+                <List :size="14" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <p v-if="!loaded && !loadError" class="vsc-library-loading" role="status">正在读取本地作品目录…</p>
+
+        <ul
+          v-else-if="filteredProjects.length"
+          class="vsc-works-collection"
+          :class="`is-${displayMode}`"
+        >
+          <li
+            v-for="(project, index) in filteredProjects"
+            :key="project.path"
+            class="vsc-work-card work-card"
+            :data-project-path="project.path"
+            :data-project-title="project.title"
+          >
+            <button
+              type="button"
+              class="vsc-book-row-open work-item-open"
+              :data-library-open-path="project.path"
+              :data-library-open-title="project.title"
+              :title="project.title"
+              :aria-label="'进入作品：' + project.title"
+              @click="emit('open', project)"
+            >
+              <!-- Zero-Asset Vector/CSS Tactile Book Spine Cover -->
+              <span class="vsc-book-cover" :data-tone="coverTone(project.title)" aria-hidden="true">
+                <small class="vsc-cover-stamp">LJ·{{ String(index + 1).padStart(2, '0') }}</small>
+                <span class="vsc-cover-title" :class="{ 'is-long': project.title.length > 12 }">
+                  {{ project.title }}
+                </span>
+              </span>
+
+              <!-- Structured Work Card Copy -->
+              <span class="vsc-work-copy">
+                <span class="vsc-work-top-meta">
+                  <span class="vsc-work-index">LJ / {{ String(index + 1).padStart(2, '0') }}</span>
+                  <span class="vsc-work-tags">
+                    <i class="vsc-work-tag">{{ project.genre || '未分类' }}</i>
+                    <i class="vsc-work-tag is-state">{{ formatWorkState(project) }}</i>
+                  </span>
+                </span>
+
+                <strong class="vsc-work-title" :title="project.title">{{ project.title }}</strong>
+
+                <span class="vsc-work-metrics">
+                  <span><b>{{ project.manuscript.chapterCount }}</b> 章</span>
+                  <span>{{ formatWords(project.manuscript.wordCount) }}</span>
+                </span>
+
+                <span class="vsc-work-chapter" :title="formatLatestChapter(project)">
+                  最新：{{ formatLatestChapter(project) }}
+                </span>
+
+                <span class="vsc-work-cta">
+                  <span>{{ formatCardAction(project) }}</span>
+                  <ArrowRight :size="13" aria-hidden="true" />
+                </span>
+              </span>
+            </button>
+
+            <footer class="vsc-work-footer">
+              <time
+                class="vsc-work-time"
+                :datetime="project.manuscript.lastEditedChapter?.updatedAt || project.updated_at"
+              >
+                {{ formatUpdated(project) }}
+              </time>
+
+              <div class="vsc-work-actions" role="group" :aria-label="`管理《${project.title}》`">
+                <button
+                  type="button"
+                  class="vsc-row-icon-btn"
+                  :aria-label="`重命名《${project.title}》`"
+                  title="重命名作品"
+                  @click.stop="beginRename(project)"
+                >
+                  <Pencil :size="13" />
+                </button>
+                <button
+                  type="button"
+                  class="vsc-row-icon-btn"
+                  :aria-label="`从列表移除《${project.title}》`"
+                  title="从书架移除（保留磁盘文件）"
+                  @click.stop="emit('forget', project)"
+                >
+                  <X :size="13" />
+                </button>
+                <button
+                  type="button"
+                  class="vsc-row-icon-btn danger"
+                  data-testid="trash-work-item"
+                  :aria-label="`将《${project.title}》移入回收站`"
+                  title="移入系统回收站"
+                  @click.stop="emit('trash', project)"
+                >
+                  <Trash2 :size="13" />
+                </button>
+              </div>
+            </footer>
+          </li>
+        </ul>
+
+        <!-- Empty State -->
+        <div v-else-if="settled" class="vsc-library-empty" role="status">
+          <BookOpen :size="28" :stroke-width="1.5" aria-hidden="true" />
+          <h3>{{ localQuery.trim() ? '没有匹配的作品' : '尚无本地作品' }}</h3>
+          <p>
+            {{
+              localQuery.trim()
+                ? '请尝试其他书名或题材关键词。'
+                : '新建一部作品后将直接进入 AI 创作对话标签页开始构思与写作，或导入现有本地作品文件夹。'
+            }}
+          </p>
+          <div v-if="!localQuery.trim()" class="vsc-empty-actions">
+            <button type="button" class="vsc-lib-btn primary" @click="emit('create')">
+              <Plus :size="15" aria-hidden="true" />
+              <span>新建第一部作品</span>
+            </button>
+            <button type="button" class="vsc-lib-btn" @click="emit('import-project')">
+              <FolderOpen :size="15" aria-hidden="true" />
+              <span>导入已有作品</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Lightweight Flat Rename Modal -->
+    <Teleport to="body">
+      <div v-if="renameTarget" class="vsc-rename-scrim" @click.self="renameTarget = null">
+        <form
+          class="vsc-rename-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rename-project-heading"
+          @submit.prevent="submitRename"
+        >
+          <h2 id="rename-project-heading">重命名作品</h2>
+          <p>仅更新作品显示书名，本地文件夹路径保持不变。</p>
+          <label>
+            <span>作品名称</span>
+            <input
+              v-model="renameTitle"
+              data-testid="rename-project-title"
+              maxlength="120"
+              required
+              autocomplete="off"
+            />
+          </label>
+          <footer>
+            <button type="button" class="vsc-lib-btn" @click="renameTarget = null">取消</button>
+            <button
+              type="submit"
+              class="vsc-lib-btn primary"
+              :disabled="!renameTitle.trim() || renameTitle.trim() === renameTarget.title"
+            >
+              保存
+            </button>
+          </footer>
+        </form>
+      </div>
+    </Teleport>
+  </main>
 </template>
 
 <style scoped>
-.is-presented .heading-title{animation:library-reveal .55s cubic-bezier(.2,.8,.2,1) both}
-.is-presented .heading-motto,.is-presented .heading-clock{animation:library-reveal .55s .07s cubic-bezier(.2,.8,.2,1) both}
-.is-presented :deep(.archive-quick-actions>button){animation:library-reveal .5s .08s cubic-bezier(.2,.8,.2,1) both}
-.is-presented :deep(.archive-quick-actions>button:nth-child(2)){animation-delay:.12s}
-.is-presented :deep(.archive-quick-actions>button:nth-child(3)){animation-delay:.16s}
-.is-presented :deep(.archive-quick-actions>button:nth-child(4)){animation-delay:.2s}
-.is-presented .all-works-anchor{animation:library-gallery-reveal .6s .16s ease both}
-.is-presented .stage-manifesto,.is-presented .stage-colophon{animation:library-reveal .7s .1s cubic-bezier(.2,.8,.2,1) both}
-@keyframes library-reveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes library-gallery-reveal{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.project-library *,.project-library :deep(*){animation:none!important;transition:none!important}}
-.library-character-viewport{position:absolute;inset-block:0;inset-inline:0;overflow:visible;min-block-size:0}
-.dialogue-unavailable{position:absolute;z-index:220;inset-block-start:0;inset-inline-end:1rem;max-inline-size:25rem}
-</style>
+.vsc-minimal-library {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px clamp(18px, 3vw, 36px) 36px;
+  box-sizing: border-box;
+  background: var(--vsc-bg-workbench, var(--canvas));
+  color: var(--vsc-fg, var(--ink));
+  font-family: var(--vsc-font-sans, var(--sans));
+}
 
-<style scoped>
-.project-library{--library-line:var(--line,#c7c9bf);--library-line-strong:var(--line-strong,#a7b2aa);--library-paper:var(--canvas,#f2efe8);--library-surface:var(--surface,#f7f5ef);--library-surface-muted:var(--surface-muted,#e4e6dc);--library-ink:var(--ink,#222922);--library-muted:var(--muted,#697367);--library-jade:var(--jade,#287a68);--library-orange:#eaa247;--library-art-filter:saturate(.72) contrast(.92) brightness(1.04);grid-column:1/-1;grid-row:1/-1;display:grid;grid-template:0 minmax(0,1fr) auto/minmax(0,29fr) minmax(0,71fr);block-size:100%;min-inline-size:0;min-block-size:0;overflow:clip;color:var(--library-ink);background:var(--library-paper);font:400 var(--archive-text-body,.875rem)/1.5 var(--sans);letter-spacing:0}
-:global(:root[data-theme="moye"] .project-library){--library-art-filter:saturate(.62) contrast(1.04) brightness(.58)}
-.terminal-label{color:var(--library-muted);font:.625rem/1.5 var(--sans);letter-spacing:.13em}
+:global(:root[data-backdrop="image"]) .vsc-minimal-library {
+  background: transparent;
+}
 
-.library-icon-button{display:inline-grid;place-items:center;inline-size:2.25rem;block-size:2.25rem;padding:.375rem;border:0;border-radius:0;background:transparent;color:var(--library-muted);cursor:pointer}.library-icon-button:hover{background:var(--library-surface-muted);color:var(--library-ink)}
-.library-companion-stage{grid-column:1;grid-row:2;position:relative;z-index:2;isolation:isolate;overflow:visible;min-inline-size:0;min-block-size:0;border-inline-end:1px solid var(--library-line);background:var(--library-surface-muted)}.archive-companion-background{position:absolute;z-index:-2;inset-block:0;inset-inline:0;inline-size:100%;block-size:100%;object-fit:cover;object-position:center;filter:var(--library-art-filter);transition:filter .3s ease}.archive-companion-puppet{position:absolute;z-index:0;inset-inline-start:-12%;inset-block-end:0;inline-size:132%;block-size:100%;pointer-events:none;transform:translate(var(--character-inline-offset,0%),var(--character-block-offset,0%)) scale(var(--character-scale,1));transition:transform .24s ease}.library-companion-stage:hover .archive-companion-puppet{transform:translate(var(--character-inline-offset,0%),var(--character-block-offset,0%)) scale(calc(var(--character-scale,1) * 1.004))}.library-companion-stage::before{content:'';position:absolute;z-index:-1;inset-block:0;inset-inline:0;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--library-surface) 12%,transparent),transparent 25%,transparent 82%,var(--library-paper))}.library-companion-stage::after{content:'';position:absolute;z-index:1;inset-block:0;inset-inline:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--library-surface) 9%,transparent),transparent 18%,transparent 88%,color-mix(in srgb,var(--library-ink) 8%,transparent))}
-.stage-manifesto,.stage-colophon{position:absolute;z-index:1;inset-inline-start:clamp(1rem,1.5vw,1.5rem);color:var(--library-ink);text-shadow:0 .0625rem .3125rem var(--library-surface)}.stage-manifesto{inset-block-start:clamp(1.25rem,3vh,2.25rem)}.stage-manifesto p{margin:0 0 1rem;font:500 .875rem/1.6 var(--serif)}.stage-manifesto span,.stage-colophon>span{display:block;font:.5rem/1.45 var(--sans);letter-spacing:.1em}.stage-manifesto i{display:block;inline-size:.875rem;margin-block-start:.875rem;border-block-start:1px solid var(--library-ink)}.stage-colophon{inset-block-end:1.125rem}.stage-colophon p{display:none}
-.library-content{grid-column:2;grid-row:2;position:relative;z-index:1;container:library-content/size;display:flex;flex-direction:column;min-inline-size:0;min-block-size:0;overflow:hidden;padding-block:clamp(.5rem,1.1vh,.875rem) .75rem;padding-inline:clamp(.875rem,1.3vw,1.75rem) clamp(1rem,1.5vw,2rem);background:linear-gradient(90deg,color-mix(in srgb,var(--library-muted) 10%,transparent) 1px,transparent 1px),linear-gradient(color-mix(in srgb,var(--library-muted) 10%,transparent) 1px,transparent 1px),var(--library-paper);background-size:clamp(4rem,8cqi,8rem) clamp(4rem,8cqi,8rem)}
-.project-library .library-heading{position:relative;display:flex;flex:0 0 clamp(7.5rem,17cqb,9.5rem);flex-direction:row;align-items:center;justify-content:flex-start;gap:clamp(1rem,2.5cqi,2rem);max-inline-size:none;min-block-size:0;margin:0;padding:0;border:0;border-block-end:1px solid var(--library-line);text-align:start}.project-library .library-heading::after{content:'';position:absolute;inset-inline-end:clamp(12rem,19cqi,16rem);inset-block-end:-1px;inline-size:clamp(5.5rem,9cqi,8rem);block-size:.625rem;background:repeating-linear-gradient(130deg,var(--library-orange) 0 .4375rem,transparent .4375rem .875rem)}.project-library .library-heading h1{margin-block:.4375rem 0;white-space:nowrap;color:var(--library-ink);font:700 clamp(3rem,7.3cqi,5.25rem)/.98 var(--serif);letter-spacing:.01em}.project-library .library-heading .terminal-label{font-size:.5rem;letter-spacing:.2em}.heading-title{position:relative;padding-inline-start:1rem}.heading-title::before{content:'';position:absolute;inset-inline-start:0;inset-block:.15rem .1rem;inline-size:.1875rem;background:var(--library-ink)}.heading-motto{margin:0;white-space:nowrap;color:var(--library-muted);font:clamp(.75rem,1.45cqi,1rem)/1.65 var(--serif)}.heading-clock{display:grid;grid-template-columns:minmax(5.75rem,1fr) auto;grid-template-rows:1fr auto;align-self:flex-end;align-items:end;column-gap:clamp(.75rem,1.4cqi,1.25rem);min-inline-size:clamp(19rem,36cqi,29rem);min-block-size:clamp(5.75rem,11cqb,7rem);margin-inline-start:auto;padding-block:0 .7rem;padding-inline:.75rem .5rem;border-inline-start:1px solid color-mix(in srgb,var(--library-muted) 35%,transparent);color:var(--library-ink);font-style:normal;text-align:end}.heading-clock>span{grid-column:2;grid-row:1/3;align-self:end;font:700 clamp(3.5rem,7.2cqi,6rem)/.78 "Bahnschrift Condensed","DIN Condensed","Arial Narrow",sans-serif;font-stretch:condensed;font-variant-numeric:tabular-nums;letter-spacing:-.045em;opacity:.5}.heading-clock small{grid-column:1;grid-row:2;display:flex;align-items:center;justify-self:end;gap:.45rem;margin:0 0 .15rem;color:var(--library-muted);font:600 clamp(.48rem,.6cqi,.65rem)/1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.06em}.heading-clock small b{padding-inline-start:.45rem;border-inline-start:1px solid var(--library-line-strong);color:var(--library-ink);font-weight:600}.heading-clock>i{grid-column:1;grid-row:1;align-self:end;justify-self:end;margin-block-end:.55rem;color:var(--library-muted);font:500 .38rem/1 var(--sans);letter-spacing:.16em}.heading-registration{position:absolute;z-index:1;inset-inline-start:50%;inset-block-end:-.4375rem;inline-size:.75rem;block-size:.75rem;border:1px solid color-mix(in srgb,var(--library-muted) 45%,transparent);border-radius:50%}.heading-registration::before,.heading-registration::after{content:'';position:absolute;background:color-mix(in srgb,var(--library-muted) 45%,transparent)}.heading-registration::before{inset-inline:-.3rem;inset-block-start:50%;block-size:1px}.heading-registration::after{inset-block:-.3rem;inset-inline-start:50%;inline-size:1px}
-.library-feedback{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-block:.5rem;padding-block:.625rem;padding-inline:.875rem;border:1px solid var(--library-line);background:var(--library-surface-muted);font-size:.75rem}.library-feedback>.library-icon-button{margin-inline-start:auto}.library-button{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-block-size:2.25rem;padding-block:.5rem;padding-inline:.875rem;border:1px solid var(--library-line-strong);border-radius:0;background:var(--library-surface);color:var(--library-ink);font:600 .75rem/1.4 var(--sans);cursor:pointer}.library-empty-state{display:grid;flex:1;place-items:center;align-content:center;color:var(--library-muted);text-align:center}
-.library-overview-panel{display:grid;flex:none;grid-template-rows:minmax(0,1fr);overflow:clip;opacity:1;transform:translateY(0);transform-origin:center top;transition:grid-template-rows .62s cubic-bezier(.22,.78,.18,1),opacity .28s ease,transform .62s cubic-bezier(.22,.78,.18,1),visibility 0s linear}
-.library-overview-panel-inner{min-block-size:0;overflow:clip}
-.library-content.works-expanded .library-overview-panel{grid-template-rows:minmax(0,0fr);opacity:0;transform:translateY(-2.25rem) scale(.985);visibility:hidden;pointer-events:none;transition:grid-template-rows .62s cubic-bezier(.22,.78,.18,1),opacity .24s ease,transform .62s cubic-bezier(.22,.78,.18,1),visibility 0s linear .62s}
-.all-works-anchor{display:flex;flex:1;min-inline-size:0;min-block-size:0;transform-origin:center top}
-.library-bottom-colophon{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:1rem;min-block-size:2.5rem;padding-block:.5rem;padding-inline:1.5rem;border-block-start:1px solid var(--library-line);background:var(--library-surface);font:.75rem/1.5 var(--serif)}.library-bottom-colophon>span:not(:first-child){color:var(--library-muted);font:.5rem/1.5 var(--sans);letter-spacing:.1em}
-button:focus-visible{outline:2px solid #c47e29;outline-offset:.1875rem}
-@container library-content (max-width:45rem){.heading-motto{display:none}}
-@container library-content (max-height:37rem){.project-library .library-heading{flex-basis:clamp(6rem,15cqb,7.5rem)}.project-library .library-heading h1{font-size:clamp(2.5rem,6cqi,4rem)}.heading-clock{min-block-size:5rem;padding-block-end:.4rem}.heading-clock>span{font-size:clamp(2.75rem,6.2cqi,4.5rem)}.heading-clock>i{display:none}}
-@media(max-width:74rem){.stage-manifesto p{font-size:.75rem}}
-@media(max-width:55rem){.library-bottom-colophon>span:last-child{display:none}}
-@media(max-width:43.75rem){.project-library{grid-template-columns:minmax(0,1fr)}.library-companion-stage{display:none}.library-content{grid-column:1}.library-bottom-colophon>span:not(:first-child){display:none}}
+.vsc-library-container {
+  container: library-showcase / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(1140px, 100%);
+  min-height: 0;
+}
+
+/* Header */
+.vsc-library-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vsc-border, var(--line));
+}
+
+.vsc-library-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vsc-library-eyebrow {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-library-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.vsc-library-title-row h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-library-count {
+  font-size: 12px;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-lib-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--vsc-radius-sm, 6px);
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  font: 500 12.5px/1 var(--vsc-font-sans, var(--sans));
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.vsc-lib-btn.compact {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.vsc-lib-btn:hover:not(:disabled) {
+  background: var(--vsc-bg-hover, var(--surface-muted));
+  border-color: var(--vsc-border-strong, var(--line-strong));
+}
+
+.vsc-lib-btn.primary {
+  background: var(--vsc-accent, var(--jade));
+  border-color: var(--vsc-accent, var(--jade));
+  color: var(--vsc-accent-fg, #fff);
+}
+
+.vsc-lib-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.vsc-lib-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Section Headings */
+.vsc-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.vsc-section-rule {
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--vsc-accent, var(--jade));
+  flex: none;
+}
+
+.vsc-section-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--vsc-fg, var(--ink));
+  white-space: nowrap;
+}
+
+/* Band 1: Recent Showcase & 3 Quick Action Cards */
+.vsc-showcase-band {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vsc-showcase-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 244px;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.vsc-recent-books {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.vsc-recent-books[data-recent-count="2"] {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.vsc-recent-books[data-recent-count="3"] {
+  grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr));
+}
+
+.vsc-recent-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 164px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.vsc-recent-card.is-primary {
+  border-color: color-mix(in srgb, var(--vsc-accent, var(--jade)) 45%, var(--vsc-border, var(--line)));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 8%, var(--vsc-bg-editor, var(--surface))),
+    var(--vsc-bg-editor, var(--surface)) 68%
+  );
+  box-shadow: inset 0 2px 0 var(--vsc-accent, var(--jade));
+}
+
+.vsc-recent-card:hover {
+  border-color: var(--vsc-accent, var(--jade));
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 7%, var(--vsc-bg-editor, var(--surface)));
+  transform: translateY(-1px);
+}
+
+.vsc-recent-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vsc-recent-eyebrow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-recent-bookmark {
+  flex: none;
+  color: var(--vsc-accent, var(--jade));
+  opacity: 0.85;
+}
+
+.vsc-recent-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-recent-other-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-recent-chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--vsc-fg-secondary, var(--muted));
+}
+
+.vsc-recent-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--vsc-border, var(--line)) 70%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vsc-recent-stats {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-recent-enter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-recent-other-arrow {
+  flex: none;
+  color: var(--vsc-fg-muted, var(--muted));
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.vsc-recent-card:hover .vsc-recent-other-arrow {
+  color: var(--vsc-accent, var(--jade));
+  transform: translateX(2px);
+}
+
+/* Welcome Hero when shelf has 0 books */
+.vsc-welcome-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 164px;
+  padding: 20px 24px;
+  border: 1px dashed var(--vsc-border-strong, var(--line-strong));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+}
+
+.vsc-welcome-hero.is-pending {
+  border-style: solid;
+  border-color: var(--vsc-border, var(--line));
+  opacity: 0.5;
+}
+
+.vsc-welcome-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 12%, var(--vsc-bg-sidebar, var(--surface-muted)));
+  color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-welcome-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vsc-welcome-copy h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-welcome-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+/* Right 3 Stacked Quick Actions */
+.vsc-quick-actions {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.vsc-action-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.vsc-action-card.is-create {
+  border-color: color-mix(in srgb, var(--vsc-accent, var(--jade)) 40%, var(--vsc-border, var(--line)));
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 7%, var(--vsc-bg-editor, var(--surface)));
+}
+
+.vsc-action-card:hover {
+  border-color: var(--vsc-accent, var(--jade));
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 12%, var(--vsc-bg-editor, var(--surface)));
+}
+
+.vsc-action-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+  color: var(--vsc-fg-secondary, var(--ink));
+}
+
+.vsc-action-card.is-create .vsc-action-badge {
+  background: var(--vsc-accent, var(--jade));
+  color: var(--vsc-accent-fg, #fff);
+}
+
+.vsc-action-card.is-import .vsc-action-badge {
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 14%, var(--vsc-bg-sidebar, var(--surface-muted)));
+  color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-action-copy {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vsc-action-copy strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-action-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-action-arrow {
+  flex: none;
+  color: var(--vsc-fg-muted, var(--muted));
+  transition: transform 130ms ease, color 130ms ease;
+}
+
+.vsc-action-card:hover .vsc-action-arrow {
+  color: var(--vsc-accent, var(--jade));
+  transform: translateX(2px);
+}
+
+/* Band 2: All Works Gallery */
+.vsc-gallery-band {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vsc-border, var(--line));
+  min-height: 0;
+}
+
+.vsc-gallery-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.vsc-gallery-count-badge {
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--vsc-border, var(--line));
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-gallery-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vsc-library-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: clamp(200px, 24cqi, 290px);
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--vsc-radius-sm, 6px);
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-library-search:focus-within {
+  border-color: var(--vsc-accent, var(--jade));
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-library-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--vsc-fg, var(--ink));
+  font: 12.5px var(--vsc-font-sans, var(--sans));
+}
+
+.vsc-search-clear {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  cursor: pointer;
+}
+
+.vsc-library-sort {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--vsc-radius-sm, 6px);
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+}
+
+.vsc-sort-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 500 11.5px var(--vsc-font-sans, var(--sans));
+  cursor: pointer;
+}
+
+.vsc-sort-chip.active {
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.vsc-display-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--vsc-radius-sm, 6px);
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+}
+
+.vsc-display-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  cursor: pointer;
+}
+
+.vsc-display-btn.active {
+  background: var(--vsc-accent, var(--jade));
+  color: var(--vsc-accent-fg, #fff);
+}
+
+/* Works Collection: Grid Book Cards (default) */
+.vsc-works-collection {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vsc-works-collection.is-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
+  gap: 12px;
+}
+
+.vsc-work-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+  overflow: hidden;
+  transition: border-color 130ms ease, background-color 130ms ease, transform 130ms ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}
+
+.vsc-work-card:hover,
+.vsc-work-card:focus-within {
+  border-color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-works-collection.is-grid .vsc-work-card:hover {
+  transform: translateY(-1px);
+}
+
+.vsc-book-row-open {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 13px;
+  min-width: 0;
+  padding: 13px 14px 11px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Zero-PNG CSS Book Cover Spine */
+.vsc-book-cover {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 66px;
+  min-height: 94px;
+  padding: 8px 7px 9px 10px;
+  box-sizing: border-box;
+  border-radius: 3px 6px 6px 3px;
+  border: 1px solid color-mix(in srgb, var(--vsc-accent, var(--jade)) 34%, var(--vsc-border-strong, var(--line-strong)));
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 22%, var(--vsc-bg-sidebar, var(--surface-muted))),
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 10%, var(--vsc-bg-editor, var(--surface)))
+  );
+  box-shadow: inset 5px 0 0 color-mix(in srgb, var(--vsc-accent, var(--jade)) 32%, transparent);
+  overflow: hidden;
+}
+
+.vsc-book-cover[data-tone="1"] {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 14%, var(--vsc-bg-sidebar, var(--surface-muted))),
+    var(--vsc-bg-sidebar, var(--surface-muted))
+  );
+}
+
+.vsc-book-cover[data-tone="2"] {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 28%, var(--vsc-bg-editor, var(--surface))),
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 8%, var(--vsc-bg-sidebar, var(--surface-muted)))
+  );
+}
+
+.vsc-book-cover[data-tone="3"] {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--vsc-fg, var(--ink)) 10%, var(--vsc-bg-sidebar, var(--surface-muted))),
+    color-mix(in srgb, var(--vsc-accent, var(--jade)) 14%, var(--vsc-bg-editor, var(--surface)))
+  );
+}
+
+.vsc-cover-stamp {
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-cover-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-cover-title.is-long {
+  font-size: 10.5px;
+}
+
+.vsc-work-copy {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vsc-work-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vsc-work-index {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-work-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vsc-work-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 12%, var(--vsc-bg-sidebar, var(--surface-muted)));
+  color: var(--vsc-fg-secondary, var(--ink));
+  font: normal 500 10.5px/1.45 var(--vsc-font-sans, var(--sans));
+  white-space: nowrap;
+}
+
+.vsc-work-tag.is-state {
+  background: var(--vsc-bg-sidebar, var(--surface-muted));
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-work-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-work-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--vsc-fg-secondary, var(--muted));
+}
+
+.vsc-work-metrics > span + span {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--vsc-border, var(--line));
+}
+
+.vsc-work-metrics b {
+  font-weight: 650;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-work-chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-work-cta {
+  margin-top: auto;
+  padding-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-work-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px 0 14px;
+  border-top: 1px solid color-mix(in srgb, var(--vsc-border, var(--line)) 75%, transparent);
+  background: color-mix(in srgb, var(--vsc-bg-sidebar, var(--surface-muted)) 45%, transparent);
+}
+
+.vsc-work-time {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--vsc-fg-muted, var(--muted));
+  white-space: nowrap;
+}
+
+.vsc-work-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vsc-row-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  cursor: pointer;
+}
+
+.vsc-row-icon-btn:hover {
+  background: var(--vsc-bg-hover, var(--surface-muted));
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-row-icon-btn.danger:hover {
+  background: color-mix(in srgb, var(--danger, #c93b3b) 14%, transparent);
+  color: var(--danger, #c93b3b);
+}
+
+/* Works Collection: Compact List Mode */
+.vsc-works-collection.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vsc-works-collection.is-list .vsc-work-card {
+  flex-direction: row;
+  align-items: center;
+  contain-intrinsic-size: auto 64px;
+}
+
+.vsc-works-collection.is-list .vsc-book-row-open {
+  align-items: center;
+  padding: 9px 14px;
+}
+
+.vsc-works-collection.is-list .vsc-book-cover {
+  width: 38px;
+  min-height: 48px;
+  padding: 4px 4px 4px 6px;
+}
+
+.vsc-works-collection.is-list .vsc-cover-stamp {
+  display: none;
+}
+
+.vsc-works-collection.is-list .vsc-cover-title {
+  -webkit-line-clamp: 2;
+  font-size: 9.5px;
+}
+
+.vsc-works-collection.is-list .vsc-work-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.5fr) minmax(120px, 0.75fr) minmax(0, 1.15fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 2px;
+}
+
+.vsc-works-collection.is-list .vsc-work-top-meta {
+  display: contents;
+}
+
+.vsc-works-collection.is-list .vsc-work-index {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 12%, var(--vsc-bg-sidebar, var(--surface-muted)));
+  color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-works-collection.is-list .vsc-work-title {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 14px;
+}
+
+.vsc-works-collection.is-list .vsc-work-tags {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.vsc-works-collection.is-list .vsc-work-metrics {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  white-space: nowrap;
+}
+
+.vsc-works-collection.is-list .vsc-work-chapter {
+  grid-column: 4;
+  grid-row: 1 / 3;
+}
+
+.vsc-works-collection.is-list .vsc-work-cta {
+  grid-column: 5;
+  grid-row: 1 / 3;
+  margin-top: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 11%, var(--vsc-bg-sidebar, var(--surface-muted)));
+  white-space: nowrap;
+}
+
+.vsc-works-collection.is-list .vsc-work-footer {
+  flex: none;
+  height: auto;
+  padding: 0 12px 0 8px;
+  border-top: 0;
+  border-inline-start: 1px solid var(--vsc-border, var(--line));
+  background: transparent;
+  gap: 10px;
+}
+
+/* Loading & Empty States */
+.vsc-library-loading {
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 20px;
+  border: 1px dashed var(--vsc-border, var(--line));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+  text-align: center;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-library-empty h3 {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--vsc-fg, var(--ink));
+}
+
+.vsc-library-empty p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.vsc-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* Responsive Container Breakpoints (Zero Uneven Orphan Wrapping) */
+@container library-showcase (max-width: 920px) {
+  /* 3 recent cards: Primary spans top row full-width, 2 secondary sit 1×2 side-by-side below */
+  .vsc-recent-books[data-recent-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vsc-recent-books[data-recent-count="3"] > .vsc-recent-card.is-primary {
+    grid-column: 1 / -1;
+    min-height: 136px;
+  }
+  .vsc-recent-books[data-recent-count="3"] > .vsc-recent-card.is-secondary {
+    min-height: 126px;
+  }
+
+  .vsc-works-collection.is-list .vsc-work-copy {
+    grid-template-columns: auto minmax(0, 1.5fr) minmax(110px, 0.8fr) auto;
+  }
+  .vsc-works-collection.is-list .vsc-work-chapter {
+    display: none;
+  }
+}
+
+@container library-showcase (max-width: 740px) {
+  .vsc-showcase-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 3 Quick Actions become 1×3 equal horizontal cards */
+  .vsc-quick-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+  .vsc-action-copy small,
+  .vsc-action-arrow {
+    display: none;
+  }
+  .vsc-action-card {
+    justify-content: center;
+    padding: 8px 10px;
+  }
+  .vsc-action-badge {
+    width: 26px;
+    height: 26px;
+  }
+  .vsc-action-copy {
+    flex: 0 1 auto;
+  }
+}
+
+@container library-showcase (max-width: 560px) {
+  .vsc-recent-books[data-recent-count="2"],
+  .vsc-recent-books[data-recent-count="3"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vsc-quick-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vsc-works-collection.is-list .vsc-work-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .vsc-works-collection.is-list .vsc-work-copy {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .vsc-works-collection.is-list .vsc-work-index {
+    display: none;
+  }
+  .vsc-works-collection.is-list .vsc-work-metrics {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .vsc-works-collection.is-list .vsc-work-footer {
+    border-inline-start: 0;
+    border-top: 1px solid var(--vsc-border, var(--line));
+    padding: 4px 12px;
+  }
+}
+
+/* Rename Dialog */
+.vsc-rename-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(9, 13, 20, 0.46);
+  backdrop-filter: blur(2px);
+}
+
+.vsc-rename-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(400px, 100%);
+  padding: 20px;
+  border: 1px solid var(--vsc-border-strong, var(--line-strong));
+  border-radius: 8px;
+  background: var(--vsc-bg-editor, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+}
+
+.vsc-rename-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.vsc-rename-dialog p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--vsc-fg-muted, var(--muted));
+}
+
+.vsc-rename-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.vsc-rename-dialog input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--vsc-radius-sm, 6px);
+  background: var(--vsc-bg-workbench, var(--canvas));
+  color: var(--vsc-fg, var(--ink));
+  font: 13px var(--vsc-font-sans, var(--sans));
+}
+
+.vsc-rename-dialog input:focus {
+  outline: 0;
+  border-color: var(--vsc-accent, var(--jade));
+}
+
+.vsc-rename-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vsc-recent-card,
+  .vsc-work-card,
+  .vsc-recent-other-arrow,
+  .vsc-action-arrow {
+    transition: none !important;
+    transform: none !important;
+  }
+}
 </style>

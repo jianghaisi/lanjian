@@ -28,11 +28,10 @@ const actionSystemCapturePath = resolve('artifacts/ui/action-button-system.png')
 const researchCapturePath = resolve('artifacts/ui/research-workbench.png')
 const timelineCapturePath = resolve('artifacts/ui/timeline-canonical-events.png')
 const characterLinesCapturePath = resolve('artifacts/ui/timeline-character-lines.png')
-const volumeLinesCapturePath = resolve('artifacts/ui/timeline-volume-lines.png')
 const resourceLedgerCapturePath = resolve('artifacts/ui/formal-resource-ledger.png')
 const foreshadowLedgerCapturePath = resolve('artifacts/ui/formal-foreshadow-ledger.png')
 const outlineCapturePath = resolve('artifacts/ui/outline-version-gate.png')
-const stageOutlineCapturePath = resolve('artifacts/ui/stage-outline-workbench.png')
+const volumeOutlineCapturePath = resolve('artifacts/ui/volume-outline-workbench.png')
 const manuscriptExportCapturePath = resolve('artifacts/ui/manuscript-export-settings.png')
 const offlineManualCapturePath = resolve('artifacts/ui/offline-manual-recovery.png')
 const offlineFailureCapturePath = resolve('artifacts/ui/offline-ai-failure-manual-save.png')
@@ -62,7 +61,6 @@ const continuationCheatSystemCapturePath = resolve('artifacts/ui/continuation-ch
 const continuationTotalOutlineCapturePath = resolve('artifacts/ui/continuation-total-outline-adoption.png')
 const continuationTotalOutlineReviewCapturePath = resolve('artifacts/ui/continuation-total-outline-reviewed.png')
 const planningCapturePath = resolve('artifacts/ui/automatic-planning-proposal.png')
-const chapterSkeletonCapturePath = resolve('artifacts/ui/chapter-skeleton-candidate.png')
 const chapterDetailCapturePath = resolve('artifacts/ui/chapter-detail-candidate.png')
 const chapterDetailAdoptionCapturePath = resolve('artifacts/ui/chapter-detail-adoption.png')
 const consistencyCapturePath = resolve('artifacts/ui/consistency-overview.png')
@@ -174,7 +172,7 @@ const modelProbeServer = createServer(async (request, response) => {
     if (process.env.LANJIAN_SMOKE_QUESTION_ONLY === '1' && instruction.includes('前情问答烟测')) {
       questionCalls += 1
       const scenario = process.env.LANJIAN_SMOKE_QUESTION_SCENARIO || 'positive'
-      const priorQuote = scenario === 'normalized' ? '班长把ＮＯＴＥ_１２递给周文衡：“明天还我。”' : '班长把数学笔记递给周文衡：“明天还我。”'
+      const priorQuote = scenario === 'normalized' ? '班长把ＮＯＴＥ_１２递给李远明：“明天还我。”' : '班长把数学笔记递给李远明：“明天还我。”'
       const priorEvidencePresent = instruction.includes('第 1 章｜课堂笔记｜正文版本')
         && instruction.includes(priorQuote)
       questionContextVerified = instruction.includes('正在执行“作品问答”') && !instruction.includes('海盐彗星')
@@ -318,7 +316,7 @@ if (!storageOnlyMode && process.env.LANJIAN_SMOKE_FIELD_WORKSPACE_ONLY !== '1') 
   await writeFile(resolve(smokeProject, '.webnovel', 'config', 'prompt-profile.json'), damagedPromptProfileContent, 'utf8')
 }
 await writeFile(resolve(smokeProject, '.webnovel', 'state.json'), JSON.stringify({ version: 1, project_info: { title: '烟测书稿', genre: '玄幻' } }), 'utf8')
-await writeFile(resolve(smokeProject, '.webnovel', 'config', 'foundation.json'), JSON.stringify({ creationPath: 'materials', sourceNotes: process.env.LANJIAN_SMOKE_IDEA_PROMOTION_ONLY === '1' ? '' : '素材：失意歌者从异世录音中听见另一个自己的成名之路。', worldView: '架空长安。', useRealms: false, useSystem: false }), 'utf8')
+await writeFile(resolve(smokeProject, '.webnovel', 'config', 'foundation.json'), JSON.stringify({ creationPath: 'materials', worldView: '架空长安。', useRealms: false, useSystem: false }), 'utf8')
 await writeFile(resolve(smokeProject, '.webnovel', 'config', 'timeline.json'), JSON.stringify({ events: [{ id: 'event-1', time: '第一日雨夜', characters: '沈砚', location: '长安城门', event: '发现脚印并追到临江酒馆' }] }), 'utf8')
 await writeFile(resolve(smokeProject, '.webnovel', 'research', 'sources.json'), JSON.stringify({ version: 1, sources: process.env.LANJIAN_SMOKE_IDEA_PROMOTION_ONLY === '1' ? [] : [{
   id: '7d7b5ab8-535b-4b13-8ac5-411fd04d2e60',
@@ -447,11 +445,10 @@ const launchOptions = {
     LANJIAN_RESEARCH_CAPTURE_PATH: researchCapturePath,
     LANJIAN_TIMELINE_CAPTURE_PATH: timelineCapturePath,
     LANJIAN_CHARACTER_LINES_CAPTURE_PATH: characterLinesCapturePath,
-    LANJIAN_VOLUME_LINES_CAPTURE_PATH: volumeLinesCapturePath,
     LANJIAN_RESOURCE_LEDGER_CAPTURE_PATH: resourceLedgerCapturePath,
     LANJIAN_FORESHADOW_LEDGER_CAPTURE_PATH: foreshadowLedgerCapturePath,
     LANJIAN_OUTLINE_CAPTURE_PATH: outlineCapturePath,
-    LANJIAN_STAGE_OUTLINE_CAPTURE_PATH: stageOutlineCapturePath,
+    LANJIAN_VOLUME_OUTLINE_CAPTURE_PATH: volumeOutlineCapturePath,
     LANJIAN_MANUSCRIPT_EXPORT_CAPTURE_PATH: manuscriptExportCapturePath,
     LANJIAN_OFFLINE_MANUAL_CAPTURE_PATH: offlineManualCapturePath,
     LANJIAN_OFFLINE_FAILURE_CAPTURE_PATH: offlineFailureCapturePath,
@@ -481,7 +478,6 @@ const launchOptions = {
     LANJIAN_CONTINUATION_TOTAL_OUTLINE_CAPTURE_PATH: continuationTotalOutlineCapturePath,
     LANJIAN_CONTINUATION_TOTAL_OUTLINE_REVIEW_CAPTURE_PATH: continuationTotalOutlineReviewCapturePath,
     LANJIAN_PLANNING_CAPTURE_PATH: planningCapturePath,
-    LANJIAN_CHAPTER_SKELETON_CAPTURE_PATH: chapterSkeletonCapturePath,
     LANJIAN_CHAPTER_DETAIL_CAPTURE_PATH: chapterDetailCapturePath,
     LANJIAN_CHAPTER_DETAIL_ADOPTION_CAPTURE_PATH: chapterDetailAdoptionCapturePath,
     LANJIAN_CONSISTENCY_CAPTURE_PATH: consistencyCapturePath,
@@ -705,7 +701,7 @@ child.once('exit', async (code) => {
     try {
       const resourceLedger = JSON.parse(resourceLedgerText)
       const smokeBalance = resourceLedger.balances?.find((item) => item.resourceName === '烟测灵石')
-      if (resourceLedger.authority !== 'sqlite-resource-ledger' || smokeBalance?.quantity !== 3 || resourceLedger.entries?.length !== 2) {
+      if (resourceLedger.authority !== 'sqlite-resource-ledger' || smokeBalance?.quantity !== 5 || resourceLedger.entries?.length !== 1) {
         console.error('[desktop smoke] formal resource ledger mirror did not preserve the derived balance')
         result = 1
       }

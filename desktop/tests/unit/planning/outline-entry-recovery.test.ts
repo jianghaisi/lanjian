@@ -19,9 +19,11 @@ function fixture(t: TestContext) {
     planningDraft: ref<{ id: string } | null>(null), planningDraftSaveState: ref('saved'),
     planningMaterialsReady: ref(true), ai: ref({ modelConfigured: true }), bookProfile: ref({}),
     planningJob: ref<{ id: string; status: string } | null>(null), planningPollTimer: null,
+    planningStartState: ref('idle'), planningStartError: ref(''),
     notice: (message: string) => notices.push(message), plainDto: (value: unknown) => value,
     guard: (operation: () => Promise<unknown>) => operation(),
-    async selectWorkspaceLeaf(leaf: string) { assert.equal(leaf, 'preparation'); calls.push('navigation'); await hooks.navigate() },
+    async selectActivity(activity: string) { assert.equal(activity, 'preparation'); calls.push('navigation'); await hooks.navigate() },
+    async selectWorkspaceLeaf() { assert.fail('preparation must use the activity route') },
     desktop: {
       workspace: { async saveBookProfile() { calls.push('profile') } },
       planning: {
@@ -35,6 +37,16 @@ function fixture(t: TestContext) {
   return { ports, calls, notices, hooks, actions: createPlanningGenerationActions(ports), poll: () => poll!() }
 }
 
+test('profile save failure remains visible instead of silently aborting', async t => {
+  const f = fixture(t)
+  f.ports.desktop.workspace.saveBookProfile = async () => { throw new Error('作品定义保存失败') }
+  await f.actions.handleTotalOutlineAi()
+  assert.deepEqual(f.calls, ['navigation'])
+  assert.equal(f.ports.planningStartState.value, 'failed')
+  assert.equal(f.ports.planningStartError.value, '作品定义保存失败')
+  assert.match(f.notices.at(-1)!, /作品定义保存失败/)
+})
+
 test('AI total outline opens guarded preparation before starting and reveals its completed candidate', async t => {
   const f = fixture(t)
   await f.actions.handleTotalOutlineAi()
@@ -42,7 +54,8 @@ test('AI total outline opens guarded preparation before starting and reveals its
   assert.equal(f.ports.active.value, 'preparation')
   await f.poll()
   assert.equal(f.ports.planningDraft.value?.id, 'candidate')
-  assert.match(f.notices.at(-1)!, /创作筹备.*下一步.*候选尚未成为正式大纲/)
+  // 卷名阶段完成后只提示去「创作筹备」确认目录，卷纲正文留给逐卷生成。
+  assert.match(f.notices.at(-1)!, /创作筹备.*核对并确认卷名目录.*卷纲正文.*按卷生成候选/)
 })
 
 for (const state of ['candidate', 'running']) test(`opening ${state} never starts another generation`, async t => {

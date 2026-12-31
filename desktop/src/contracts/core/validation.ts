@@ -22,14 +22,14 @@ export function rejectUnknown(value: Record<string, unknown>, field: string, all
   if (Object.keys(value).some((key) => !allowedFields.includes(key))) invalid(field, '包含未允许的字段')
 }
 
-export function boundedString(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== 'string') invalid(field, '必须是文本')
-  if (value.length > maxLength) invalid(field, `长度不能超过 ${maxLength}`)
+export function boundedString(value: unknown, field: string, maxLength: number, label = field): string {
+  if (typeof value !== 'string') invalid(field, '必须是文本', label)
+  if (value.length > maxLength) invalid(field, `长度不能超过 ${maxLength}`, label)
   return value
 }
 
-export function boundedBoolean(value: unknown, field: string): boolean {
-  if (typeof value !== 'boolean') invalid(field, '必须是开关值')
+export function boundedBoolean(value: unknown, field: string, label = field): boolean {
+  if (typeof value !== 'boolean') invalid(field, '必须是开关值', label)
   return value
 }
 
@@ -38,9 +38,9 @@ export function enumValue<const T extends readonly string[]>(value: unknown, fie
   return value as T[number]
 }
 
-export function requiredString(value: unknown, field: string, maxLength: number): string {
-  const result = boundedString(value, field, maxLength).trim()
-  if (!result) invalid(field, '不能为空')
+export function requiredString(value: unknown, field: string, maxLength: number, label = field): string {
+  const result = boundedString(value, field, maxLength, label).trim()
+  if (!result) invalid(field, '不能为空', label)
   return result
 }
 
@@ -51,20 +51,20 @@ export function uuid(value: unknown, field: string): string {
   return result
 }
 
-export function boundedNumber(value: unknown, field: string, min: number, max: number): number {
+export function boundedNumber(value: unknown, field: string, min: number, max: number, label = field): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
-    invalid(field, `必须在 ${min} 到 ${max} 之间`)
+    invalid(field, `必须在 ${min} 到 ${max} 之间`, label)
   return value
 }
 
-export function boundedInteger(value: unknown, field: string, min: number, max: number): number {
-  const result = boundedNumber(value, field, min, max)
-  if (!Number.isSafeInteger(result)) invalid(field, '必须是整数')
+export function boundedInteger(value: unknown, field: string, min: number, max: number, label = field): number {
+  const result = boundedNumber(value, field, min, max, label)
+  if (!Number.isSafeInteger(result)) invalid(field, '必须是整数', label)
   return result
 }
 
-export function invalid(field: string, reason: string): never {
-  throw new AppError('VALIDATION_ERROR', `输入无效：${field} ${reason}`, {
+export function invalid(field: string, reason: string, label = field): never {
+  throw new AppError('VALIDATION_ERROR', `输入无效：${label} ${reason}`, {
     recoverable: true,
     details: { field }
   })

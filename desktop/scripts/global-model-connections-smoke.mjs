@@ -75,23 +75,20 @@ async function settings(section) {
   await page.locator('[data-testid="settings-category-ai"]').click()
   await page.locator(`[data-testid="settings-nav-${section}"]`).click(); await settled()
 }
-async function create(title, expectedRevision) {
+async function create(title) {
   if (!(await page.locator('[data-testid="create-work-item"]').isVisible())) {
     const overview = page.locator('[data-testid="library-all-works-back"]')
     if (await overview.isVisible()) await overview.click()
   }
   await page.locator('[data-testid="create-work-item"]').click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill(title)
+  await page.locator('input[placeholder="作品名"]').fill(title)
   // Only the native chooser is stubbed; the button and app create path are real.
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, books)
   await page.locator('[data-testid="choose-create-folder"]').click()
-  await page.locator('[data-testid="creation-model-defaults"]').waitFor()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="creation-model-defaults"]')?.textContent.includes('正在核对'))
-  if (expectedRevision) assert.match(await page.locator('[data-testid="creation-model-defaults"]').innerText(), new RegExp(`默认版本 ${expectedRevision}`))
   await page.locator('.create-book-modal footer .control-button.primary').click()
   await page.getByRole('button', { name: '返回我的作品', exact: true }).waitFor()
   await page.locator('[data-testid="workspace-loading"]').waitFor({ state: 'hidden' })
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
+  await page.getByTestId('book-home').waitFor()
   return join(books, title)
 }
 async function defaults(prose = 'gemini-fixture') {
@@ -118,7 +115,7 @@ async function capture(name, width, height, zoom, focus = 'top') {
   const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows().find(w => !w.webContents.getURL().includes('pet.html')).webContents.capturePage()).toPNG().toString('base64'))
   await writeFile(join(output, `${name}.png`), Buffer.from(png, 'base64'))
 }
-const readBook = async title => JSON.parse(await readFile(join(books, title, '.webnovel', 'ai-settings.json'), 'utf8'))
+const readBook = async title => { try { return JSON.parse(await readFile(join(books, title, '.webnovel', 'ai-settings.json'), 'utf8')) } catch (error) { if (error.code === 'ENOENT') return null; throw error } }
 
 try {
   await start(); await openLibraryManager()
@@ -155,7 +152,7 @@ try {
   await manager().getByRole('button', { name: '重新读取', exact: true }).click(); await settled()
   await defaults(); await capture('01-global-library-light', 1280, 800, 1)
   await closeLibraryManager()
-  await create('Model-A', 1); await shelf(); await create('Model-B', 1)
+  await create('Model-A'); await shelf(); await create('Model-B')
   const bBefore = await readBook('Model-B')
   await shelf(); await openBook('Model-A'); await settings('routing')
   await manager().locator('[data-model-slot="prose"] input').first().fill('A-only')
@@ -163,8 +160,8 @@ try {
   assert.equal((await readBook('Model-A')).tasks.prose.model, 'A-only')
   assert.deepEqual(await readBook('Model-B'), bBefore)
   await page.locator('[data-testid="settings-nav-connection"]').click(); await settled(); await defaults('gemini-next')
-  await shelf(); await create('Model-C', 2)
-  assert.equal((await readBook('Model-C')).tasks.prose.model, 'gemini-next')
+  await shelf(); await create('Model-C')
+  assert.equal((await readBook('Model-C')), null)
   assert.equal((await readBook('Model-A')).tasks.prose.model, 'A-only'); assert.deepEqual(await readBook('Model-B'), bBefore)
   await shelf(); await openBook('Model-B'); await settings('routing')
   await manager().getByRole('button', { name: '预览应用新书默认', exact: true }).click(); await settled()

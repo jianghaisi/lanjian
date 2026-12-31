@@ -1,13 +1,16 @@
 <script setup>
+import '../../features/manuscript/assets/manuscript-paper.css'
 import ChapterTreeList from '../../features/manuscript/components/ChapterTreeList.vue'
 import ManuscriptExportDialog from '../../features/manuscript/components/ManuscriptExportDialog.vue'
 import StudioIcon from '../../ui/StudioIcon.vue'
 import { timelineEventTitle } from '../../features/timeline/timeline-workbench'
 import { categoryForSettingsSection } from '../services/settings-navigation'
-import { ref, toRefs } from 'vue'
-import { ArrowDownUp, Download, Upload } from '@lucide/vue'
+import { computed, ref, toRefs } from 'vue'
+import UiMenu from '../../ui/UiMenu.vue'
+import { ArrowDownUp } from '@lucide/vue'
+import { useWorkspace } from '../workspace-context'
 
-const props = defineProps({ scope: { type: Object, required: true } })
+const workspace = useWorkspace()
 const {
   active,
   activeSettingsCategory,
@@ -21,14 +24,9 @@ const {
   chapterOrderIssue,
   chapterPosition,
   chapterTitle,
-  chapterTrashEntries,
   chapterTrashOpen,
   chapterTreeQuery,
   chapters,
-  characterAtlasCards,
-  characterLinesError,
-  characterLinesLoaded,
-  characterLinesLoading,
   chooseForeshadow,
   current,
   eventPlacementLabel,
@@ -36,12 +34,10 @@ const {
   exportSelectedChapters,
   foreshadowLedger,
   foreshadowLedgerLoaded,
-  formatChapterTrashTime,
   ideas,
   importRecoveries,
   isTimelineEntryOpen,
   legacyLeafActivity,
-  loadTimelineVolume,
   loading,
   manualSourceCount,
   materialSection,
@@ -54,13 +50,14 @@ const {
   planningDraft,
   preparationMode,
   projects,
+  deleteOutlineVolume,
+  renameOutlineVolume,
   recoverDamagedPlanningDraft,
   recoverDamagedPromptProfile,
   recoveryBusyId,
   requestDeleteChapter,
   researchEventsIssue,
   researchSourcesIssue,
-  restoreDeletedChapter,
   resumeImportManifest,
   workspaceRecoveryBusy, workspaceRecoveryFeedback, recheckWorkspaceIssues,
   workspaceIssueDiagnostic, copyWorkspaceIssueDiagnostic,
@@ -69,47 +66,59 @@ const {
   selectChapter,
   selectSettingsSection,
   selectWorkspaceLeaf,
-  selectedCharacterLineId,
+  reorderSelectedChapter,
+  setChapterPlacement,
   selectedForeshadowId,
   selectedId,
-  selectedTimelineVolume,
   settingsSearch,
   settingsSearchResults,
   settingsSection,
   timeline,
   timelineEntryCount,
   timelineMode,
-  timelineVolumeCards,
   toggleTimelineEntry,
-  volumeLineRange,
   webSourceCount,
   workspaceBootstrapIssues,
   workspaceLeafTestId,
   worldMapDirty,
   worldMapView
-} = toRefs(props.scope)
-const transferMenu = ref(null)
+} = toRefs(workspace)
+
+async function createChapterInVolume(volume) {
+  await newChapter.value?.(volume)
+}
+
+async function placeChapter(chapter, volume) {
+  if (selectedId.value !== chapter.id) await selectChapter.value(chapter)
+  await setChapterPlacement.value(volume === null ? 'unassigned' : String(volume))
+}
+
+async function reorderChapter(chapter, position) {
+  if (selectedId.value !== chapter.id) await selectChapter.value(chapter)
+  await reorderSelectedChapter.value(String(position))
+}
 const exportDialog = ref(null)
-function positionTransferMenu(event) {
-  const bounds = event.currentTarget.getBoundingClientRect()
-  transferMenu.value.style.top = `${bounds.bottom + 6}px`
-  transferMenu.value.style.left = `${Math.max(8, Math.min(bounds.right - 264, window.innerWidth - 280))}px`
+const transferUiMenu = ref(null)
+const transferItems = computed(() => [
+  { key: 'inside-work-item', label: '导入文稿', icon: 'upload', description: '识别章节，勾选后新建或追加', testId: 'import-manuscript-in-book', disabled: busy.value },
+  { key: 'export', label: '批量导出', icon: 'download', description: '选择章节或整书 · TXT / Markdown', testId: 'export-manuscript-in-book', disabled: busy.value || !chapters.value.length || Boolean(chapterOrderIssue.value) }
+])
+function openTransferMenu(event) {
+  void transferUiMenu.value?.show({ kind: 'trigger', el: event.currentTarget })
 }
 function transfer(action) {
-  transferMenu.value.hidePopover()
   if (action === 'export') return exportDialog.value?.open()
   return openTxtImport.value(action)
 }
+const settingsSearchInput = ref(null)
+/** 外层从 label 换成 div 后，点击框内空白不再自动聚焦，这里补回“点框即定位输入框”。 */
+function focusSettingsSearch() { settingsSearchInput.value?.focus() }
 </script>
 
 <template>
   <aside class="explorer" :class="{ 'is-scrolling': explorerScrolling }" @scroll.passive="noteExplorerScroll">
-    <nav v-if="activeWorkspaceGroup.id === 'manuscript'" class="manuscript-view-nav" aria-label="书稿视图">
-      <button type="button" data-nav-leaf="chapters" :aria-current="active === 'desk' ? 'page' : undefined" @click="selectWorkspaceLeaf('chapters')">正文</button>
-      <button type="button" data-nav-leaf="review" :aria-current="active === 'review' ? 'page' : undefined" @click="selectWorkspaceLeaf('review')">审校</button>
-    </nav>
     <div
-      v-if="active === 'desk' && !chapterTrashOpen"
+      v-if="active === 'desk'"{
       class="chapter-explorer-tools"
       data-testid="chapter-explorer-tools"
     >
@@ -150,12 +159,8 @@ function transfer(action) {
       >
         <StudioIcon name="trash" :size="16" />
       </button>
-      <button class="chapter-new-compact" type="button" aria-label="导入或导出文稿" title="导入 / 导出" data-testid="chapter-transfer-toggle" popovertarget="chapter-transfer-menu" @click="positionTransferMenu"><ArrowDownUp :size="16" /></button>
-      <div ref="transferMenu" id="chapter-transfer-menu" class="chapter-transfer-menu" popover="auto" aria-label="文稿导入与导出">
-        <button type="button" data-testid="import-manuscript-in-book" :disabled="busy" @click="transfer('inside-work-item')"><Upload :size="16"/><span>导入文稿<small>识别章节，勾选后新建或追加</small></span></button>
-        <button type="button" data-testid="continue-manuscript-files" :disabled="busy" @click="transfer('create-from-files')"><Upload :size="16"/><span>从旧稿新建作品<small>添加多份正文、大纲和设定</small></span></button>
-        <button type="button" data-testid="export-manuscript-in-book" :disabled="busy || !chapters.length || Boolean(chapterOrderIssue)" @click="transfer('export')"><Download :size="16"/><span>批量导出<small>选择章节或整书 · TXT / Markdown</small></span></button>
-      </div>
+      <button class="chapter-new-compact" type="button" aria-label="导入或导出文稿" title="导入 / 导出" aria-haspopup="menu" data-testid="chapter-transfer-toggle" @click="openTransferMenu"><ArrowDownUp :size="16" /></button>
+      <UiMenu ref="transferUiMenu" :items="transferItems" aria-label="文稿导入与导出" @select="transfer" />
     </div>
     <div v-else-if="active === 'desk'" class="chapter-trash-toolbar" aria-label="章节回收站">
       <button type="button" data-testid="close-chapter-trash" @click="chapterTrashOpen = false">
@@ -341,6 +346,7 @@ function transfer(action) {
         v-model:query="chapterTreeQuery"
         external-search
         deletable
+        :order-locked="Boolean(chapterOrderIssue)"
         :chapters="chapters"
         :selected-id="selectedId"
         :selected-title="chapterTitle"
@@ -348,27 +354,16 @@ function transfer(action) {
         :placements="outlinePlanning.chapterPlacements"
         @select="selectChapter"
         @delete="requestDeleteChapter"
+        @rename-volume="renameOutlineVolume"
+        @delete-volume="deleteOutlineVolume"
+        @create-chapter-in-volume="createChapterInVolume"
+        @place-chapter="placeChapter"
+        @reorder-chapter="reorderChapter"
       />
-      <section v-else class="chapter-trash-list" aria-label="最近删除的章节" data-testid="chapter-trash-list">
-        <article v-for="item in chapterTrashEntries" :key="item.id" class="chapter-trash-item">
-          <span
-            ><small>原第 {{ item.position }} 章 · {{ item.word_count.toLocaleString() }} 字</small
-            ><b :title="item.title">{{ item.title }}</b
-            ><small>{{ formatChapterTrashTime(item.deletedAt) }} 删除</small></span
-          >
-          <button
-            type="button"
-            :aria-label="`恢复第 ${item.position} 章《${item.title}》`"
-            :disabled="busy || Boolean(chapterOrderIssue)"
-            @click="restoreDeletedChapter(item)"
-          >
-            <StudioIcon name="restore" :size="14" /><span>恢复</span>
-          </button>
-        </article>
-        <div v-if="!chapterTrashEntries.length" class="tree-empty rich">
-          <b>回收站是空的</b><span>最近删除的章节会保存在这里。</span>
-        </div>
-      </section>
+      <div v-else class="chapter-trash-sidebar-note" data-testid="chapter-trash-sidebar-note">
+        <StudioIcon name="trash" :size="16" />
+        <span><b>回收站工作台已打开</b><small>请在右侧查看章节详情或执行恢复。</small></span>
+      </div>
     </template>
 
     <template v-else-if="active === 'research'">
@@ -408,17 +403,15 @@ function transfer(action) {
 
     <template v-else-if="active === 'timeline'">
       <div class="tree-caption">
-        <span>故事脉络</span
-        ><b>{{
+        <span>{{ timelineMode === 'archive' ? '档案馆' : '故事脉络' }}</span
+        ><b v-if="timelineMode !== 'archive'">{{
           timelineMode === 'map'
             ? (worldMapView?.events.length ?? '—')
             : timelineMode === 'events'
               ? timelineEntryCount
-              : timelineMode === 'characters'
-                ? characterAtlasCards.length
-                : timelineMode === 'foreshadows'
-                  ? foreshadowLedger.foreshadows.length
-                  : timelineVolumeCards.length
+              : timelineMode === 'foreshadows'
+                ? foreshadowLedger.foreshadows.length
+                : ''
         }}</b>
       </div>
       <template v-if="timelineMode === 'map'">
@@ -461,29 +454,8 @@ function transfer(action) {
           还没有正式事件或直接纪事
         </div>
       </template>
-      <template v-else-if="timelineMode === 'characters'">
-        <button
-          v-for="line in characterAtlasCards"
-          :key="line.characterId"
-          class="tree-item timeline-character-tree"
-          type="button"
-          :class="{ selected: selectedCharacterLineId === line.characterId }"
-          data-testid="timeline-character-line"
-          @click="selectedCharacterLineId = line.characterId"
-        >
-          <span class="file-glyph">人</span
-          ><span
-            ><b>{{ line.name }}</b
-            ><small
-              >{{ line.points.length }} 个状态节点 · 至第 {{ line.points.at(-1)?.chapterPosition || '—' }} 章</small
-            ></span
-          >
-        </button>
-        <div v-if="characterLinesError" class="tree-empty rich" role="status">人物记录读取失败，请在右侧重试。</div>
-        <div v-else-if="characterLinesLoading" class="tree-empty">正在读取人物记录…</div>
-        <div v-else-if="characterLinesLoaded && !characterAtlasCards.length" class="tree-empty rich">
-          所选章节范围还没有人物记录。确认人物事实后，这里会按章节形成轨迹。
-        </div>
+      <template v-else-if="timelineMode === 'archive'">
+        <div class="tree-empty rich">人物、地点、物品、组织与关系档案及资源账本，请在右侧档案馆查看。</div>
       </template>
       <template v-else-if="timelineMode === 'foreshadows'">
         <button
@@ -512,58 +484,6 @@ function transfer(action) {
         </div>
         <div v-else-if="!foreshadowLedgerLoaded" class="tree-empty">正在整理伏笔账本…</div>
       </template>
-      <template v-else>
-        <button
-          v-for="volume in timelineVolumeCards"
-          :key="volume.volume"
-          class="tree-item timeline-volume-tree"
-          type="button"
-          :class="{ selected: selectedTimelineVolume === volume.volume }"
-          data-testid="timeline-volume-line"
-          @click="loadTimelineVolume(volume.volume)"
-        >
-          <span class="file-glyph">{{ volume.volume }}</span
-          ><span
-            ><b>{{ volume.title }}</b
-            ><small>{{ volumeLineRange(volume) }} · {{ volume.eventCount }} 项事件</small></span
-          >
-        </button>
-        <div v-if="!timelineVolumeCards.length" class="tree-empty rich">尚未建立篇卷。请先在“谋篇”中建立卷目录。</div>
-      </template>
-    </template>
-
-    <template v-else-if="active === 'preparation' && activeWorkspaceLeaf?.id === 'preparation'">
-      <div class="tree-caption"><span>创作筹备</span><b>候选</b></div>
-      <button
-        class="tree-item"
-        :class="{ selected: preparationMode === 'automatic' }"
-        type="button"
-        data-testid="preparation-automatic"
-        @click="preparationMode = 'automatic'"
-      >
-        <span class="file-glyph">谋</span><span><b>自动筹备</b><small>从定义与素材生成可编辑候选</small></span>
-      </button>
-      <button
-        class="tree-item"
-        :class="{ selected: preparationMode === 'continuation' }"
-        type="button"
-        data-testid="preparation-continuation"
-        @click="preparationMode = 'continuation'"
-      >
-        <span class="file-glyph">续</span><span><b>旧稿接续</b><small>核对导入文稿与原文证据</small></span>
-      </button>
-      <div class="preparation-order-note">
-        <b>这里不直接改正式内容</b><span>采用候选后，仍需前往“设定”或“谋篇”复核确认。</span>
-      </div>
-    </template>
-
-    <template v-else-if="activeWorkspaceLeaf?.id === 'chapter-skeleton'">
-      <div class="tree-caption">
-        <span>全书结构候选</span><b>{{ planningDraft?.chapterSkeleton?.chapters.length || 0 }} 章</b>
-      </div>
-      <div class="workspace-leaf-summary">
-        <span class="file-glyph">骨</span><span><b>全书章节安排</b><small>按卷安排每章核心事件与停点</small></span>
-      </div>
     </template>
 
     <template v-else-if="['world', 'realms', 'system'].includes(active)"></template>
@@ -578,8 +498,9 @@ function transfer(action) {
       />
     </template>
     <template v-else-if="activeWorkspaceGroup.id === 'settings'">
-      <label class="settings-search"
+      <div class="settings-search" role="search" @click="focusSettingsSearch"
         ><StudioIcon name="search" :size="15" /><input
+          ref="settingsSearchInput"
           v-assist-field="{
             id: 'AppShell.settingsSearch',
             read: () => settingsSearch,
@@ -597,35 +518,32 @@ function transfer(action) {
           @click="settingsSearch = ''"
         >
           <StudioIcon name="close" :size="13" /></button
-      ></label>
-      <div class="settings-category-heading">
-        <span>{{ settingsSearch ? '搜索结果' : activeSettingsCategory.label }}</span
-        ><small>{{
-          settingsSearch ? `找到 ${settingsSearchResults.length} 项设置` : activeSettingsCategory.description
-        }}</small>
-      </div>
-      <div class="settings-nav-group settings-category-sections">
-        <button
-          v-for="item in settingsSearchResults"
-          :key="item.id"
-          class="tree-item"
-          :class="{ selected: settingsSection === item.id }"
-          type="button"
-          :data-testid="`settings-nav-${item.id}`"
-          @click="selectSettingsSection(item.id)"
-        >
-          <span class="file-glyph">{{ item.mark }}</span
-          ><span
-            ><b>{{ item.label }}</b
-            ><small v-if="settingsSearch"
-              >{{ categoryForSettingsSection(item.id).label }} · {{ item.description }}</small
-            ><small v-else>{{ item.description }}</small></span
+      ></div>
+      <template v-if="settingsSearch">
+        <div class="settings-category-heading">
+          <span>搜索结果</span><small>找到 {{ settingsSearchResults.length }} 项设置</small>
+        </div>
+        <div class="settings-nav-group settings-category-sections">
+          <button
+            v-for="item in settingsSearchResults"
+            :key="item.id"
+            class="tree-item"
+            :class="{ selected: settingsSection === item.id }"
+            type="button"
+            :data-testid="`settings-nav-${item.id}`"
+            @click="selectSettingsSection(item.id)"
           >
-        </button>
-        <p v-if="settingsSearch && !settingsSearchResults.length" class="settings-search-empty">
-          没有找到相关设置。试试“模型”“备份”或“字体”。
-        </p>
-      </div>
+            <span class="file-glyph">{{ item.mark }}</span
+            ><span
+              ><b>{{ item.label }}</b
+              ><small>{{ categoryForSettingsSection(item.id).label }} · {{ item.description }}</small></span
+            >
+          </button>
+          <p v-if="!settingsSearchResults.length" class="settings-search-empty">
+            没有找到相关设置。试试“模型”“备份”或“字体”。
+          </p>
+        </div>
+      </template>
       <details class="settings-material-note"><summary>人物与世界在哪里？</summary><p>在“设定”中管理人物、地点与世界规则。</p></details>
     </template>
     <ManuscriptExportDialog ref="exportDialog" :work-item="current" :chapters="chapters" :selected-id="selectedId" :volumes="outlinePlanning.volumes" :placements="outlinePlanning.chapterPlacements" :blocked="busy || Boolean(chapterOrderIssue)" :export-selection="exportSelectedChapters" />
@@ -634,14 +552,12 @@ function transfer(action) {
 
 <style scoped>
 .workspace-recovery-feedback { margin: 10px; padding: 10px; border: 1px solid var(--jade); color: var(--ink); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.chapter-trash-sidebar-note { display: flex; gap: 9px; align-items: flex-start; margin: 20px 14px; padding: 14px 12px; border: 1px solid var(--line); background: var(--surface-muted); color: var(--jade-deep); }
+.chapter-trash-sidebar-note span { display: grid; gap: 3px; min-width: 0; }
+.chapter-trash-sidebar-note b { font-size: 12px; font-weight: 600; }
+.chapter-trash-sidebar-note small { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .workspace-recovery-actions { display: grid; gap: 8px; margin-block: 10px; }
 .workspace-recovery-actions .workspace-recovery-secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .workspace-recovery-diagnostic { color: var(--muted); font-size: 12px; }
 .workspace-recovery-diagnostic pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.chapter-transfer-menu { position:fixed; inset:auto; margin:0; width:264px; max-width:calc(100vw - 16px); padding:6px; border:1px solid var(--line); border-radius:4px; background:var(--surface); color:var(--ink); box-shadow:0 8px 24px #0004; }
-.chapter-transfer-menu button { display:flex; align-items:center; gap:10px; width:100%; padding:10px; border:0; background:transparent; color:var(--ink); text-align:left; font:500 13px/1.4 var(--sans); cursor:pointer; }
-.chapter-transfer-menu button:hover { background:var(--surface-muted); }
-.chapter-transfer-menu button:disabled { opacity:.5; cursor:default; }
-.chapter-transfer-menu button:focus-visible { outline:2px solid var(--jade); outline-offset:-2px; }
-.chapter-transfer-menu small { display:block; margin-top:3px; color:var(--muted); font-size:11px; }
 </style>

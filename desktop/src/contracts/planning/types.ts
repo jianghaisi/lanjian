@@ -4,14 +4,16 @@ import type { ChapterContractVersionRef } from '../assistant/types'
 import type { CharacterStateView } from '../characters/types'
 import type { CheatSystemData, FoundationData, PowerSystemData } from '../worldbuilding/types'
 
+export const ideaTargetTypes = ['character', 'location', 'item', 'organization', 'world_rule', 'event', 'outline'] as const
+/** 与 main/core/ports 的 WorkspaceIdeaTargetType 保持一致；只影响分组与提升通道。 */
+export type IdeaTargetType = (typeof ideaTargetTypes)[number]
+/** 便签可提升成的正式目标：设定类实体或全书总纲。 */
 export type IdeaView = {
   generationSource?: { taskId: string; optionIndex: number }
   id: string
   title: string
   content: string
-  status: 'candidate' | 'approved' | 'archived'
-  promotedToType: 'world_rule' | 'summary' | null
-  promotedToId: string | null
+  targetType: IdeaTargetType | null
   createdAt: string
   updatedAt: string
 }
@@ -24,10 +26,18 @@ export type IdeaGenerationInput = {
   instruction: string
 }
 
+export type VolumeGenerationJob = {
+  id: string; workItemId: string; proposalId: string
+  status: 'running' | 'completed' | 'cancelled' | 'failed'
+  orders: number[]; completed: number[]; skipped: number[]; current: number | null; error?: string
+  /** 当前正在生成卷的只读流式预览；换卷或任务结束时清空，不进入持久化。 */
+  preview?: { transport: 'stream' | 'staged'; streamUnavailable: boolean; message: string; content: string } | null
+}
+
 export type PlanningOutlineSource = {
   projectFingerprint: string
   key: string
-  kind: 'summary' | 'volume' | 'stage' | 'chapter'
+  kind: 'summary' | 'volume' | 'chapter'
   title: string
   content: string
   revision: string
@@ -66,14 +76,12 @@ export type OutlineExpansionAdoptionResult = { keys: string[]; mirrorPending: bo
 
 export type OutlineExpansionProposal = {
   creativePolicy?: CreativePolicyRecord[]
-  methodVersion?: 'story-v1' | 'story-v2-direct-chapter'
+  methodVersion?: 'story-v1'
   id: string
   createdAt: string
   source: PlanningOutlineSource
   sourceStale: boolean
-  childType: 'volume' | 'stage' | 'chapter'
-  /** Exact direct children seen when a volume was split into another chapter batch. */
-  siblingRevisions?: Array<{ key: string; revision: string }>
+  childType: 'volume' | 'chapter'
   children: Array<{
     title: string
     content: string
@@ -103,7 +111,7 @@ export type IdeaSaveInput = {
   id?: string
   title: string
   content: string
-  status?: IdeaView['status']
+  targetType?: IdeaTargetType | null
 }
 
 export type OutlineMirrorRecoveryPreview = {
@@ -123,28 +131,18 @@ export type OutlineMirrorRecoveryResult = {
 
 export type OutlineVolume = number | 'total'
 
-export type VolumeOutline = { volume: number; title: string; content: string }
-
-export type StageOutline = {
-  stage: number
-  volume: number
-  title: string
-  content: string
-  chapterIds: number[]
-  mirrorStatus?: 'pending' | 'synced' | 'conflict' | 'failed'
-}
+export type VolumeOutline = { volume: number; title: string; content: string; currentVersionId?: string }
 
 export type ChapterOutlineEntry = {
   chapterId: number
   title: string
   revision: string
   volume: number | null
-  stage: number | null
   hasManuscript: boolean
   mirrorStatus: 'pending' | 'synced' | 'conflict' | 'failed'
 }
 
-export type PlannedChapterOutline = ChapterOutlineEntry & { content: string }
+export type PlannedChapterOutline = ChapterOutlineEntry & { content: string; currentVersionId?: string }
 
 export type PlannedChapterOutlineUpdate = {
   chapterId: number
@@ -158,13 +156,12 @@ export type PlannedChapterStartInput = { chapterId: number; expectedRevision: st
 export type PlannedChapterStartResult = { chapter: Chapter; created: boolean; mirrorPending: boolean }
 
 export type OutlineList = {
-  total: { content: string } | null
+  total: { content: string; currentVersionId?: string } | null
   volumes: VolumeOutline[]
-  stages?: StageOutline[]
   chapterOutlines?: ChapterOutlineEntry[]
 }
 
-export type OutlineDocument = { volume?: number; content: string }
+export type OutlineDocument = { volume?: number; title?: string; content: string; currentVersionId?: string }
 
 export type OutlineUpdateResult = {
   success: true
@@ -177,14 +174,10 @@ export type OutlineUpdateResult = {
 export type ChapterOutlineDocument = {
   chapterId: number
   content: string
+  title?: string
+  currentVersionId?: string
   storageMode?: 'files' | 'sqlite'
   mirrorStatus?: 'pending' | 'synced' | 'conflict' | 'failed'
-}
-
-export type StageOutlineUpdateResult = {
-  success: true
-  stage: StageOutline
-  storageMode: 'sqlite'
 }
 
 export type OutlineReviewIssue = {
@@ -264,6 +257,20 @@ export type OutlinePlanningVolume = {
   approval: PlanningOutlineApproval
 }
 
+/** 谋篇目录的回收站记录：只做可逆隐藏，磁盘上的大纲文件保持原样。 */
+export type DeletedOutlineVolume = {
+  volume: number
+  title: string
+  deletedAt: string
+}
+
+export type DeletedPlannedChapter = {
+  chapterId: number
+  volume: number | null
+  title: string
+  deletedAt: string
+}
+
 export type OutlinePlanningStatus = {
   totalRevision: number
   totalOutlineExists: boolean
@@ -275,12 +282,12 @@ export type OutlinePlanningStatus = {
   volumes: OutlinePlanningVolume[]
   chapterPlacements: Array<{ chapterId: number; volume: number }>
   eventChapterPlacements: Array<{ eventId: string; chapterId: number }>
+  deletedVolumes: DeletedOutlineVolume[]
+  deletedPlannedChapters: DeletedPlannedChapter[]
   chapter?: ChapterOutlinePlanningStatus
 }
 
 export type PlanningStage = 'blueprint' | 'totalOutline' | 'volumePlan'
-
-export type PlanningChapterSkeletonStage = 'chapterSkeleton'
 
 export type PlanningChapterDetailStage = 'chapterDetail'
 
@@ -309,6 +316,8 @@ export type PlanningTotalOutlineProposal = {
 
 export type PlanningVolumeProposal = {
   storyContent?: string
+  /** Legacy flag accepted while reading old planning drafts. */
+  outlinePending?: true
   order: number
   title: string
   goal: string
@@ -316,104 +325,21 @@ export type PlanningVolumeProposal = {
   ending: string
 }
 
-export type PlanningChapterSkeletonEntry = {
-  chapter: number
-  volume: number
-  volumeChapter: number
-  title: string
-  coreEvent: string
-  characters: string[]
-  location: string
-  result: string
-}
-
-export type PlanningChapterSkeletonProposal = {
-  creativePolicy?: CreativePolicyRecord[]
-  generatedAt: string
-  basedOn: {
-    totalOutlineFingerprint: string
-    volumePlanFingerprint: string
-  }
-  targetWordsPerChapter: number
-  chapters: PlanningChapterSkeletonEntry[]
-}
-
-export type PlanningChapterSkeletonStatus = {
-  exists: boolean
-  stale: boolean
-  chapterCount: number
-  volumeCount: number
-  reason?: string
-}
-
-export type FormalSkeletonView = {
-  volume: number
-  fingerprint: string
-  canAdopt: boolean
-  reason: string
-  entries: Array<{
-    chapter: number
-    title: string
-    revision: string | null
-    status: 'untracked' | 'current' | 'stale' | 'changed'
-    reasons: string[]
-  }>
-  affectedChapterIds: number[]
-}
-
-export type FormalSkeletonPreview = FormalSkeletonView & { token: string; proposalId: string }
-
-export type ChapterEventReference = {
-  id: string
-  replaceable?: boolean
-  version: string | null
-  phase: 'planned' | 'realized' | 'deviated' | 'legacy-unknown'
+export type PlanningPlannedEvent = {
+  title?: string
   time: string
   characters: string[]
   location: string
   event: string
-  result: string | null
-}
-
-export type ChapterEventRefinementSource = { eventId: string; eventVersionId: string }
-export type ChapterEventDraft = { time: string; characters: string[]; location: string; event: string; result: string; refines?: ChapterEventRefinementSource; replaces?: ChapterEventRefinementSource }
-export type ChapterEventReplacementImpact = { chapterIds: number[]; skeletonChapterIds: number[] }
-export type ChapterEventAdoptionPreview = {
-  token: string; operationId: string; proposalId: string; chapterId: number
-  event: ChapterEventDraft; chapterContent: string; replacesChapter: boolean; existingEventCount: number
-  events?: ChapterEventDraft[]
-  replacementImpact?: ChapterEventReplacementImpact
-}
-export type ChapterEventAdoptionResult = {
-  chapterId: number; eventId: string; eventVersionId: string
-  mirrorsPending: boolean; candidateReceiptPending: boolean
-  events?: Array<{ eventId: string; eventVersionId: string }>
-}
-
-/** Informational comparison only; this fingerprint is never an adoption grant. */
-export type ChapterEventPreview = {
-  workItemId: string
-  proposalId: string
-  chapterId: number
-  fingerprint: string
-  freshness: 'current' | 'stale' | 'untracked'
-  candidate: {
-    title: string
-    time: null
-    characters: string[]
-    location: string
-    coreEvent: string
-    plannedResult: string
-    entryState: string
-    beats: string[]
-    exitState: string
-  }
-  formalEvents: ChapterEventReference[]
-  findings: Array<{ code: 'TIME_UNSPECIFIED' | 'SOURCE_CHANGED' | 'UNTRACKED_CANDIDATE' | 'SEMANTIC_REVIEW_REQUIRED'; message: string }>
+  result?: string
+  /** 随章纲生成的写作计划，不表示正文中已经发生。 */
+  phase: 'planned'
 }
 
 export type PlanningChapterDetailEntry = {
   storyContent?: string
+  /** 与本章章纲同次生成；保存章纲后在纪事中按章节展示，不复制为另一套事件。 */
+  plannedEvents?: PlanningPlannedEvent[]
   chapter: number
   volume: number
   volumeChapter: number
@@ -433,7 +359,11 @@ export type PlanningChapterDetailVolumeProposal = {
   creativePolicy?: CreativePolicyRecord[]
   volume: number
   generatedAt: string
-  basedOn: { totalOutlineFingerprint: string; volumeOutlineFingerprint: string; skeletonFingerprint: string; formalSkeletonFingerprint?: string }
+  basedOn: {
+    totalOutlineFingerprint: string
+    volumeOutlineFingerprint: string
+    bookProfileFingerprint?: string
+  }
   chapters: PlanningChapterDetailEntry[]
 }
 
@@ -510,7 +440,6 @@ export type PlanningPackageProposal = {
   blueprint: PlanningBlueprintProposal
   totalOutline: PlanningTotalOutlineProposal
   volumes: PlanningVolumeProposal[]
-  chapterSkeleton?: PlanningChapterSkeletonProposal
   chapterDetails?: PlanningChapterDetailVolumeProposal[]
   adoption?: {
     totalOutline?: PlanningTotalOutlineAdoption
@@ -589,7 +518,7 @@ export type PlanningChapterDetailAdoptionPreview = {
   changes: boolean
   current: { exists: boolean; excerpt: string; characterCount: number; confirmed: boolean }
   candidate: { title: string; excerpt: string; characterCount: number; beatCount: number }
-  affected: { confirmation: boolean; formalEvents: number }
+  affected: { confirmation: boolean }
 }
 
 export type PlanningChapterDetailAdoptionResult = {
@@ -624,7 +553,7 @@ export type PlanningWorldSeedPreview = {
   changes: boolean
   current: { exists: boolean; excerpt: string; characterCount: number }
   candidate: { excerpt: string; characterCount: number }
-  preserved: { sourceNotes: boolean; useRealms: boolean; useSystem: boolean }
+  preserved: { useRealms: boolean; useSystem: boolean }
 }
 
 export type PlanningWorldSeedResult = {
@@ -662,40 +591,40 @@ export type PlanningCheatSystemResult = {
   cheatSystem: CheatSystemData
 }
 
+export type PlanningGenerationPreview = {
+  operationId: string
+  workItemId: string
+  kind: 'text' | 'named-items' | 'structured'
+  transport: 'stream' | 'staged'
+  streamUnavailable: boolean
+  phase: 'preparing' | 'generating' | 'parsing'
+  message: string
+  content: string
+}
+
 export type PlanningJob = {
-  recovery?: { saved: boolean; action: 'review' | 'stage' | 'save' | 'none' }
   rawResult?: string
+  /** Process-local only; never a planning candidate or formal outline. */
+  preview?: PlanningGenerationPreview
   id: string
   workItemId: string
   status: PlanningJobStatus
   stage: PlanningStage
   progress: {
     completed: number
-    total: 3
+    total: number
     message: string
   }
   startedAt: string
   completedAt?: string
   proposal?: PlanningPackageProposal
-  error?: { code: 'GENERATION_FAILED'; message: string; stage: PlanningStage }
-}
-
-export type PlanningChapterSkeletonJob = {
-  rawResult?: string
-  id: string
-  workItemId: string
-  proposalId: string
-  status: PlanningJobStatus
-  stage: PlanningChapterSkeletonStage
-  progress: { completed: number; total: number; message: string }
-  startedAt: string
-  completedAt?: string
-  proposal?: PlanningPackageProposal
-  error?: { code: 'GENERATION_FAILED'; message: string; stage: PlanningChapterSkeletonStage }
+  error?: { code: 'GENERATION_FAILED' | 'PLANNING_TIMEOUT'; message: string; stage: PlanningStage }
 }
 
 export type PlanningChapterDetailJob = {
   rawResult?: string
+  /** Process-local only; never a planning candidate or formal outline. */
+  preview?: PlanningGenerationPreview
   id: string
   workItemId: string
   proposalId: string
@@ -706,6 +635,8 @@ export type PlanningChapterDetailJob = {
   startedAt: string
   completedAt?: string
   proposal?: PlanningPackageProposal
+  /** 复核未通过原因；写入正式章纲时作为“待复核”首行。 */
+  reviewNote?: string
   error?: { code: 'GENERATION_FAILED'; message: string; stage: PlanningChapterDetailStage }
 }
 

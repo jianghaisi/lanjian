@@ -47,7 +47,7 @@ for (const protocol of ['anthropic-native', 'openai-responses'] as const) {
     const body = h.sent[0].body
     assert.equal(body.temperature, undefined); assert.equal(body.top_p, undefined); assert.equal(body.reasoning_effort, undefined)
     if (protocol === 'anthropic-native') { assert.deepEqual(body.output_config, { effort: 'high' }); assert.equal(body.max_tokens, 32768); assert.equal((h.sent[0].init.headers as any)['x-api-key'], 'synthetic-key'); assert.equal(body.max_output_tokens, undefined) }
-    else { assert.deepEqual(body.reasoning, { effort: 'high' }); assert.equal(body.store, false); assert.equal(body.max_output_tokens, 32768); assert.equal(body.messages, undefined) }
+    else { assert.deepEqual(body.reasoning, { effort: 'high' }); assert.equal(body.store, false); assert.equal(body.max_output_tokens, undefined); assert.equal(body.messages, undefined) }
     h.c.profile.parameterPolicy = { version: 2, mode: 'custom', overrides: { maxTokens: 512 } }
     await frozen.complete('仍使用冻结快照')
     assert.deepEqual(h.sent[1].body, { ...body, ...(protocol === 'anthropic-native' ? { messages: [{ role: 'user', content: '仍使用冻结快照' }] } : { input: [{ role: 'user', content: '仍使用冻结快照' }] }) })

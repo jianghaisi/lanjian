@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-const props = defineProps<{ narrow: boolean; open: boolean; label: string; id: string }>()
+const props = defineProps<{ dock?: HTMLElement | null; narrow: boolean; open: boolean; label: string; id: string }>()
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement | null>(null)
 let trigger: HTMLElement | null = null, generation = 0
-watch(() => [props.narrow, props.open], async () => {
+watch(() => [props.narrow, props.open, props.dock], async () => {
   const ticket = ++generation
   await nextTick()
   if (ticket !== generation || !panel.value) return
-  if (props.narrow && props.open && !panel.value.open) {
+  if (!props.dock && props.narrow && props.open && !panel.value.open) {
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     panel.value.showModal()
-  } else if ((!props.narrow || !props.open) && panel.value.open) {
+  } else if ((props.dock || !props.narrow || !props.open) && panel.value.open) {
     panel.value.close()
     if (trigger?.isConnected && !trigger.closest('[inert]')) trigger.focus({ preventScroll: true })
   }
@@ -23,5 +23,5 @@ onBeforeUnmount(() => { generation++; panel.value?.close() })
     <header class="hosted-panel-heading"><h2>{{ label }}</h2><button type="button" :aria-label="'关闭' + label" @click="emit('close')">关闭</button></header>
   </dialog>
   <!-- Teleport moves the existing controls. Their drafts and selection are not remounted. -->
-  <Teleport :to="panel || 'body'" :disabled="!narrow || !panel"><slot /></Teleport>
+  <Teleport :to="dock || panel || 'body'" :disabled="!dock && (!narrow || !panel)"><slot /></Teleport>
 </template>

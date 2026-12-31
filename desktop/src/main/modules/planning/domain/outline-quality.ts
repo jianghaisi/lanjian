@@ -39,8 +39,8 @@ export function auditPlanningOutline(input: PlanningOutlineAuditInput): {
     issues.push({
       code: 'OUTLINE_EMPTY',
       level: 'warning',
-      message: input.scope === 'total' ? '总纲尚未写下故事主线。' : '本卷还没有阶段大纲。',
-      suggestion: input.scope === 'total' ? '从开始到结束讲清故事及事件怎样互相引出。' : '展开本卷事件的行动、回应、过程与阶段结果。'
+      message: input.scope === 'total' ? '总纲尚未写下故事主线。' : '本卷卷纲还没有内容。',
+      suggestion: input.scope === 'total' ? '从开始到结束讲清故事及事件怎样互相引出。' : '展开本卷事件的行动、回应、过程与卷末结果。'
     })
   } else if (characterCount < (input.scope === 'total' ? 80 : 50)) {
     issues.push({

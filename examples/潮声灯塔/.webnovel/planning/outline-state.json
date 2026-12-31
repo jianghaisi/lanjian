@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "total": {
+    "revision": 1,
+    "hash": "f7fbcca84b4525180f915523dd1f09cf45d2154ee82c8f44fbc12430da977e33",
+    "updatedAt": "2026-12-31T05:02:25.178Z"
+  },
+  "assignments": [],
+  "volumes": [
+    {
+      "volume": 1,
+      "title": "雾港旧信",
+      "eventIds": [],
+      "revision": 1,
+      "outlineHash": "e73b471408eb6baa622f773a092cc5f8f70deb0f1e8d5eaf971901f24c740c18",
+      "createdAt": "2026-12-31T05:02:25.286Z",
+      "updatedAt": "2026-12-31T05:02:25.525Z"
+    },
+    {
+      "volume": 2,
+      "title": "白礁回响",
+      "eventIds": [],
+      "revision": 1,
+      "outlineHash": "c7e9955d3afda1ed95daa65a60ca8bc7b3dbcca5b6d4b5d8ac7844ebd0a0f6aa",
+      "createdAt": "2026-12-31T05:02:25.644Z",
+      "updatedAt": "2026-12-31T05:02:25.866Z"
+    }
+  ],
+  "chapterPlacements": [
+    {
+      "chapterId": 1,
+      "volume": 1,
+      "assignedAt": "2026-12-31T05:02:26.452Z",
+      "updatedAt": "2026-12-31T05:02:26.452Z"
+    },
+    {
+      "chapterId": 2,
+      "volume": 1,
+      "assignedAt": "2026-12-31T05:02:26.760Z",
+      "updatedAt": "2026-12-31T05:02:26.760Z"
+    },
+    {
+      "chapterId": 3,
+      "volume": 1,
+      "assignedAt": "2026-12-31T05:02:27.083Z",
+      "updatedAt": "2026-12-31T05:02:27.083Z"
+    }
+  ],
+  "manuscriptStarts": [],
+  "eventChapterPlacements": [],
+  "chapters": [
+    {
+      "chapterId": 1,
+      "volume": 1,
+      "basedOnVolumeRevision": 1,
+      "basedOnTotalRevision": 1,
+      "sources": {
+        "total": "f7fbcca84b4525180f915523dd1f09cf45d2154ee82c8f44fbc12430da977e33",
+        "volume": 1,
+        "volumeHash": "3c9de8b7109f95b0aa01c088f0ce5d1ecedd276e6f9e63a97251ef271d7f9a7b",
+        "events": []
+      },
+      "outlineHash": "6121930cd7acba3ae147fd8ae1a37172151503132187653d0082fecdfcae9f11",
+      "savedAt": "2026-12-31T05:02:27.693Z"
+    },
+    {
+      "chapterId": 2,
+      "volume": 1,
+      "basedOnVolumeRevision": 1,
+      "basedOnTotalRevision": 1,
+      "sources": {
+        "total": "f7fbcca84b4525180f915523dd1f09cf45d2154ee82c8f44fbc12430da977e33",
+        "volume": 1,
+        "volumeHash": "3c9de8b7109f95b0aa01c088f0ce5d1ecedd276e6f9e63a97251ef271d7f9a7b",
+        "events": []
+      },
+      "outlineHash": "71ef9fc38082e82b26c3caaabde543cb1c0ff95d7468c464a6d6d5aa54d28dad",
+      "savedAt": "2026-12-31T05:02:27.916Z"
+    },
+    {
+      "chapterId": 3,
+      "volume": 1,
+      "basedOnVolumeRevision": 1,
+      "basedOnTotalRevision": 1,
+      "sources": {
+        "total": "f7fbcca84b4525180f915523dd1f09cf45d2154ee82c8f44fbc12430da977e33",
+        "volume": 1,
+        "volumeHash": "3c9de8b7109f95b0aa01c088f0ce5d1ecedd276e6f9e63a97251ef271d7f9a7b",
+        "events": []
+      },
+      "outlineHash": "6ce3fb415320cf6b6af759f2c53621b19038380f443faa19eaf6c3e5ba570286",
+      "savedAt": "2026-12-31T05:02:28.140Z"
+    }
+  ],
+  "chapterConfirmations": [],
+  "outlineReviewAcknowledgements": [],
+  "planningConfirmations": [],
+  "deletedVolumes": [],
+  "deletedPlannedChapters": [],
+  "unplacedChapterIds": []
+}

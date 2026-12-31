@@ -91,6 +91,7 @@ try {
   let current = (await page.evaluate(() => window.novelDesktop.groupChat.list())).find(session => session.id !== original.id && session.book?.id === state.project.id)
   assert.deepEqual(current.team, team); assert.equal(requests.length, 0)
   await page.getByRole('button', { name: '资料协调成员设置', exact: true }).click(); await page.getByRole('heading', { name: '资料协调', exact: true }).waitFor(); assert.ok((await page.getByRole('region', { name: '成员设置', exact: true }).textContent()).includes(team.members[0].responsibility)); await page.getByRole('button', { name: '关闭成员设置', exact: true }).click()
+  await page.locator('.group-member-row').filter({ hasText: '资料协调' }).click({ button: 'right' }); await page.getByTestId('group-member-menu-settings').click(); await page.getByRole('heading', { name: '资料协调', exact: true }).waitFor(); await page.getByRole('button', { name: '关闭成员设置', exact: true }).click()
   await page.screenshot({ path: join(evidence, 'three-members.png') })
   mark('Actual Electron UI derives, edits, builds, installs, grants and selects a three-member team; existing discussion keeps seven and explicit new discussion/settings use the original plugin metadata without inference')
   await page.locator('.group-composer textarea').fill('只核对成员职责与权限，不生成正文。'); await page.getByTestId('group-send').click(); current = await waitIdle(current.id, '只核对成员职责与权限，不生成正文。')

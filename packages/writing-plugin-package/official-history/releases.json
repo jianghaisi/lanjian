@@ -96,6 +96,18 @@
       "pluginId": "lanjian.official.story-planning",
       "version": "1.7.0",
       "digest": "c422de579867a134b521884fb17a8c9082e2c00f2dbd361f27e9bab1c7815b44"
+    },
+    {
+      "directory": "story-planning/1.8.0",
+      "pluginId": "lanjian.official.story-planning",
+      "version": "1.8.0",
+      "digest": "c411f1e6ec2024fce6c4ef1601bb5c047f25a72056dcbd828fabd8c587b61ee2"
+    },
+    {
+      "directory": "story-planning/1.9.0",
+      "pluginId": "lanjian.official.story-planning",
+      "version": "1.9.0",
+      "digest": "d623cb6f937183f2ee372e07e5da41eaea2b237fa4c8645ac031d7a89021d9f8"
     }
   ],
   "sets": [
@@ -337,6 +349,40 @@
         "pluginId": "lanjian.official.story-planning",
         "version": "1.7.0",
         "digest": "c422de579867a134b521884fb17a8c9082e2c00f2dbd361f27e9bab1c7815b44"
+      }
+    ],
+    [
+      {
+        "pluginId": "lanjian.official.creative-team",
+        "version": "1.2.0",
+        "digest": "e9d22bccd52a921b23190d81d9128055e70fa96ea2be646b16477560098607ae"
+      },
+      {
+        "pluginId": "lanjian.official.creative-writing",
+        "version": "1.4.0",
+        "digest": "82ff0cd143e3a9b987af2a29be9515162c2521bfb25e337a06662b80ca49bd21"
+      },
+      {
+        "pluginId": "lanjian.official.story-planning",
+        "version": "1.8.0",
+        "digest": "c411f1e6ec2024fce6c4ef1601bb5c047f25a72056dcbd828fabd8c587b61ee2"
+      }
+    ],
+    [
+      {
+        "pluginId": "lanjian.official.creative-team",
+        "version": "1.2.0",
+        "digest": "e9d22bccd52a921b23190d81d9128055e70fa96ea2be646b16477560098607ae"
+      },
+      {
+        "pluginId": "lanjian.official.creative-writing",
+        "version": "1.4.0",
+        "digest": "82ff0cd143e3a9b987af2a29be9515162c2521bfb25e337a06662b80ca49bd21"
+      },
+      {
+        "pluginId": "lanjian.official.story-planning",
+        "version": "1.9.0",
+        "digest": "d623cb6f937183f2ee372e07e5da41eaea2b237fa4c8645ac031d7a89021d9f8"
       }
     ]
   ]

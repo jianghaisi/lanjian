@@ -13,7 +13,7 @@ function fixture() {
     current, selectedId, active: ref('desk'), sessionFields: { profile }, workspaceOpening: opening,
     modelSettingsDirty: ref(false), projectLibraryRefreshGeneration: 0, projectsLoaded: ref(true), projects: ref(books), continueProjectId: ref('A'),
     desktop: { projects: { switch: async () => {}, list: async () => ({ projects: books }), migrationPreview: async () => null }, modelConnections: { leaveBook: async () => {} } },
-    chapters: ref([]), workspaceLoadError: ref(''), migrationPreview: ref(null), selectedVolume: ref(null), volumeOutline: ref(''), stageOutlines: ref([]), selectedStage: ref(null), stageTitle: ref(''), stageOutline: ref(''), lastSavedStageTitle: ref(''), lastSavedStageOutline: ref(''), stageDraftTitle: ref(''),
+    chapters: ref([]), workspaceLoadError: ref(''), taskNotice: ref(''), migrationPreview: ref(null), selectedVolume: ref(null), volumeOutline: ref(''),
     notice: message => notices.push(message), guard: work => work(),
     workspaceRequests: { begin: book => ({ generation: ++generation, path: book.path }), invalidate: () => generation++, isCurrent: (request, book) => request.generation === generation && request.path === book?.path },
     prepareOutlineLeave: async () => true, invalidateOutlineRead() {}, worldMapWorkspace: { canLeave: () => true },
@@ -21,6 +21,7 @@ function fixture() {
     flushPlanningDraftSave: async () => {}, clearAutosaveTimer() {}, clearAutosaveFinalizeTimer() {},
     beginWorkspaceOpening: (book, options) => { openings.push({ path: book.path, ...options }); opening.value = { visible: false }; return 1 }, isCurrentWorkspaceOpening: () => true,
     setWorkspaceOpeningPhase() {}, finishWorkspaceOpening: () => { opening.value = null },
+    flushFoundationAutosave: async () => true,
     resetWorkItemTransientState: () => { selectedId.value = null }, refreshWorkflow: async () => {},
     loadWorkspace: async (request, chapter) => { loads.push(request.path); profile.value = { ...saved[request.path] }; selectedId.value = chapter ?? 1; return true }
   }
@@ -110,6 +111,19 @@ test('failed and cancelled loads never earn warm entry; failed warm reload inval
   await f.actions.openProject(f.books[0]); await f.actions.closeProject()
   f.ports.loadWorkspace = load
   await f.actions.openProject(f.books[0]); assert.equal(f.openings.at(-1).replay, true)
+})
+
+test('failed IPC opening shows channel diagnostics instead of implying an empty book', async () => {
+  const f = fixture()
+  f.ports.loadWorkspace = async () => {
+    throw Object.assign(new Error('应用内部返回的数据格式无效。'), {
+      code: 'INTERNAL_ERROR', details: { channel: 'workspace:bootstrap', reason: 'value.issues[2]' }
+    })
+  }
+  await f.actions.openProject(f.books[0])
+  assert.equal(f.ports.workspaceLoadError.value, '应用内部返回的数据格式无效。')
+  assert.match(f.ports.taskNotice.value, /workspace:bootstrap.*value\.issues\[2\]/)
+  assert.equal(f.notices.at(-1), '作品暂时无法读取；原稿未作为空书处理')
 })
 
 test('rapid opens serialize before draft flush and same-book selection does not reload', async () => {

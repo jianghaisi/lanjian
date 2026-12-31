@@ -69,7 +69,7 @@ export function runPlanningPassedScenario({ window }: { window: BrowserWindow })
             const adoptedFoundation = await window.novelDesktop.workspace.getFoundation()
             if (!adoptedFoundationDraft?.adoption?.characterSeeds || !adoptedFoundationDraft.adoption.worldSeed || !adoptedFoundationDraft.adoption.powerSystem || !adoptedFoundationDraft.adoption.cheatSystem) return { ok: false, step: 'planning-foundation-metadata' }
             if (adoptedCharacters.anchors.length !== adoptedFoundationDraft.blueprint.characters.length || adoptedCharacters.events.length !== beforeCharacters.events.length) return { ok: false, step: 'planning-foundation-character-scope' }
-            if (adoptedFoundation.worldView !== adoptedFoundationDraft.blueprint.worldView || adoptedFoundation.sourceNotes !== beforeFoundation.sourceNotes || adoptedFoundation.creationPath !== beforeFoundation.creationPath || adoptedFoundation.useRealms !== beforeFoundation.useRealms || adoptedFoundation.useSystem !== beforeFoundation.useSystem) return { ok: false, step: 'planning-foundation-world-scope' }
+            if (adoptedFoundation.worldView !== adoptedFoundationDraft.blueprint.worldView || adoptedFoundation.creationPath !== beforeFoundation.creationPath || adoptedFoundation.useRealms !== beforeFoundation.useRealms || adoptedFoundation.useSystem !== beforeFoundation.useSystem) return { ok: false, step: 'planning-foundation-world-scope' }
             if ((await window.novelDesktop.workspace.getPowerSystem()).overview !== adoptedFoundationDraft.blueprint.powerSystem || JSON.stringify(await window.novelDesktop.workspace.getRealms()) !== JSON.stringify(beforeRealms)) return { ok: false, step: 'planning-foundation-power-scope' }
             if ((await window.novelDesktop.workspace.getCheatSystem()).overview !== adoptedFoundationDraft.blueprint.cheatSystem || JSON.stringify(await window.novelDesktop.workspace.getSystemTemplate()) !== JSON.stringify(beforeSystemTemplate)) return { ok: false, step: 'planning-foundation-cheat-scope' }
             if (beforePower.overview !== '作品、舞台与公众信任构成成长路径；没有可量化境界。' || beforeCheat.overview !== '沈砚只能听见有限的异世录音，不能直接复制未来成果。' || !restored.textContent.includes('前置设定 4/4')) return { ok: false, step: 'planning-foundation-progress' }
@@ -169,7 +169,6 @@ export function runPlanningPassedScenario({ window }: { window: BrowserWindow })
             } else if (!document.querySelector('[data-testid="review-adopted-volume-outlines"]')) {
               return { ok: false, step: 'volume-outline-review-action' }
             }
-            if (candidateVolumeTitles.length !== 1) return { ok: false, step: 'skeleton-smoke-requires-one-volume' }
             document.querySelector('[data-testid="review-adopted-volume-outlines"]')?.click()
             for (let index = 0; index < 30 && !document.querySelector('.planning-review'); index += 1) await wait(100)
             const acknowledgeVolume = document.querySelector('.planning-review .review-acknowledge')
@@ -190,24 +189,14 @@ export function runPlanningPassedScenario({ window }: { window: BrowserWindow })
               await wait(100)
             }
             const confirmVolume = document.querySelector('.planning-review .planning-confirm')
-            if (!confirmVolume || confirmVolume.disabled) return { ok: false, step: 'skeleton-volume-confirm-ready', review: document.querySelector('.planning-review')?.textContent || '', planning: await window.novelDesktop.outlines.planningStatus() }
+            if (!confirmVolume || confirmVolume.disabled) return { ok: false, step: 'volume-confirm-ready', review: document.querySelector('.planning-review')?.textContent || '', planning: await window.novelDesktop.outlines.planningStatus() }
             confirmVolume.click()
             for (let index = 0; index < 40 && !document.querySelector('.review-copy header .approval-confirmed'); index++) await wait(100)
-            if (!document.querySelector('.review-copy header .approval-confirmed')) return { ok: false, step: 'skeleton-volume-confirmed', review: document.querySelector('.planning-review')?.textContent, notice: document.querySelector('.toast')?.textContent }
+            if (!document.querySelector('.review-copy header .approval-confirmed')) return { ok: false, step: 'volume-confirmed', review: document.querySelector('.planning-review')?.textContent, notice: document.querySelector('.toast')?.textContent }
             document.querySelector('[data-activity="preparation"]')?.click()
             await wait(180)
             document.querySelector('[data-testid="preparation-automatic"]')?.click()
-            for (let index = 0; index < 30 && !document.querySelector('[data-testid="start-chapter-skeleton"]'); index += 1) await wait(100)
-            const skeletonStart = document.querySelector('[data-testid="start-chapter-skeleton"]')
-            if (!skeletonStart || skeletonStart.disabled) return { ok: false, step: 'skeleton-start-button' }
-            skeletonStart.click()
-            for (let index = 0; index < 120 && !document.querySelector('[data-testid="chapter-skeleton-candidate"]'); index += 1) await wait(100)
-            const skeleton = document.querySelector('[data-testid="chapter-skeleton-candidate"]')
-            const skeletonDraft = await window.novelDesktop.planning.draft()
             const skeletonProfile = await window.novelDesktop.workspace.getBookProfile()
-            if (!skeleton || skeletonDraft?.chapterSkeleton?.chapters.length !== skeletonProfile.chaptersPerVolume) return { ok: false, step: 'skeleton-result' }
-            if (skeletonDraft.chapterSkeleton.chapters[0]?.chapter !== 1 || skeletonDraft.chapterSkeleton.chapters.at(-1)?.volume !== 1) return { ok: false, step: 'skeleton-order' }
-            if (JSON.stringify(await window.novelDesktop.chapterOutlines.list()) !== JSON.stringify(beforeChapterOutlines)) return { ok: false, step: 'skeleton-mutated-formal-chapters' }
             for (let index = 0; index < 30 && !document.querySelector('[data-testid="start-chapter-detail"]'); index += 1) await wait(100)
             const detailStart = document.querySelector('[data-testid="start-chapter-detail"]')
             if (!detailStart || detailStart.disabled || !detailStart.textContent?.includes('第 1 卷')) return { ok: false, step: 'chapter-detail-start-button' }

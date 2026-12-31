@@ -1,0 +1,58 @@
+{
+  "geometry": {
+    "foldPath": "M29.061 48.268L50 12L70.939 48.268L58.815 55.268L50 40L41.185 55.268Z",
+    "folds": [
+      0,
+      120,
+      240
+    ],
+    "foldCenter": "50 62.666666667"
+  },
+  "sizes": [
+    {
+      "size": 16,
+      "bytes": 645,
+      "sha256": "985f0948c85e9e89298f880c5fa9a207fc56a919680adc872569d1ce12733b26"
+    },
+    {
+      "size": 20,
+      "bytes": 829,
+      "sha256": "f4850bebc168205bd9834c3241ceaf4edd938185f94be69a1a93ac2a44c5035f"
+    },
+    {
+      "size": 24,
+      "bytes": 1060,
+      "sha256": "e08785c1bad03d9c37c145ff20825c7fb7a55c151aa6b35f1a9e1d17e2edd851"
+    },
+    {
+      "size": 32,
+      "bytes": 1395,
+      "sha256": "dbf75192cf1085f1a662032d64451c8afeda13971a0d1bc87b94f717976afa13"
+    },
+    {
+      "size": 40,
+      "bytes": 1968,
+      "sha256": "a24e6c5d2968d1c9b0eaa5960dad2b64adf7031f89cb0068906c698631e04b6c"
+    },
+    {
+      "size": 48,
+      "bytes": 2446,
+      "sha256": "0313eb7bc96bca57b4818d934f806b4cf35860c0adca1fa43458d37c24ea7102"
+    },
+    {
+      "size": 64,
+      "bytes": 3307,
+      "sha256": "95054deff2e894e8af46424b60ea3c9fd6ccf38178c62525be36d733dd9ada3e"
+    },
+    {
+      "size": 128,
+      "bytes": 10015,
+      "sha256": "315c55b62ca968d1328ab670221c21c5c28d3d945020146a60df5ff383e5491f"
+    },
+    {
+      "size": 256,
+      "bytes": 29721,
+      "sha256": "6153672b329964fb7e616da0d2bef648b7c4e6704e390220505c4b55718ca7cb"
+    }
+  ]
+}

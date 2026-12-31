@@ -57,7 +57,7 @@ try {
     const list = await api.modelConnections.list(), made = await api.modelConnections.create({ expectedRevision: list.revision, name: '方法隔离验证', baseUrl, protocol: 'openai-compatible', apiKey: 'synthetic-only' })
     const connection = made.connections.find(c => c.name === '方法隔离验证'), edit = await api.modelConnections.book()
     await api.modelConnections.saveBook({ token: edit.token, patch: { routingMode: 'shared', globalReferences: [{ id: 'policy-model', globalConnectionId: connection.id }], globalRevisions: [{ id: connection.id, revision: connection.revision }], shared: { connectionId: 'policy-model', model: 'policy-test', temperature: .6, topP: 1, maxTokens: 8192 } } })
-    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials', sourceNotes: '只验证原灵感方法和候选历史。' })
+    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials' })
     const storage = await api.projects.sqliteStorageStatus()
     if (storage.storageMode !== 'sqlite') { const migration = await api.projects.previewSqliteShadowMigration(); await api.projects.importSqliteShadowMigration(migration.token); const activation = await api.projects.previewSqliteActivation(); await api.projects.activateSqliteStorage(activation.token) }
     await api.workspace.saveIdea({ title: '隔离灵感便签', content: '只比较已经保存的想法，供作者审阅。', status: 'candidate' })
@@ -85,28 +85,23 @@ try {
     return api.applyComposition(preview.planId)
   }, { selected, personal })
   const unchanged = async () => { const actual = await page.evaluate(async () => { const api = window.novelDesktop; return { ideas: await api.workspace.listIdeas(), foundation: await api.workspace.getFoundation(), outlines: await api.outlines.get('total'), chapters: await api.chapters.list() } }); assert.deepEqual(actual, { ideas: state.ideas, foundation: state.foundation, outlines: state.outlines, chapters: state.chapters }) }
-  async function openIdea() {
-    await page.getByRole('button', { name: '素材', exact: true }).click(); await page.getByTestId('idea-list').getByRole('button', { name: /隔离灵感便签/ }).click(); await page.getByTestId('idea-generation').waitFor()
-  }
-  const latest = async () => page.evaluate(() => window.novelDesktop.workspace.listIdeaGenerations().then(tasks => tasks[0]))
-  await openIdea(); await page.getByTestId('idea-diverge').click(); let first
-  for (let i = 0; !first && i < 100; i++) { first = await latest(); if (!first) await new Promise(r => setTimeout(r, 100)) }
-  assert.ok(first); await waitRun(first.id, 'succeeded'); assert.equal(requests.length, 1); assert.match(JSON.stringify(requests[0].messages), /个人灵感方法 idea-divergence/)
-  await page.getByTestId('idea-generation-result').getByText('原方法灵感候选').waitFor()
-  failNext = true; await page.getByTestId('idea-synopsis').click(); let failed
-  for (let i = 0; (!failed || failed.id === first.id) && i < 100; i++) { failed = await latest(); if (!failed || failed.id === first.id) await new Promise(r => setTimeout(r, 100)) }
-  assert.notEqual(failed.id, first.id); await waitRun(failed.id, 'failed'); assert.equal(requests.length, 2); assert.match(JSON.stringify(requests[1].messages), /个人灵感方法 idea-synopsis/)
-  mark('Actual UI edit/install/grant/select and both visible idea generation buttons consume their distinct personal method assets')
+  const startIdeaRun = mode => page.evaluate(async ({ idea, mode }) => window.novelDesktop.workspace.startIdeaGeneration({
+    operationId: crypto.randomUUID(), ideaId: idea.id, expectedUpdatedAt: idea.updatedAt, mode, instruction: ''
+  }), { idea: state.ideas[0], mode })
+  const first = await startIdeaRun('diverge')
+  await waitRun(first.id, 'succeeded'); assert.equal(requests.length, 1); assert.match(JSON.stringify(requests[0].messages), /个人灵感方法 idea-divergence/)
+  failNext = true
+  const failed = await startIdeaRun('synopsis')
+  await waitRun(failed.id, 'failed'); assert.equal(requests.length, 2); assert.match(JSON.stringify(requests[1].messages), /个人灵感方法 idea-synopsis/)
+  mark('Plugin UI edit/install/grant/select and explicit API generation consume distinct personal method assets; note editor shows neither generation button')
   await choose(false); await unchanged(); await app.close(); app = undefined
   await launch(); await page.getByTestId('app-boot-enter').waitFor({ timeout: 60000 }); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
   await page.evaluate(project => window.novelDesktop.projects.switch(project.path), state.project); await page.reload(); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
   if (await page.locator('.project-library').isVisible()) { await page.locator('.work-item-open').filter({ hasText: '灵感方法隔离验证' }).first().click(); await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' }) }
-  await openIdea(); assert.equal(requests.length, 2); await page.getByTestId(`retry-idea-generation-${failed.id}`).click()
-  let child; for (let i = 0; (!child || child.id === failed.id) && i < 200; i++) { child = await latest(); if (!child || child.id === failed.id) await new Promise(r => setTimeout(r, 100)) }
+  const child = await page.evaluate(id => window.novelDesktop.workspace.retryIdeaGeneration(id, crypto.randomUUID()), failed.id)
   assert.notEqual(child.id, failed.id); await waitRun(child.id, 'succeeded'); assert.equal(requests.length, 3); assert.match(JSON.stringify(requests[2].messages), /个人灵感方法 idea-synopsis/)
-  await page.getByTestId('idea-generation-result').filter({ hasText: '梗概方案' }).filter({ hasText: '候选已保存' }).getByText('原方法灵感候选', { exact: true }).waitFor()
   await page.screenshot({ path: join(evidence, 'restored-candidate.png') }); await unchanged()
-  mark('Normal native exit/relaunch sends nothing; real retry button restores the original installed synopsis method after the current composition was cleared')
+  mark('Normal native exit/relaunch sends nothing; explicit API retry restores the original installed synopsis method after current composition was cleared')
   await choose(true); holdNext = true
   const late = await page.evaluate(async idea => window.novelDesktop.workspace.startIdeaGeneration({ operationId: crypto.randomUUID(), ideaId: idea.id, expectedUpdatedAt: idea.updatedAt, mode: 'diverge', instruction: '仅比较候选。' }), state.ideas[0])
   for (let i = 0; !releaseResponse && i < 300; i++) await new Promise(r => setTimeout(r, 100))
@@ -124,3 +119,4 @@ try {
   server.closeAllConnections(); await new Promise(r => server.close(r))
   assert.equal(await realpath(root), root); assert.equal(dirname(root), parent); await rm(root, { recursive: true, force: true })
 }
+

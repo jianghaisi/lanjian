@@ -97,3 +97,48 @@ function validateBlocks(blocks: WritingAgentDiffBlock[]): void {
     throw new Error('invalid writing diff')
   }
 }
+
+/**
+ * 长文本按行对齐：先对齐行，再对变化行做字符级比较。
+ * buildWritingAgentDiff 在 500 token 以上会退化成整块，长设定就只剩整篇涂色。
+ */
+export function buildStructuredDiff(before: string, after: string): WritingAgentDiffBlock[] {
+  if (before === after) return [{ id: 'diff-1', kind: 'equal', before, after }]
+  const left = splitLines(before), right = splitLines(after)
+  if (left.length > 1500 || right.length > 1500) return [{ id: 'diff-1', kind: 'change', before, after }]
+  const operations = lcsOperations(left, right)
+  const blocks: WritingAgentDiffBlock[] = []
+  let beforeText = '', afterText = '', activeKind: WritingAgentDiffBlock['kind'] | null = null
+  const flush = () => {
+    if (!activeKind) return
+    if (activeKind === 'change') {
+      // 变化段通常很短，再做一次字符级比较，标出具体改了哪几个字。
+      for (const piece of buildWritingAgentDiff(beforeText, afterText, 'character')) {
+        blocks.push({ ...piece, id: `diff-${blocks.length + 1}` })
+      }
+    } else blocks.push({ id: `diff-${blocks.length + 1}`, kind: 'equal', before: beforeText, after: afterText })
+    beforeText = ''; afterText = ''; activeKind = null
+  }
+  for (const operation of operations) {
+    const kind: WritingAgentDiffBlock['kind'] = operation.kind === 'equal' ? 'equal' : 'change'
+    if (activeKind !== kind) { flush(); activeKind = kind }
+    if (operation.kind !== 'insert') beforeText += operation.value
+    if (operation.kind !== 'delete') afterText += operation.value
+  }
+  flush()
+  return blocks.length ? blocks : [{ id: 'diff-1', kind: 'change', before, after }]
+}
+
+function splitLines(value: string): string[] {
+  if (!value) return []
+  const lines: string[] = []
+  let start = 0
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] === '\n') {
+      lines.push(value.slice(start, index + 1))
+      start = index + 1
+    }
+  }
+  if (start < value.length) lines.push(value.slice(start))
+  return lines
+}

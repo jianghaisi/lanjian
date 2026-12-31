@@ -9,17 +9,21 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
   'WorldMap.throughPosition':{label:'地图截至章节',kind:'enum',scope:'book',group:'沙盘地图',save:'query'},
   'CharacterAtlas.throughPosition':{label:'人物轨迹截至章节',kind:'enum',scope:'book',group:'人物轨迹',save:'query'},
   'ThemeSelector.theme':{label:'应用主题',kind:'enum',scope:'application',group:'外观',save:'preference'},
-  'LibraryAppearance.background':{label:'作品库背景',kind:'enum',scope:'application',group:'外观',save:'preference'},
-  'LibraryAppearance.scene':{label:'作品库场景',kind:'enum',scope:'application',group:'外观',save:'preference'},
-  'LibraryAppearance.scale':{label:'作品库立绘缩放',kind:'number',min:.7,max:2,step:.01,scope:'application',group:'外观',save:'preference'},
-  'LibraryAppearance.inlineOffset':{label:'作品库立绘水平位置',kind:'number',min:-40,max:40,step:1,scope:'application',group:'外观',save:'preference'},
-  'LibraryAppearance.blockOffset':{label:'作品库立绘垂直位置',kind:'number',min:-50,max:50,step:1,scope:'application',group:'外观',save:'preference'},
-  'Companion.writingMode':{label:'伙伴展示方式',kind:'enum',options:['detailed','chibi','hidden'],scope:'either',group:'写作伙伴',save:'preference'},
-  'Companion.intensity':{label:'伙伴动画强度',kind:'number',min:0,max:1,step:.05,scope:'either',group:'写作伙伴',save:'preference'},
-  ...Object.fromEntries(['followPointer','autoBlink','stateFeedback','focusAutoHide'].map((field,index)=>[`Companion.${field}`,{label:['跟随鼠标视线','自动眨眼','AI状态反馈','专注模式自动隐藏'][index],kind:'boolean' as const,scope:'either' as const,group:'写作伙伴',save:'preference' as const}])),
+  'Appearance.motion':{label:'界面动效强度',kind:'enum',options:['full','reduced','off'],scope:'application',group:'外观',save:'preference'},
+  'Appearance.accent':{label:'界面强调色',kind:'enum',scope:'application',group:'外观',save:'preference'},
+  'Appearance.brightness':{label:'纸面明暗',kind:'number',min:-12,max:12,step:1,scope:'application',group:'外观',save:'preference'},
+  'Appearance.backdropMode':{label:'背景画面来源',kind:'enum',options:['palette','image'],scope:'application',group:'外观',save:'preference'},
+  'Appearance.backdropFit':{label:'背景图片铺法',kind:'enum',options:['cover','contain'],scope:'application',group:'外观',save:'preference'},
   ...Object.fromEntries(['title','time','characters','location','event','result'].map((field,index)=>[`ChronicleEvents.${field}`, {label:['事件标题','时间或阶段','人物','地点','事件经过','结果与后续影响'][index],kind:'text' as const,scope:'book' as const,group:'纪事',save:'draft' as const,maxLength:[200,200,1000,500,20000,20000][index]}])),
   'PlannedChapterEditor.title': {label:'独立章纲标题',kind:'text',scope:'book',group:'谋篇',save:'draft',maxLength:200},
   'PlannedChapterEditor.content': {label:'独立章纲正文',kind:'markdown',scope:'book',group:'谋篇',save:'draft',maxLength:100000},
+  'UnifiedMd.characters': {label:'人物设定',kind:'markdown',scope:'book',group:'设定',save:'draft',maxLength:100000},
+  'UnifiedMd.realms': {label:'境界与力量',kind:'markdown',scope:'book',group:'设定',save:'draft',maxLength:100000},
+  'UnifiedMd.system': {label:'金手指与系统模板',kind:'markdown',scope:'book',group:'设定',save:'draft',maxLength:100000},
+  'UnifiedMd.foreshadows': {label:'伏笔与人物关系',kind:'markdown',scope:'book',group:'设定',save:'draft',maxLength:100000},
+  'UnifiedMd.ideas': {label:'灵感便签',kind:'markdown',scope:'book',group:'素材',save:'draft',maxLength:100000},
+  'UnifiedMd.manualSources': {label:'自备资料',kind:'markdown',scope:'book',group:'素材',save:'draft',maxLength:100000},
+  'UnifiedMd.webSources': {label:'联网采风',kind:'markdown',scope:'book',group:'素材',save:'draft',maxLength:100000},
   "AppShell.chapterTreeQuery": {
     "label": "查找章节",
     "kind": "text",
@@ -42,14 +46,6 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "scope": "either",
     "group": "当前表单",
     "save": "query",
-    "maxLength": 100000
-  },
-  "AppShell.foundation.sourceNotes": {
-    "label": "素材便签",
-    "kind": "markdown",
-    "scope": "either",
-    "group": "设定",
-    "save": "draft",
     "maxLength": 100000
   },
   "AppShell.ideaDraft.title": {
@@ -92,22 +88,6 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "save": "draft",
     "maxLength": 200
   },
-  "AppShell.sourceDraft.url": {
-    "label": "来源网址（可选）",
-    "kind": "text",
-    "scope": "either",
-    "group": "素材",
-    "save": "draft",
-    "maxLength": 100000
-  },
-  "AppShell.sourceDraft.author": {
-    "label": "作者（可选）",
-    "kind": "text",
-    "scope": "either",
-    "group": "素材",
-    "save": "draft",
-    "maxLength": 200
-  },
   "AppShell.sourceDraft.excerpt": {
     "label": "原始采风摘录",
     "kind": "markdown",
@@ -125,7 +105,7 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "maxLength": 20000
   },
   "AppShell.researchQuery": {
-    "label": "关键词与创作方向",
+    "label": "关键词",
     "kind": "markdown",
     "scope": "either",
     "group": "素材",
@@ -188,22 +168,6 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "save": "draft",
     "maxLength": 100000
   },
-  "AppShell.stageTitle": {
-    "label": "阶段名称",
-    "kind": "text",
-    "scope": "either",
-    "group": "当前表单",
-    "save": "draft",
-    "maxLength": 120
-  },
-  "AppShell.stageOutline": {
-    "label": "阶段纲正文",
-    "kind": "markdown",
-    "scope": "either",
-    "group": "谋篇",
-    "save": "draft",
-    "maxLength": 100000
-  },
   "AppShell.chapterOutline": {
     "label": "章纲正文",
     "kind": "markdown",
@@ -214,14 +178,6 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
   },
   "AppShell.volumeDraft": {
     "label": "新卷名称",
-    "kind": "text",
-    "scope": "either",
-    "group": "当前表单",
-    "save": "draft",
-    "maxLength": 120
-  },
-  "AppShell.stageDraftTitle": {
-    "label": "新阶段名称",
     "kind": "text",
     "scope": "either",
     "group": "当前表单",
@@ -451,7 +407,7 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "maxLength": 100000
   },
   "AppShell.foundation.useRealms": {
-    "label": "本书启用明确境界等级",
+    "label": "启用境界等级",
     "kind": "boolean",
     "scope": "either",
     "group": "设定",
@@ -474,7 +430,7 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "maxLength": 100000
   },
   "AppShell.foundation.useSystem": {
-    "label": "本书启用固定系统界面",
+    "label": "本书启用系统界面",
     "kind": "boolean",
     "scope": "either",
     "group": "设定",
@@ -678,6 +634,8 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "save": "draft",
     "maxLength": 160
   },
+  "AppShell.storyEntityDraft.worldbook.description": { "label": "公开设定", "kind": "markdown", "scope": "either", "group": "设定", "save": "draft", "maxLength": 30000 },
+  "AppShell.storyEntityDraft.worldbook.authorNotes": { "label": "作者备注", "kind": "markdown", "scope": "either", "group": "设定", "save": "draft", "maxLength": 30000 },
   "AppShell.storyEntityDraft.profileJson": {
     "label": "档案（JSON）",
     "kind": "json",
@@ -1109,14 +1067,14 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "label": "自动保存正文",
     "kind": "boolean",
     "scope": "either",
-    "group": "作品定义",
+    "group": "保存与留痕",
     "save": "draft"
   },
   "definition.autosaveCheckpointDelaySeconds": {
     "label": "保险草稿等待",
     "kind": "number",
     "scope": "either",
-    "group": "作品定义",
+    "group": "保存与留痕",
     "save": "draft",
     "min": 0.25,
     "max": 60,
@@ -1126,27 +1084,11 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "label": "停止输入后生成版本",
     "kind": "number",
     "scope": "either",
-    "group": "作品定义",
+    "group": "保存与留痕",
     "save": "draft",
     "min": 1,
     "max": 600,
     "step": 1
-  },
-  "definition.characterAliasDraft.canonicalName": {
-    "label": "人物本名",
-    "kind": "text",
-    "scope": "either",
-    "group": "作品定义",
-    "save": "draft",
-    "maxLength": 160
-  },
-  "definition.characterAliasDraft.aliasesText": {
-    "label": "别名或称呼",
-    "kind": "text",
-    "scope": "either",
-    "group": "作品定义",
-    "save": "draft",
-    "maxLength": 2000
   },
   "ChapterTreeList.query": {
     "label": "搜索关键词",
@@ -1295,24 +1237,6 @@ export const assistantFieldCatalog: Readonly<Record<string, FieldSpec>> = {
     "group": "模型选择",
     "save": "draft",
     "maxLength": 100000
-  },
-  "OutlineExpansionPanel.count": {
-    "label": "生成数量",
-    "kind": "number",
-    "scope": "either",
-    "group": "逐层谋篇",
-    "save": "draft",
-    "min": 1,
-    "max": 12,
-    "step": 1
-  },
-  "OutlineExpansionPanel.instruction": {
-    "label": "生成要求",
-    "kind": "text",
-    "scope": "either",
-    "group": "逐层谋篇",
-    "save": "draft",
-    "maxLength": 2000
   },
   "ProjectLibrary.search": {
     "label": "搜索作品",

@@ -1,6 +1,5 @@
 import { compileGeneration } from '../../../../contracts/models/generation-parameters'
 import { localModelCatalog } from '../../models/adapters/local-models/catalog'
-import type { ChapterEventAdoption, ChapterEventOutput, ChapterEventStorageSnapshot } from '../../planning/domain/chapter-event-adoption'
 import { isLocalConnection } from '../../../../contracts/models/local-model-contracts'
 import { parseBookModelSettings } from '../../models/domain/book-model-settings'
 import { bookModelConfigInputs } from '../../models/adapters/book-model-configs'
@@ -9,7 +8,7 @@ import { assignmentConflict, type BookModelAssignmentCommit } from '../../models
 import type { BookModelSnapshot } from '../../models/domain/book-model-resolution'
 import type { ModelRequestGuard } from '../../models/domain/model-provider'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, unlink } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type {
   ManuscriptAuthority,
@@ -54,12 +53,21 @@ import type {
   WorkspaceEntityRelationInput,
   WorkspaceEntityRecord,
   WorkspaceEntityRelationRecord,
+  WorkspaceEntityRefOwnerType,
+  WorkspaceEntityRefRecord,
+  WorkspaceEntityRefInput,
+  WorkspaceChapterOutlineEntityRefRecord,
   WorkspaceIdeaInput,
-  WorkspaceIdeaPromotionResult,
   WorkspaceIdeaRecord,
-  WorkspaceIdeaStatus,
   WorkspaceMaterialSourceRecord,
   WorkspaceCanonicalEventRecord,
+  WorkspaceChapterLedgerPlanInput,
+  WorkspaceChapterLedgerPlanRecord,
+  WorkspaceChapterLedgerRevisionInput,
+  WorkspaceChapterLedgerRevisionRecord,
+  WorkspaceChapterLedgerRevisionResolution,
+  WorkspaceChapterLedgerRevisionStatus,
+  WorkspaceChapterPanelSnapshotView,
   WorkspaceResourceLedgerInput,
   WorkspaceResourceLedgerView,
   WorkspaceResourceLedgerWriteResult,
@@ -70,9 +78,9 @@ import type {
   WorkspaceOutlineRecord,
   WorkspaceConfigDocumentKind
 } from '../../../core/ports/workspace-database'
-import type { AiSettings, ApprovedFactView, CanonicalEvent, Chapter, ChapterDraftProposal, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, CharacterDynamicChange, CharacterLinePoint, CharacterStateSnapshot, CharacterStateView, DeletedChapterSummary, FactBatchView, FactReviewDecisionInput, OutlineList, OutlineUpdateResult, OutlineVolume, ReadableMirrorRebuildResult, StageOutline, StageOutlineUpdateResult } from '../../../../contracts/index'
+import type { AiSettings, ApprovedFactView, CanonicalEvent, Chapter, ChapterDraftProposal, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, CharacterDynamicChange, CharacterLinePoint, CharacterStateSnapshot, CharacterStateView, DeletedChapterSummary, FactBatchView, FactReviewDecisionInput, OutlineList, OutlineUpdateResult, OutlineVolume, ReadableMirrorRebuildResult } from '../../../../contracts/index'
 import { atomicWriteText } from '../../../platform/storage/atomic-file'
-import { projectDirectory, projectExistingPath } from '../../../platform/storage/project-path'
+import { canonicalDirectory, projectDirectory, projectExistingPath } from '../../../platform/storage/project-path'
 import { parseChapterFileName } from '../domain/chapter-file'
 import { WorkspaceWriteCoordinator } from '../../../core/application/workspace-write-coordinator'
 
@@ -96,22 +104,8 @@ function plannedChapterEntries(outlines: WorkspaceOutlineRecord[], manuscriptIds
     const volume = parent?.nodeType === 'volume' ? parent : parent?.parentLegacyKey ? byKey.get(parent.parentLegacyKey) : undefined
     return { chapterId, title: node.title, revision: node.revision, mirrorStatus: node.mirrorStatus,
       volume: volume?.nodeType === 'volume' ? Number(volume.legacyKey.slice(7)) : null,
-      stage: parent?.nodeType === 'stage' ? Number(parent.legacyKey.slice(6)) : null,
       hasManuscript: manuscriptIds.has(chapterId) }
   })
-}
-
-function stageOutlineView(outline: WorkspaceOutlineRecord, outlines: WorkspaceOutlineRecord[]): StageOutline {
-  const volume = Number(outline.parentLegacyKey?.slice(7))
-  if (!Number.isSafeInteger(volume) || volume < 1) throw new AppError('INVALID_PROJECT_STATE', '阶段纲缺少有效的所属篇卷。', { recoverable: true })
-  return {
-    stage: outline.seq,
-    volume,
-    title: outline.title,
-    content: outline.content,
-    chapterIds: outlines.filter((item) => item.nodeType === 'chapter' && item.parentLegacyKey === outline.legacyKey).map((item) => item.seq).sort((left, right) => left - right),
-    mirrorStatus: outline.mirrorStatus
-  }
 }
 
 export type SqliteRollbackResult = {
@@ -147,6 +141,7 @@ export type ReviewedExternalRevision = {
 export class SqliteManuscriptService implements ManuscriptAuthority {
   private readonly mirrorRecoveryTokens = new Map<string, ChapterMirrorRecoveryToken>()
   private readonly outlineMirrorRecoveryTokens = new Map<string, ChapterMirrorRecoveryToken>()
+  private readonly findingRunCache = new Map<string, WorkspaceFindingRecord[]>()
 
   constructor(
     private readonly databases: WorkspaceDatabaseFactory,
@@ -171,9 +166,31 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
   async validate(workItemId: string): Promise<void> {
     // Writable book-open preparation replays only a previously authorized durable
     // commit. Private read-only previews never enter this lane.
-    await this.withFormalMutation(workItemId, (database) => { database.formalChapters() })
+    const legacyText = await this.withFormalMutation(workItemId, (database) => {
+      database.formalChapters()
+      return database.textAuthority() === 'legacy-sqlite'
+    })
+    if (legacyText) await this.purgeRetiredStageOutlineMirrors(workItemId)
   }
 
+  // v60 清除数据库阶段纲；旧 SQLite 正文模式只清理固定命名的遗留镜像。
+  // 文件权威模式的原稿可能仍在这个位置，不能在打开作品时删除。
+  async purgeRetiredStageOutlineMirrors(workItemId: string): Promise<string[]> {
+    const root = await projectDirectory(workItemId, join(workItemId, '大纲', '阶段纲'))
+    let files: string[] = []
+    try { files = await readdir(root) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const targets = files.filter((file) => /^第\d+阶段-大纲\.md$/.test(file)).sort((left, right) => left.localeCompare(right, 'zh-CN'))
+    if (!targets.length) return []
+    const removed = targets.map((file) => `大纲/阶段纲/${file}`)
+    console.info(`[阶段纲下线] 待删除阶段纲镜像 ${removed.length} 个：${removed.join('、')}`)
+    for (const file of targets) await unlink(await projectExistingPath(workItemId, join(root, file)))
+    const remaining = await readdir(root)
+    if (!remaining.length) await rmdir(root)
+    return removed
+  }
   async chapters(workItemId: string): Promise<Chapter[]> {
     return this.withFormalMutation(workItemId, async (database) => {
       await this.syncPending(workItemId, database, { sourceTypes: ['chapter_markdown', 'chapter_order_json'] })
@@ -330,10 +347,10 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
   async chapter(workItemId: string, id: number): Promise<Chapter> {
     return this.withFormalMutation(workItemId, async (database) => {
       await this.syncPending(workItemId, database, { sourceTypes: ['chapter_markdown', 'chapter_order_json'] })
-      await this.detectSyncedChapterMirrorDrift(workItemId, database)
-      const chapter = database.textAuthority() === 'files-v1'
-        ? Number.isSafeInteger(id) && id > 0 ? database.formalChapter(id) : undefined
-        : database.formalChapters().find(item => item.legacyChapterId === id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        await this.detectSyncedChapterMirrorDrift(workItemId, database, id)
+      }
+      const chapter = Number.isSafeInteger(id) && id > 0 ? database.formalChapter(id) : undefined
       if (!chapter) throw new AppError('NOT_FOUND', `第 ${id} 章不存在`, { recoverable: true, details: { chapterId: id } })
       return toChapter(chapter)
     })
@@ -416,25 +433,19 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     })
   }
 
-  async characterAliases(workItemId: string): Promise<Array<{ characterId: string; canonicalName: string; alias: string }>> {
-    return this.withFormalDatabase(workItemId, (database) => database.listCharacterAliases()
-      .map((item) => ({ characterId: item.characterId, canonicalName: item.canonicalName, alias: item.alias })))
-  }
-
-  async replaceCharacterAliases(workItemId: string, input: { canonicalName: string; aliases: string[] }): Promise<Array<{ characterId: string; canonicalName: string; alias: string }>> {
-    return this.withFormalMutation(workItemId, async (database) => {
-      const result = database.replaceCharacterAliases(input)
-      await this.syncPlan(workItemId, database, result.mirror)
-      return result.aliases.map((item) => ({ characterId: item.characterId, canonicalName: item.canonicalName, alias: item.alias }))
-    })
-  }
-
   async worldbookChapterOrder(workItemId: string): Promise<Array<{ id: number; position: number }>> {
     return this.withFormalDatabase(workItemId, database => database.worldbookChapterOrder())
   }
 
   async storyEntities(workItemId: string): Promise<WorkspaceEntityRecord[]> {
     return this.withFormalDatabase(workItemId, (database) => database.listEntities())
+  }
+
+  async deleteStoryEntity(workItemId: string, id: string): Promise<void> {
+    return this.withFormalMutation(workItemId, async (database) => {
+      const mirror = database.deleteEntity(id)
+      await this.syncPlan(workItemId, database, mirror)
+    })
   }
 
   async saveStoryEntity(workItemId: string, input: WorkspaceEntityInput): Promise<WorkspaceEntityRecord> {
@@ -449,6 +460,12 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     return this.withFormalDatabase(workItemId, (database) => database.listEntityRelations(entityId))
   }
 
+  /** 只读：按归属者批量读取本书对象引用。命中只走 entity_id，名称只在显示时解析。 */
+  async storyEntityRefs(workItemId: string, ownerType: WorkspaceEntityRefOwnerType, ownerIds: string[]): Promise<WorkspaceEntityRefRecord[]> {
+    if (!Array.isArray(ownerIds) || !ownerIds.length) return []
+    return this.withFormalDatabase(workItemId, (database) => database.listEntityRefsForOwners(ownerType, ownerIds))
+  }
+
   async saveStoryEntityRelation(workItemId: string, input: WorkspaceEntityRelationInput): Promise<WorkspaceEntityRelationRecord> {
     return this.withFormalMutation(workItemId, async (database) => {
       const result = database.upsertEntityRelation(input)
@@ -457,8 +474,8 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     })
   }
 
-  async ideas(workItemId: string, status?: WorkspaceIdeaStatus): Promise<WorkspaceIdeaRecord[]> {
-    return this.withFormalDatabase(workItemId, (database) => database.listIdeas(status))
+  async ideas(workItemId: string): Promise<WorkspaceIdeaRecord[]> {
+    return this.withFormalDatabase(workItemId, (database) => database.listIdeas())
   }
 
   async saveIdea(workItemId: string, input: WorkspaceIdeaInput): Promise<WorkspaceIdeaRecord> {
@@ -466,6 +483,13 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       const result = database.upsertIdea(input)
       await this.syncPlan(workItemId, database, result.mirror)
       return result.idea
+    })
+  }
+
+  async deleteIdea(workItemId: string, ideaId: string): Promise<void> {
+    return this.withFormalMutation(workItemId, async (database) => {
+      const mirror = database.deleteIdea(ideaId)
+      await this.syncPlan(workItemId, database, mirror)
     })
   }
 
@@ -533,6 +557,13 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     })
   }
 
+  async deleteMaterialSource(workItemId: string, id: string): Promise<void> {
+    return this.withFormalMutation(workItemId, async (database) => {
+      const mirror = database.deleteMaterialSource(id)
+      if (mirror) await this.syncPlan(workItemId, database, mirror)
+    })
+  }
+
   async canonicalEventsReady(workItemId: string): Promise<boolean> {
     return this.withFormalDatabase(workItemId, (database) => database.formalCanonicalEventsReady())
   }
@@ -564,6 +595,14 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     })
   }
 
+  async updateCanonicalEventCandidate(workItemId: string, id: string, input: { time: string; characters: string[]; location: string; event: string; result?: string }): Promise<CanonicalEvent> {
+    return this.withFormalMutation(workItemId, async (database) => {
+      const result = database.updateCanonicalEventCandidate(id, input)
+      if (result.mirror) await this.syncPlan(workItemId, database, result.mirror)
+      return result.event as CanonicalEvent
+    })
+  }
+
   async approveCanonicalEvent(workItemId: string, id: string): Promise<CanonicalEvent> {
     return this.withFormalMutation(workItemId, async (database) => {
       const result = database.approveCanonicalEvent(id)
@@ -586,49 +625,6 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       await this.detectOutlinePlanningStateMirrorDrift(workItemId, database)
       const document = database.outlinePlanningState()
       return { content: document.content, contentHash: document.contentHash }
-    })
-  }
-
-  async chapterEventSnapshot(workItemId: string, chapterId: number, volume: number): Promise<ChapterEventStorageSnapshot> {
-    return this.withEventReadOnly(workItemId, database => {
-      if (!database) throw new AppError('FEATURE_UNAVAILABLE', '正式作品尚未准备完成。', { recoverable: true })
-      return database.chapterEventSnapshot(chapterId, volume)
-    })
-  }
-
-  async recoverChapterEvent(workItemId: string, operationId: string, guard?: () => Promise<void>): Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }> {
-    return this.writes.run(workItemId, () => this.withFormalOutlineDatabase(workItemId, async database => {
-      await guard?.()
-      const output = database.recoverChapterEvent(operationId)
-      try { await this.syncPending(workItemId, database, { sourceTypes: ['outline_planning_state_json', 'outline_markdown'] }) } catch { /* Report pending separately. */ }
-      const planningMirrorsPending = database.outlinePlanningStateMirror()?.status !== 'synced'
-      return { output, mirrorsPending: planningMirrorsPending || database.canonicalEventsMirror()?.status !== 'synced', planningMirrorsPending }
-    }))
-  }
-
-  async adoptChapterEvent(workItemId: string, input: ChapterEventAdoption, guard?: () => Promise<void>): Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }> {
-    return this.withFormalOutlineMutation(workItemId, async database => {
-      const prior = JSON.parse(database.outlinePlanningState().content).chapterEventOutputs as ChapterEventOutput[] | undefined
-      if (!prior?.some(r => r.operationId === input.operationId)) {
-        await this.detectOutlinePlanningStateMirrorDrift(workItemId, database)
-        if (!this.databases.openEventMirrorWrite) throw new AppError('FEATURE_UNAVAILABLE', '正式事件副本核对暂不可用。', { recoverable: true })
-        const mirror = await this.databases.openEventMirrorWrite(workItemId)
-        try {
-          const plan = mirror.read()
-          const observed = await this.readManagedHash(workItemId, '.webnovel/research/events.json')
-          if (observed !== plan.expectedFileHash && observed !== plan.contentHash) throw new AppError('CONFLICT', '事件 JSON 被外部修改，请先核对；原文件已保留。', { recoverable: true })
-        } finally { mirror.close() }
-      }
-      await guard?.()
-      const output = database.adoptChapterEvent(input)
-      let mirrorsPending = false
-      try {
-        await this.syncPending(workItemId, database, { sourceTypes: ['outline_planning_state_json', 'outline_markdown'] })
-        // Unified events use their own publisher; the legacy mirror lane excludes them.
-        mirrorsPending = database.canonicalEventsMirror()?.status !== 'synced'
-          || database.pendingMirrorPlans({ sourceTypes: ['outline_planning_state_json'], statuses: ['pending', 'conflict', 'failed'] }).length > 0
-      } catch { mirrorsPending = true }
-      return { output, mirrorsPending, planningMirrorsPending: database.outlinePlanningStateMirror()?.status !== 'synced' }
     })
   }
 
@@ -659,21 +655,16 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       await this.detectCharacterStateMirrorDrift(workItemId, database)
       const document = database.characterState()
       const state = JSON.parse(document.content) as CharacterStateView
-      if (state.workItemId !== workItemId) throw new AppError('DATABASE_INTEGRITY_FAILED', '人物状态不属于当前作品。', { recoverable: false })
-      return { state, contentHash: document.contentHash }
-    })
-  }
+      if (state.workItemId === workItemId) return { state, contentHash: document.contentHash }
 
-  async importCharacterState(workItemId: string, state: CharacterStateView, observedMirrorHash?: string): Promise<CharacterStateView> {
-    return this.withFormalMutation(workItemId, async (database) => {
-      if (state.workItemId !== workItemId) throw new AppError('VALIDATION_ERROR', '人物状态不属于当前作品。', { recoverable: true })
-      const content = JSON.stringify(state)
-      const result = database.importCharacterState(content, createHash('sha256').update(content).digest('hex'), observedMirrorHash)
-      if (result.mirror) {
-        const status = await this.syncPlan(workItemId, database, result.mirror)
-        if (status !== 'synced') throw new AppError('CONFLICT', '人物状态已安全迁入 SQLite，但 JSON 在迁移期间发生变化，原文件没有被覆盖。', { recoverable: true })
-      }
-      return JSON.parse(result.document.content) as CharacterStateView
+      // The row is already scoped to this project's SQLite database. A moved
+      // project can retain its former path in this redundant identity field;
+      // rebind that field without discarding any authored character history.
+      const reboundContent = JSON.stringify({ ...state, workItemId })
+      const reboundHash = createHash('sha256').update(reboundContent).digest('hex')
+      const rebound = database.replaceCharacterState(document.contentHash, reboundContent, reboundHash)
+      if (rebound.mirror) await this.syncPlan(workItemId, database, rebound.mirror)
+      return { state: JSON.parse(rebound.document.content) as CharacterStateView, contentHash: rebound.document.contentHash }
     })
   }
 
@@ -688,22 +679,6 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     })
   }
 
-  async promoteIdeaToWorldRule(workItemId: string, ideaId: string, expectedUpdatedAt: string): Promise<Omit<WorkspaceIdeaPromotionResult, 'mirrors'>> {
-    return this.withFormalMutation(workItemId, async (database) => {
-      const result = database.promoteIdeaToWorldRule(ideaId, expectedUpdatedAt)
-      for (const mirror of result.mirrors) await this.syncPlan(workItemId, database, mirror)
-      return { idea: result.idea, entity: result.entity }
-    })
-  }
-
-  async promoteIdeaToSummary(workItemId: string, ideaId: string, expectedUpdatedAt: string): Promise<{ idea: WorkspaceIdeaRecord }> {
-    return this.withFormalMutation(workItemId, async (database) => {
-      const result = database.promoteIdeaToSummary(ideaId, expectedUpdatedAt)
-      for (const mirror of result.mirrors) await this.syncPlan(workItemId, database, mirror)
-      return { idea: result.idea }
-    })
-  }
-
   async resourceLedger(workItemId: string, resourceEntityId?: string): Promise<WorkspaceResourceLedgerView> {
     return this.withFormalDatabase(workItemId, (database) => database.resourceLedger(resourceEntityId))
   }
@@ -713,6 +688,56 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       const result = database.appendResourceLedger(input)
       if (result.mirror) await this.syncPlan(workItemId, database, result.mirror)
       return { entry: result.entry, balance: result.balance, idempotent: result.idempotent }
+    })
+  }
+
+  async chapterLedgerPlan(workItemId: string, legacyChapterId: number): Promise<WorkspaceChapterLedgerPlanRecord[]> {
+    return this.withFormalDatabase(workItemId, (database) => database.chapterLedgerPlan(legacyChapterId))
+  }
+
+  async replaceChapterLedgerPlan(workItemId: string, legacyChapterId: number, entries: WorkspaceChapterLedgerPlanInput[]): Promise<WorkspaceChapterLedgerPlanRecord[]> {
+    return this.withFormalMutation(workItemId, async (database) => database.replaceChapterLedgerPlan(legacyChapterId, entries))
+  }
+
+  /** 章纲四槽位引用（人物/地点/物品/组织）：按章节序解析到章纲节点，不按名字猜身份。 */
+  async chapterOutlineEntityRefs(workItemId: string, legacyChapterId: number): Promise<WorkspaceChapterOutlineEntityRefRecord[]> {
+    return this.withFormalDatabase(workItemId, (database) => database.chapterOutlineEntityRefs(legacyChapterId))
+  }
+
+  async replaceChapterOutlineEntityRefs(workItemId: string, legacyChapterId: number,
+    refs: WorkspaceEntityRefInput[]): Promise<WorkspaceChapterOutlineEntityRefRecord[]> {
+    return this.withFormalMutation(workItemId, async (database) => database.replaceChapterOutlineEntityRefs(legacyChapterId, refs))
+  }
+
+  /** 确认章纲时重落引用：界面「确认本版」与项目级自动化走同一条路。 */
+  async materializeChapterOutlineEntityRefs(workItemId: string, legacyChapterId: number): Promise<number> {
+    return this.withFormalMutation(workItemId, async (database) => database.materializeChapterOutlineEntityRefs(legacyChapterId))
+  }
+
+  async chapterMaterializedLedger(workItemId: string, legacyChapterId: number): Promise<Array<{ resourceEntityId: string; resourceName: string; delta: number }>> {
+    return this.withFormalDatabase(workItemId, (database) => database.chapterMaterializedLedger(legacyChapterId))
+  }
+
+  async recordChapterLedgerRevision(workItemId: string, input: WorkspaceChapterLedgerRevisionInput): Promise<WorkspaceChapterLedgerRevisionRecord> {
+    return this.withFormalMutation(workItemId, async (database) => database.recordChapterLedgerRevision(input))
+  }
+
+  async resolveChapterLedgerRevision(workItemId: string, input: WorkspaceChapterLedgerRevisionResolution): Promise<WorkspaceChapterLedgerRevisionRecord> {
+    return this.withFormalMutation(workItemId, async (database) => database.resolveChapterLedgerRevision(input))
+  }
+
+  async chapterLedgerRevisions(workItemId: string, filter?: { status?: WorkspaceChapterLedgerRevisionStatus; legacyChapterId?: number }): Promise<WorkspaceChapterLedgerRevisionRecord[]> {
+    return this.withFormalDatabase(workItemId, (database) => database.chapterLedgerRevisions(filter))
+  }
+
+  async chapterPanelSnapshot(workItemId: string, throughPosition: number | null): Promise<WorkspaceChapterPanelSnapshotView> {
+    return this.withFormalDatabase(workItemId, (database) => database.chapterPanelSnapshot(throughPosition))
+  }
+
+  async materializeChapterLedger(workItemId: string, legacyChapterId: number): Promise<void> {
+    return this.withFormalMutation(workItemId, async (database) => {
+      const mirror = database.materializeChapterLedger(legacyChapterId)
+      if (mirror) await this.syncPlan(workItemId, database, mirror)
     })
   }
 
@@ -860,10 +885,22 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
   }
 
   async recordConsistencyFindings(workItemId: string, input: WorkspaceFindingRunInput): Promise<WorkspaceFindingRecord[]> {
-    return this.withFormalMutation(workItemId, (database) => database.recordFindingRun(input))
+    const cacheKey = `${workItemId}\u0000${input.legacyChapterId}\u0000${input.bodyVersionId}\u0000${input.contentHash}\u0000${input.ruleLayer}\u0000${JSON.stringify(input.findings)}`
+    const cached = this.findingRunCache.get(cacheKey)
+    if (cached) return structuredClone(cached)
+    const records = await this.withFormalMutation(workItemId, (database) => database.recordFindingRun(input))
+    if (this.findingRunCache.size >= 256) {
+      const oldest = this.findingRunCache.keys().next().value
+      if (oldest) this.findingRunCache.delete(oldest)
+    }
+    this.findingRunCache.set(cacheKey, structuredClone(records))
+    return records
   }
 
   async decideConsistencyFinding(workItemId: string, input: WorkspaceFindingDecisionInput): Promise<void> {
+    for (const key of [...this.findingRunCache.keys()]) {
+      if (key.startsWith(`${workItemId}\u0000`)) this.findingRunCache.delete(key)
+    }
     await this.withFormalMutation(workItemId, (database) => { database.decideFinding(input) })
   }
 
@@ -1311,13 +1348,13 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       const outlines = await (database.formalOutlinesAsync?.() ?? database.formalOutlines())
       const total = outlines.find((outline) => outline.nodeType === 'summary')
       return {
-        total: total ? { content: total.content } : null,
+        total: total ? { content: total.content, currentVersionId: total.currentVersionId } : null,
         volumes: outlines.filter((outline) => outline.nodeType === 'volume').map((outline) => ({
           volume: outline.seq,
           title: outline.title,
-          content: outline.content
+          content: outline.content,
+          currentVersionId: outline.currentVersionId
         })),
-        stages: outlines.filter((outline) => outline.nodeType === 'stage').map((outline) => stageOutlineView(outline, outlines)),
         chapterOutlines: plannedChapterEntries(outlines, new Set(database.formalChapterIds()))
       }
     })
@@ -1326,15 +1363,16 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
   async outline(workItemId: string, volume: OutlineVolume): Promise<import('../../../../contracts/index').OutlineDocument> {
     return this.withFormalOutlineDatabase(workItemId, database => {
       const [node] = database.formalOutlines(volume === 'total' ? { nodeType: 'summary' } : { nodeType: 'volume', seq: volume })
-      if (volume === 'total') return { content: node?.content ?? '' }
-      return node ? { volume: node.seq, title: node.title, content: node.content } : { volume, content: '' }
+      if (volume === 'total') return { content: node?.content ?? '', ...(node ? { title: node.title, currentVersionId: node.currentVersionId } : {}) }
+      return node ? { volume: node.seq, title: node.title, content: node.content, currentVersionId: node.currentVersionId } : { volume, content: '' }
     })
   }
 
   async chapterOutline(workItemId: string, chapterId: number): Promise<ChapterOutlineDocument> {
     return this.withFormalOutlineDatabase(workItemId, database => {
-      const [node] = database.formalOutlines({ nodeType: 'chapter', seq: chapterId })
-      return { chapterId, content: node?.content ?? '' }
+      const key = `chapter-${chapterId}`
+      const node = database.formalOutline ? database.formalOutline(key) : database.formalOutlines().find(outline => outline.legacyKey === key)
+      return { chapterId, content: node?.content ?? '', ...(node ? { title: node.title, currentVersionId: node.currentVersionId } : {}) }
     })
   }
 
@@ -1344,7 +1382,8 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       const outlines = database.formalOutlines()
       const entry = plannedChapterEntries(outlines, new Set(database.formalChapterIds())).find(item => item.chapterId === chapterId)
       if (!entry) throw new AppError('NOT_FOUND', '这份章纲不存在或已归档。', { recoverable: true })
-      return { ...entry, content: outlines.find(node => node.legacyKey === `chapter-${chapterId}`)!.content }
+      return { ...entry, content: outlines.find(node => node.legacyKey === `chapter-${chapterId}`)!.content,
+        currentVersionId: outlines.find(node => node.legacyKey === `chapter-${chapterId}`)!.currentVersionId }
     })
   }
 
@@ -1383,107 +1422,67 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
 
   async planningOutline(workItemId: string, key: string): Promise<import('../../../../contracts/index').PlanningOutlineSource | null> {
     return this.withFormalOutlineDatabase(workItemId, (database) => {
-      const node = database.formalOutlines().find((outline) => outline.legacyKey === key)
+      const node = database.formalOutline ? database.formalOutline(key) : database.formalOutlines().find((outline) => outline.legacyKey === key)
       return node ? { projectFingerprint: createHash('sha256').update(workItemId).digest('hex'), key: node.legacyKey, kind: node.nodeType, title: node.title, content: node.content, revision: node.revision } : null
     })
   }
 
-  async createStage(workItemId: string, volume: number, title: string): Promise<StageOutlineUpdateResult> {
-    if (!Number.isSafeInteger(volume) || volume < 1) throw new AppError('VALIDATION_ERROR', '阶段所属篇卷无效。', { recoverable: true })
-    const normalizedTitle = title.trim()
-    if (!normalizedTitle || normalizedTitle.length > 120) throw new AppError('VALIDATION_ERROR', '阶段名称需要 1 到 120 个字符。', { recoverable: true })
-    return this.withFormalOutlineMutation(workItemId, async (database) => {
-      const outlines = database.formalOutlines()
-      if (!outlines.some((outline) => outline.legacyKey === `volume-${volume}`)) throw new AppError('NOT_FOUND', '要归入的篇卷不存在。', { recoverable: true })
-      if (outlines.some((outline) => outline.nodeType === 'stage' && outline.parentLegacyKey === `volume-${volume}` && outline.title.normalize('NFKC').toLocaleLowerCase('zh-CN') === normalizedTitle.normalize('NFKC').toLocaleLowerCase('zh-CN'))) {
-        throw new AppError('CONFLICT', '本卷已有同名阶段，请换一个名称。', { recoverable: true })
-      }
-      const stage = Math.max(0, ...outlines.filter((outline) => outline.nodeType === 'stage').map((outline) => outline.seq)) + 1
-      if (stage > 10_000) throw new AppError('VALIDATION_ERROR', '阶段数量已达到上限。', { recoverable: true })
-      const result = database.writeFormalOutline({
-        legacyKey: `stage-${stage}`,
-        parentLegacyKey: `volume-${volume}`,
-        nodeType: 'stage',
-        seq: stage,
-        title: normalizedTitle,
-        content: '',
-        sourceType: 'manual'
-      })
-      await this.syncPlan(workItemId, database, result.mirror)
-      const refreshed = database.formalOutlines()
-      return { success: true, stage: stageOutlineView(refreshed.find((item) => item.legacyKey === `stage-${stage}`)!, refreshed), storageMode: 'sqlite' }
-    })
-  }
-
-  async updateStage(workItemId: string, stage: number, title: string, content: string): Promise<StageOutlineUpdateResult> {
-    if (!Number.isSafeInteger(stage) || stage < 1) throw new AppError('VALIDATION_ERROR', '阶段编号无效。', { recoverable: true })
-    const normalizedTitle = title.trim()
-    if (!normalizedTitle || normalizedTitle.length > 120) throw new AppError('VALIDATION_ERROR', '阶段名称需要 1 到 120 个字符。', { recoverable: true })
-    return this.withFormalOutlineMutation(workItemId, async (database) => {
-      const outlines = database.formalOutlines()
-      const current = outlines.find((outline) => outline.legacyKey === `stage-${stage}` && outline.nodeType === 'stage')
-      if (!current || !current.parentLegacyKey?.startsWith('volume-')) throw new AppError('NOT_FOUND', '要编辑的阶段不存在。', { recoverable: true })
-      if (outlines.some((outline) => outline.nodeType === 'stage' && outline.legacyKey !== current.legacyKey && outline.parentLegacyKey === current.parentLegacyKey && outline.title.normalize('NFKC').toLocaleLowerCase('zh-CN') === normalizedTitle.normalize('NFKC').toLocaleLowerCase('zh-CN'))) {
-        throw new AppError('CONFLICT', '本卷已有同名阶段，请换一个名称。', { recoverable: true })
-      }
-      const result = database.writeFormalOutline({
-        legacyKey: current.legacyKey,
-        parentLegacyKey: current.parentLegacyKey,
-        nodeType: 'stage',
-        seq: current.seq,
-        title: normalizedTitle,
-        content,
-        expectedRevision: current.revision,
-        sourceType: 'manual'
-      })
-      await this.syncPlan(workItemId, database, result.mirror)
-      const refreshed = database.formalOutlines()
-      return { success: true, stage: stageOutlineView(refreshed.find((item) => item.legacyKey === current.legacyKey)!, refreshed), storageMode: 'sqlite' }
-    })
-  }
-
-  async placeChapterInStage(workItemId: string, chapterId: number, stage: number | null, volume: number | null): Promise<StageOutlineUpdateResult | { success: true; stage: null; storageMode: 'sqlite' }> {
-    if (!Number.isSafeInteger(chapterId) || chapterId < 1) throw new AppError('VALIDATION_ERROR', '章节编号无效。', { recoverable: true })
-    if (stage !== null && (!Number.isSafeInteger(stage) || stage < 1)) throw new AppError('VALIDATION_ERROR', '阶段编号无效。', { recoverable: true })
-    if (volume !== null && (!Number.isSafeInteger(volume) || volume < 1)) throw new AppError('VALIDATION_ERROR', '篇卷编号无效。', { recoverable: true })
-    return this.withFormalOutlineMutation(workItemId, async (database) => {
-      const outlines = database.formalOutlines()
-      const current = outlines.find((outline) => outline.legacyKey === `chapter-${chapterId}` && outline.nodeType === 'chapter')
-      if (!current) throw new AppError('CONFLICT', '请先保存本章章纲，再安排所属阶段。', { recoverable: true })
-      const targetStage = stage === null ? undefined : outlines.find((outline) => outline.legacyKey === `stage-${stage}` && outline.nodeType === 'stage')
-      if (stage !== null && !targetStage) throw new AppError('NOT_FOUND', '要归入的阶段不存在。', { recoverable: true })
-      const targetVolume = targetStage ? Number(targetStage.parentLegacyKey?.slice(7)) : volume
-      if (!targetVolume || !outlines.some((outline) => outline.legacyKey === `volume-${targetVolume}`)) throw new AppError('CONFLICT', '请先把本章归入一个篇卷。', { recoverable: true })
-      if (volume !== null && targetStage && targetVolume !== volume) throw new AppError('CONFLICT', '所选阶段不属于当前篇卷。', { recoverable: true })
-      const result = database.writeFormalOutline({
-        legacyKey: current.legacyKey,
-        parentLegacyKey: targetStage?.legacyKey ?? `volume-${targetVolume}`,
-        nodeType: 'chapter',
-        seq: current.seq,
-        title: current.title,
-        content: current.content,
-        expectedRevision: current.revision,
-        sourceType: 'manual'
-      })
-      await this.syncPlan(workItemId, database, result.mirror)
-      if (!targetStage) return { success: true, stage: null, storageMode: 'sqlite' }
-      const refreshed = database.formalOutlines()
-      return { success: true, stage: stageOutlineView(refreshed.find((item) => item.legacyKey === targetStage.legacyKey)!, refreshed), storageMode: 'sqlite' }
-    })
-  }
 
   async chapterOutlines(workItemId: string): Promise<Array<{ chapterId: number; content: string }>> {
-    return this.withFormalOutlineDatabase(workItemId, (database) => database.formalOutlines()
-      .filter((outline) => outline.nodeType === 'chapter')
-      .map((outline) => ({ chapterId: outline.seq, content: outline.content })))
+    return this.withFormalOutlineDatabase(workItemId, (database) => database.formalOutlines({ nodeType: 'chapter' })
+      .map((outline) => ({ chapterId: Number(outline.legacyKey.slice(8)), content: outline.content })))
   }
 
+  async stageOutlineAutosave(workItemId: string, input: import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveStageInput) {
+    return this.withFormalOutlineMutation(workItemId, database => database.stageOutlineAutosaveCheckpoint(input))
+  }
+
+  async finalizeOutlineAutosave(workItemId: string, id: string) {
+    return this.withFormalOutlineMutation(workItemId, async database => {
+      const result = database.finalizeOutlineAutosaveCheckpoint(id)
+      if (result.mirror) await this.syncPlan(workItemId, database, result.mirror)
+      return { checkpoint: result.checkpoint, outline: result.outline, insertedVersion: result.insertedVersion }
+    })
+  }
+
+  async outlineAutosaveRecoveries(workItemId: string, legacyKey?: string) {
+    return this.withFormalOutlineDatabase(workItemId, database => database.listOutlineAutosaveCheckpoints(legacyKey)
+      .filter(item => item.status === 'staged' || item.status === 'conflict'))
+  }
+
+  async discardOutlineAutosaveRecovery(workItemId: string, id: string) {
+    return this.withFormalOutlineMutation(workItemId, database => database.discardOutlineAutosaveCheckpoint(id))
+  }
+
+  async outlineHistory(workItemId: string, legacyKey: string) {
+    return this.withFormalOutlineDatabase(workItemId, database => database.formalOutlineHistory(legacyKey))
+  }
+
+  async restoreOutlineHistory(workItemId: string, legacyKey: string, versionId: string, expectedCurrentVersionId: string) {
+    return this.withFormalOutlineMutation(workItemId, async database => {
+      const current = database.formalOutlines().find(item => item.legacyKey === legacyKey)
+      if (!current) throw new AppError('NOT_FOUND', '当前大纲不存在，未恢复历史。', { recoverable: true })
+      if (current.currentVersionId !== expectedCurrentVersionId)
+        throw new AppError('CONFLICT', '正式大纲已变化，请重新打开历史后再恢复。', { recoverable: true })
+      const previous = database.formalOutlineHistory(legacyKey).find(item => item.id === versionId)
+      if (!previous) throw new AppError('NOT_FOUND', '历史版本不存在，未覆盖当前大纲。', { recoverable: true })
+      if (previous.isCurrent) return current
+      const written = database.writeFormalOutline({ legacyKey: current.legacyKey,
+        parentLegacyKey: current.parentLegacyKey, nodeType: current.nodeType, seq: current.seq,
+        title: previous.title || current.title, content: previous.content, expectedRevision: current.revision,
+        sourceType: 'restore' })
+      await this.syncPlan(workItemId, database, written.mirror)
+      return written.outline
+    })
+  }
   async updateOutline(workItemId: string, volume: OutlineVolume, content: string): Promise<OutlineUpdateResult> {
     return this.withFormalOutlineMutation(workItemId, async (database) => {
       const outlines = database.formalOutlines()
       const legacyKey = volume === 'total' ? 'total' : `volume-${volume}`
       const current = outlines.find((outline) => outline.legacyKey === legacyKey)
-      const result = database.writeFormalOutline({
+      const result = volume !== 'total' && !current
+        ? database.createFormalVolumeOutline({ volume, title: `第${volume}卷-大纲`, content })
+        : database.writeFormalOutline({
         legacyKey,
         ...(volume !== 'total' && outlines.some((outline) => outline.legacyKey === 'total') ? { parentLegacyKey: 'total' } : {}),
         nodeType: volume === 'total' ? 'summary' : 'volume',
@@ -1493,6 +1492,7 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
         expectedRevision: current?.revision,
         sourceType: 'manual'
       })
+      if ('totalMirror' in result && result.totalMirror) await this.syncPlan(workItemId, database, result.totalMirror)
       await this.syncPlan(workItemId, database, result.mirror)
       return { success: true, volume, content: result.outline.content, storageMode: 'sqlite', mirrorStatus: database.formalOutlines().find((outline) => outline.legacyKey === legacyKey)?.mirrorStatus ?? result.outline.mirrorStatus }
     })
@@ -1506,6 +1506,32 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     return this.withFormalOutlineMutation(workItemId, async (database) => {
       const current = database.formalOutlines().find((outline) => outline.legacyKey === `chapter-${chapterId}`)
       if (!current && plannedVolume === undefined) throw new AppError('VALIDATION_ERROR', '请先在谋篇中为本章选择所属篇卷，再保存章纲。正文不受影响。', { recoverable: true })
+      if (
+        !current &&
+        plannedVolume !== undefined &&
+        !database.formalOutlines().some((outline) => outline.legacyKey === `volume-${plannedVolume}`) &&
+        !database.reservedOutlineKeys().includes(`volume-${plannedVolume}`)
+      ) {
+        let resolvedVolTitle = `第${plannedVolume}卷-大纲`
+        if (database.formalOutlinePlanningStateReady()) {
+          try {
+            const parsed = JSON.parse(database.outlinePlanningState().content) as {
+              volumes?: Array<{ volume?: number; title?: string }>
+            }
+            const foundTitle = parsed.volumes?.find((v) => Number(v?.volume) === plannedVolume)?.title?.trim()
+            if (foundTitle) resolvedVolTitle = foundTitle
+          } catch {
+            // Keep default volume title fallback
+          }
+        }
+        const createdVol = database.createFormalVolumeOutline({
+          volume: plannedVolume,
+          title: resolvedVolTitle,
+          content: ''
+        })
+        if (createdVol.totalMirror) await this.syncPlan(workItemId, database, createdVol.totalMirror)
+        await this.syncPlan(workItemId, database, createdVol.mirror)
+      }
       const result = database.writeFormalOutline({
         legacyKey: `chapter-${chapterId}`,
         ...(!current ? { parentLegacyKey: `volume-${plannedVolume}` } : {}),
@@ -1793,16 +1819,82 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
     }
   }
 
-  private async detectSyncedChapterMirrorDrift(workItemId: string, database: WorkspaceDatabasePort): Promise<void> {
+  private async detectSyncedChapterMirrorDrift(
+    workItemId: string,
+    database: WorkspaceDatabasePort,
+    legacyChapterId?: number
+  ): Promise<void> {
     if (database.textAuthority() === 'files-v1') return
-    const plans = database.readableMirrorPlans({ sourceTypes: ['chapter_markdown'], statuses: ['synced'] }).filter((plan) => plan.action === 'write')
+    const plans = database
+      .readableMirrorPlans({
+        sourceTypes: ['chapter_markdown'],
+        statuses: ['synced'],
+        ...(legacyChapterId !== undefined ? { legacyChapterId } : {})
+      })
+      .filter((plan) => plan.action === 'write')
+    if (!plans.length) return
+
+    const canonicalRoot = await canonicalDirectory(workItemId)
+    const verifiedDirs = new Map<string, string | null>()
+    const resolveParentDir = async (dirRel: string): Promise<string | null> => {
+      if (verifiedDirs.has(dirRel)) return verifiedDirs.get(dirRel)!
+      try {
+        const candidateDir = dirRel ? join(canonicalRoot, ...dirRel.split('/')) : canonicalRoot
+        const realDir = await projectExistingPath(canonicalRoot, candidateDir)
+        verifiedDirs.set(dirRel, realDir)
+        return realDir
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          verifiedDirs.set(dirRel, null)
+          return null
+        }
+        throw error
+      }
+    }
+
+    const uniqueDirs = new Set<string>()
     for (const plan of plans) {
-      const observedHash = await this.readManagedHash(workItemId, plan.relativePath)
-      if (observedHash === null) {
-        // A missing readable copy can be recreated safely from SQLite.
-        await this.syncPlan(workItemId, database, plan)
-      } else if (observedHash !== plan.contentHash) {
-        database.acknowledgeMirror(plan, 'conflict', observedHash, 'MIRROR_EXTERNAL_CHANGE')
+      if (!plan.relativePath || plan.relativePath.includes('\\') || plan.relativePath.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
+        throw new AppError('PATH_ESCAPE', '可读镜像路径无效。', { recoverable: false })
+      }
+      const parts = plan.relativePath.split('/')
+      uniqueDirs.add(parts.slice(0, -1).join('/'))
+    }
+    await Promise.all([...uniqueDirs].map((dirRel) => resolveParentDir(dirRel)))
+
+    const BATCH_SIZE = 48
+    for (let offset = 0; offset < plans.length; offset += BATCH_SIZE) {
+      const batch = plans.slice(offset, offset + BATCH_SIZE)
+      const observedList = await Promise.all(
+        batch.map(async (plan) => {
+          const parts = plan.relativePath.split('/')
+          const dirRel = parts.slice(0, -1).join('/')
+          const fileName = parts[parts.length - 1]!
+          const parentReal = verifiedDirs.get(dirRel)
+          if (!parentReal) return null
+          const targetFile = join(parentReal, fileName)
+          try {
+            const st = await lstat(targetFile)
+            if (st.isSymbolicLink() || !st.isFile()) {
+              return this.readManagedHash(workItemId, plan.relativePath)
+            }
+            return hash(await readFile(targetFile))
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+            throw error
+          }
+        })
+      )
+
+      for (let i = 0; i < batch.length; i++) {
+        const plan = batch[i]!
+        const observedHash = observedList[i]!
+        if (observedHash === null) {
+          // A missing readable copy can be recreated safely from SQLite.
+          await this.syncPlan(workItemId, database, plan)
+        } else if (observedHash !== plan.contentHash) {
+          database.acknowledgeMirror(plan, 'conflict', observedHash, 'MIRROR_EXTERNAL_CHANGE')
+        }
       }
     }
   }
@@ -2038,14 +2130,26 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
 
   private async assertChapterInventory(workItemId: string, expectedRelativePaths: string[]): Promise<void> {
     const manuscriptRoot = await projectDirectory(workItemId, join(workItemId, '正文'))
-    let files: string[] = []
-    try { files = await readdir(manuscriptRoot) } catch (error) {
+    let entries: import('node:fs').Dirent[] = []
+    try { entries = await readdir(manuscriptRoot, { withFileTypes: true }) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    const actual = files
-      .filter((file) => Boolean(parseChapterFileName(file)))
-      .map((file) => `正文/${file}`)
-      .sort((left, right) => left.localeCompare(right, 'zh-CN'))
+    const actual: string[] = []
+    for (const entry of entries) {
+      if (entry.isFile() && parseChapterFileName(entry.name)) {
+        actual.push(`正文/${entry.name}`)
+      } else if (entry.isDirectory()) {
+        const subRoot = await projectDirectory(workItemId, join(manuscriptRoot, entry.name))
+        const subFiles = await readdir(subRoot).catch((error) => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+          throw error
+        })
+        for (const subFile of subFiles) {
+          if (parseChapterFileName(subFile)) actual.push(`正文/${entry.name}/${subFile}`)
+        }
+      }
+    }
+    actual.sort((left, right) => left.localeCompare(right, 'zh-CN'))
     const expected = [...expectedRelativePaths].sort((left, right) => left.localeCompare(right, 'zh-CN'))
     if (actual.length !== expected.length || actual.some((path, index) => path !== expected[index])) {
       throw new AppError('CONFLICT', '正文文件夹中存在未纳入 SQLite 的章节文件，不能安全退回文件模式。', { recoverable: true })
@@ -2053,8 +2157,38 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
   }
 
   private async assertOutlineInventory(workItemId: string, expectedRelativePaths: string[]): Promise<void> {
-    const outlineRoot = await projectDirectory(workItemId, join(workItemId, '大纲'))
     const actual: string[] = []
+    // 1. Top-level 总纲.md
+    try {
+      await projectExistingPath(workItemId, join(workItemId, '总纲.md'))
+      actual.push('总纲.md')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    // 2. 卷纲/*.md
+    const volumeRoot = await projectDirectory(workItemId, join(workItemId, '卷纲'))
+    const volumeFiles = await readdir(volumeRoot).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    })
+    actual.push(...volumeFiles.filter((file) => file.endsWith('.md')).map((file) => `卷纲/${file}`))
+    // 3. 章纲/<卷>/*.md
+    const chapterGroupRoot = await projectDirectory(workItemId, join(workItemId, '章纲'))
+    const chapterGroups = await readdir(chapterGroupRoot, { withFileTypes: true }).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    })
+    for (const group of chapterGroups) {
+      if (!group.isDirectory()) continue
+      const subDir = await projectDirectory(workItemId, join(chapterGroupRoot, group.name))
+      const subFiles = await readdir(subDir).catch((error) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
+      })
+      actual.push(...subFiles.filter((file) => file.endsWith('.md')).map((file) => `章纲/${group.name}/${file}`))
+    }
+    // 4. Legacy 大纲/** if still present on an unmigrated book
+    const outlineRoot = await projectDirectory(workItemId, join(workItemId, '大纲'))
     let rootFiles: string[] = []
     try { rootFiles = await readdir(outlineRoot) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -2066,12 +2200,6 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
     actual.push(...chapterFiles.filter((file) => /^第\d+章\.md$/.test(file)).map((file) => `大纲/章纲/${file}`))
-    const stageRoot = await projectDirectory(workItemId, join(workItemId, '大纲', '阶段纲'))
-    let stageFiles: string[] = []
-    try { stageFiles = await readdir(stageRoot) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    actual.push(...stageFiles.filter((file) => /^第\d+阶段-大纲\.md$/.test(file)).map((file) => `大纲/阶段纲/${file}`))
     const expected = [...expectedRelativePaths].sort((left, right) => left.localeCompare(right, 'zh-CN'))
     actual.sort((left, right) => left.localeCompare(right, 'zh-CN'))
     if (actual.length !== expected.length || actual.some((path, index) => path !== expected[index])) {
@@ -2081,14 +2209,12 @@ export class SqliteManuscriptService implements ManuscriptAuthority {
 }
 
 function normalizeFoundationConfig(value: Record<string, unknown>): WorkspaceFoundationConfig {
-  const sourceNotes = typeof value.sourceNotes === 'string' ? value.sourceNotes.trim() : ''
-  const worldView = typeof value.worldView === 'string' ? value.worldView.trim() : ''
-  if (sourceNotes.length > 100_000 || worldView.length > 100_000 || /\u0000/.test(sourceNotes) || /\u0000/.test(worldView)) {
+  const worldView = typeof value.worldView === 'string' ? value.worldView : ''
+  if (worldView.length > 100_000 || /\u0000/.test(worldView)) {
     throw new AppError('INVALID_PROJECT_STATE', '创作基础 JSON 内容超出安全范围；SQLite 切换已暂停，原文件没有被覆盖。', { recoverable: true })
   }
   return {
     creationPath: value.creationPath === 'research' ? 'research' : 'materials',
-    sourceNotes,
     worldView,
     useRealms: value.useRealms === true,
     useSystem: value.useSystem === true
@@ -2342,7 +2468,7 @@ function modelConfigInputs(settings: AiSettings) {
 }
 
 function workspaceConfigDisplayName(kind: WorkspaceConfigDocumentKind): string {
-  return ({ timeline: '纪事时间线', realms: '境界体系', power_system: '力量体系', cheat_system: '金手指设定', system_ui: '系统界面模板', world_map: '小说地图' } as const)[kind]
+  return ({ timeline: '纪事时间线', realms: '境界体系', power_system: '力量体系', cheat_system: '金手指设定', system_ui: '系统界面模板', world_map: '小说地图', automation: '自动化档' } as const)[kind]
 }
 
 function mirrorConflict(): AppError {

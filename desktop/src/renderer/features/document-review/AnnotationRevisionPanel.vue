@@ -188,9 +188,9 @@ function saveAnswerDraft(task: AnnotationRevisionTask, draft: AuthorQuestionDraf
   </section>
 </template>
 <style scoped>
-.annotation-generation { border-block:1px solid var(--line); padding:.8rem 0; margin-top:.8rem; font:13px/1.6 var(--sans); }
-.generation-actions { display:flex; gap:.4rem; flex-wrap:wrap; margin:.5rem 0; } button { border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:.35rem .5rem; border-radius:3px; font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
-fieldset { margin:.75rem 0; padding:.6rem; border:1px solid var(--line); max-height:22rem; overflow:auto; } label { display:flex; gap:.4rem; margin-bottom:.6rem; } input { flex:none; } small { display:block; color:var(--ink-soft); } p { margin:.4rem 0; } article { padding:.75rem 0; border-bottom:1px solid var(--line); } [role=alert] { color:var(--cinnabar); } button:focus-visible { outline:2px solid var(--accent); } .annotation-runs { margin:.8rem 0; }
+.annotation-generation { border-block:1px solid var(--line); padding:0.75rem 0; margin-top:0.75rem; font:13px/1.6 var(--sans); }
+.generation-actions { display:flex; gap:0.375rem; flex-wrap:wrap; margin:.5rem 0; } button { border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:0.25rem .5rem; border-radius:3px; font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+fieldset { margin:.75rem 0; padding:0.5rem; border:1px solid var(--line); max-height:22rem; overflow:auto; } label { display:flex; gap:0.375rem; margin-bottom:0.5rem; } input { flex:none; } small { display:block; color:var(--ink-soft); } p { margin:0.375rem 0; } article { padding:.75rem 0; border-bottom:1px solid var(--line); } [role=alert] { color:var(--cinnabar); } button:focus-visible { outline:2px solid var(--accent); } .annotation-runs { margin:0.75rem 0; }
 .failed-result { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24rem; overflow:auto; }
 .annotation-question { border:0; padding:0; margin:0; max-height:none; min-width:0; overflow:visible; }
 </style>

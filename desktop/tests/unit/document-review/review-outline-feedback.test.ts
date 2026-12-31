@@ -15,19 +15,15 @@ function fixture(authority: 'files-v1' | 'legacy-sqlite' = 'files-v1') {
   const calls: string[] = [], notices: string[] = []
   const hooks = { read: async () => status(authority) }
   const feedback = createOutlineStorageFeedback(() => { calls.push('status'); return hooks.read() }, () => current.value, requests)
-  const stage = { stage: 1, volume: 1, title: '新阶段', content: '已保存', chapterIds: [], mirrorStatus: 'synced' }
   const ports = {
     current, busy: ref(false), workspaceRequests: requests,
     totalOutline: ref('已保存'), lastSavedTotalOutline: ref('原稿'),
     selectedVolume: ref(1), volumeOutline: ref('已保存'), lastSavedVolumeOutline: ref('原稿'),
-    selectedStage: ref(1), stageTitle: ref('新阶段'), stageOutline: ref('已保存'),
-    lastSavedStageTitle: ref('旧阶段'), lastSavedStageOutline: ref('原稿'), stageOutlines: ref([stage]),
     outlineStorageFeedback: feedback,
-    outlineEditor: ref({ saveReviewedDraft: async () => { calls.push('review-save'); return { snapshot: { content: '已保存', title: '新阶段' }, receipt: {} } } }),
+    outlineEditor: ref({ saveReviewedDraft: async () => { calls.push('review-save'); return { snapshot: { content: '已保存', title: '新标题' }, receipt: {} } } }),
     desktop: { outlines: {
       update: async () => assert.fail('review save cannot fall through to a second write'),
-      updateStage: async () => assert.fail('review save cannot fall through to a second write'),
-      list: async () => ({ stages: [stage] })
+      list: async () => ({ volumes: [] })
     } },
     guard: async (operation: () => Promise<unknown>) => operation(), notice: (value: string) => notices.push(value), refreshWorkflow: async () => {}
   }
@@ -35,8 +31,7 @@ function fixture(authority: 'files-v1' | 'legacy-sqlite' = 'files-v1') {
 }
 const entries = [
   { method: 'saveOutline', key: 'total', baseline: 'lastSavedTotalOutline' },
-  { method: 'saveVolumeOutline', key: 'volume:1', baseline: 'lastSavedVolumeOutline' },
-  { method: 'saveStageOutline', key: 'stage:1', baseline: 'lastSavedStageOutline' }
+  { method: 'saveVolumeOutline', key: 'volume:1', baseline: 'lastSavedVolumeOutline' }
 ] as const
 
 for (const authority of ['files-v1', 'legacy-sqlite'] as const) for (const entry of entries) test(`${entry.key} review save reads ${authority} status instead of inventing a storage receipt`, async () => {

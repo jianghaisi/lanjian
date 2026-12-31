@@ -82,12 +82,13 @@ test('real manuscript versions reject stale generation before the domain task ca
 test('real planning generator produces a non-canon package through the candidate adapter with no fake chapter', async t => {
   const f = await fixture(t)
   await f.workspace.saveBookProfile({ ...await f.workspace.bookProfile(), plannedVolumes: 1 })
-  await f.workspace.saveFoundation({ ...await f.workspace.foundation(true), sourceNotes: '少年修复师听见旧物记忆，追查雨夜旧案。' })
+  await f.workspace.saveFoundation({ ...await f.workspace.foundation(true) })
   const before = await hashes(f.project.path)
   const responses = [
     { premise: '旧物有记忆', worldView: '记忆留存在旧物里，使用能力会疲倦', characters: [{ name: '沈砚', role: '修复师', arcSeed: '寻找失踪的人' }], powerSystem: '从听见片段到辨明完整记忆', cheatSystem: '触碰旧物可听见声音', rationale: '围绕记忆与真相展开' },
     { title: '雨夜旧案', summary: '修复师追查旧案', content: '从修复旧物发现疑点，追索线索与阻挠，最终查明真相。' },
-    { volumes: [{ order: 1, title: '旧城雨声', goal: '发现关键线索', summary: '寻找第一件遗失的物品并查明旧案', storyContent:'沈砚修复旧物听见旧案中的争吵，循声音找到失踪者留下的物品，再根据物品追查当年的目击者。', ending: '真相浮现后面对新的选择' }] }
+    // 卷名阶段只接目录：storyContent（卷纲正文）留给逐卷生成。
+    { volumes: [{ order: 1, title: '旧城雨声', goal: '发现关键线索', summary: '寻找第一件遗失的物品并查明旧案', ending: '真相浮现后面对新的选择' }] }
   ]
   let calls = 0
   const drafts = new PlanningDraftService({ async complete(instruction) { if(instruction.startsWith('复核下方完整候选'))return {content:'{"issues":[]}'};calls++; return { content: JSON.stringify(responses.shift()) } } }, f.workspace)
@@ -107,7 +108,7 @@ test('real planning generator produces a non-canon package through the candidate
   assert.deepEqual(await hashes(f.project.path), before)
 })
 
-for (const [key, label, destination] of [['total', '全书总纲', 'AI 生成总纲'], ['volume-2', '第 2 卷卷纲', '拆分卷纲'], ['stage-3', '第 3 个阶段纲', '细化本卷大纲']]) {
+for (const [key, label, destination] of [['total', '全书总纲', 'AI 生成总纲'], ['volume-2', '第 2 卷卷纲', '拆分卷纲']]) {
   for (const empty of [false, true]) test(`missing planning source ${key}, empty=${empty} names the recovery path without issuing evidence or starting work`, async t => {
     const f = await fixture(t)
     const dispatcher = f.dispatcher(planningTools({ ...f,
@@ -140,3 +141,4 @@ test('valid planning reads keep exact evidence; a later missing read revokes the
   await assert.rejects(() => invoke(dispatcher, 'read_planning_outline', { key: 'total' }), { code: 'NOT_FOUND' })
   await assert.rejects(() => invoke(dispatcher, 'expand_outline', { parentKey: 'total', expectedRevision: source.revision, count: 1, instruction: '' }), { code: 'CONFLICT' })
 })
+

@@ -181,7 +181,8 @@ def acquire(url, job):
         (folder / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
         frame({"stage": "transcribing", "progress": 45})
         model = WhisperModel(str(contained(ROOT / "model")), device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
-        segments, details = model.transcribe(str(filename), beam_size=5, vad_filter=True)
+        # Whisper 的中文输出默认偏向繁体；提示词要求简体，避免知识库卡片出现繁体正文。
+        segments, details = model.transcribe(str(filename), beam_size=5, vad_filter=True, initial_prompt="以下是普通话的句子，请使用简体中文输出，并保留标点。")
         timed = []
         last_progress = 45
         for segment in segments:

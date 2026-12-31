@@ -98,7 +98,6 @@ export class BookImportService {
   constructor(
     private readonly projects: ProjectService,
     private readonly documents: DocumentService,
-    private readonly researchLibrary?: { importManualDocument: (title: string, content: string) => Promise<Array<{ id: string }>> },
     private readonly beforeManifestFile?: (fileName: string, index: number) => Promise<void>
   ) {}
 
@@ -510,7 +509,7 @@ export class BookImportService {
     const selectedIndexes = input.selectedChapterIndexes ?? source.parsedChapters.filter(item => item.selectedByDefault).map(item => item.sourceIndex)
     const selected = selectedIndexes.map(index => source.parsedChapters.find(item => item.sourceIndex === index))
     if (input.ownership === 'owned' && (!selectedIndexes.length || new Set(selectedIndexes).size !== selectedIndexes.length || selected.some(item => !item))) invalidImport('章节选择已经失效，请重新预览文稿')
-    if (input.ownership === 'material' && !this.researchLibrary) throw new AppError('INTERNAL_ERROR', '作者资料导入服务尚未就绪', { recoverable: false })
+    if (input.ownership === 'material' && !ownManifest) throw new AppError('FEATURE_UNAVAILABLE', '作品资料导入已经下线；请在“我的资料”里新建资料卡。', { recoverable: true })
     const guard = () => this.projects.currentPath()
     // Claims are consumed before the durable guard or content mutation; a failed
     // write must never turn the same preview into another authorization.
@@ -545,17 +544,13 @@ export class BookImportService {
       }
       result = { ownership: 'owned', title, importedChapterIds: chapterIds }
     } else if (input.ownership === 'material') {
-      await guard()
-      const sources = await this.researchLibrary!.importManualDocument(title, source.content)
-      const sourceIds = sources.map((item) => item.id)
-      operation.sourceIds = sourceIds
-      await writeImportOperation(root, operation, 'running', guard)
+      // 作品资料导入已下线：清单里的资料文件只为旧稿接续留存证据，不再切成资料卡。
       record = {
         id, importedAt, fileName: source.fileName, title, sha256: source.hash,
-        ownership: 'material', chapterIds: [], sourceIds,
+        ownership: 'material', chapterIds: [], sourceIds: [],
         storagePath: `.webnovel/imports/sources/${source.hash}${source.sourceExtension}`
       }
-      result = { ownership: 'material', title, importedChapterIds: [], importedSourceIds: sourceIds }
+      result = { ownership: 'material', title, importedChapterIds: [], importedSourceIds: [] }
     } else {
       const referenceRoot = await projectDirectory(root, join(root, '参考资料', '外部书籍', `${title}-${source.hash.slice(0, 8)}`))
       await guard()

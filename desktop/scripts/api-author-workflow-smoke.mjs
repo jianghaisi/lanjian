@@ -47,29 +47,26 @@ async function start() {
   })
   await page.reload(); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
 }
-async function create(title, manual = false) {
+async function create(title) {
   if (!await page.getByTestId('create-work-item').isVisible()) await page.getByTestId('library-all-works-back').click()
   await page.getByTestId('create-work-item').click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill(title)
+  await page.locator('input[placeholder="作品名"]').fill(title)
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, books)
   await page.getByTestId('choose-create-folder').click()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="creation-model-defaults"]')?.textContent.includes('正在核对'))
-  if (manual) {
-    await page.getByTestId('creation-model-defaults').locator('input[type="checkbox"]').check()
-    await page.waitForFunction(() => !document.querySelector('[data-testid="creation-model-defaults"]')?.textContent.includes('正在核对'))
-  }
   await page.locator('.create-book-modal footer .control-button.primary').click()
   await page.getByRole('button', { name: '返回我的作品', exact: true }).waitFor()
   await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' })
-  await page.getByTestId('new-project-guide').waitFor()
+  await page.getByTestId('book-home').waitFor()
 }
+// 设置只有一层：窗口导航点「AI 与模型」一次直达分类页，子页由内容区标签行切换。
 async function settings(section = 'connection') {
-  await page.locator('[data-nav-parent="settings"]').click()
-  await page.getByTestId('settings-category-ai').click()
+  if (!await page.locator('.settings-page').count()) await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.locator('.settings-page').waitFor()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="ai"]').click()
   await settled()
-  if (section !== 'connection') await page.getByTestId(`settings-nav-${section}`).click()
+  if (section !== 'connection') await page.getByTestId(`settings-title-tab-${section}`).click()
   await settled()
-  await page.locator('.model-workflow-heading h2').filter({ hasText: section === 'routing' ? '本书模型' : 'API 接口' }).waitFor()
+  await page.locator('.settings-page .archive-page-heading h2').filter({ hasText: 'AI 与模型' }).waitFor({ state: 'attached' })
 }
 async function chooseModel(model, manual = false) {
   await manager().getByTestId('routing-model-shared').click()
@@ -127,14 +124,11 @@ try {
   await name.evaluate(e => { e.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); e.value = '共用创作接口'; e.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true })); e.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '共用创作接口' })) })
   await page.getByTestId('global-connection-url').fill(endpoint)
   await page.getByTestId('global-connection-key').fill('synthetic-ui-key')
-  await page.getByTestId('model-return-to-writing').click(); assert.equal(await manager().count(), 1)
   await capture('01b-add-api-form')
   await page.getByTestId('global-save-connection').focus(); await page.keyboard.press('Enter'); await settled()
   assert.equal(await manager().getByRole('alert').count(), 0)
   assert.equal(await manager().locator('[data-global-id]').count(), 1); assert.equal(requests.length, 0)
   assert.match(await manager().innerText(), /共用创作接口/)
-  await page.getByTestId('model-return-to-writing').hover()
-  assert.equal(await page.getByTestId('model-return-to-writing').evaluate(e => getComputedStyle(e).color), 'rgb(245, 243, 235)')
   await page.getByTestId('configure-book-models').hover()
   assert.equal(await page.getByTestId('configure-book-models').evaluate(e => getComputedStyle(e).color), 'rgb(32, 39, 34)')
   await page.mouse.move(0, 0)
@@ -199,7 +193,11 @@ try {
   await page.getByTestId('save-outline-document').click()
   await page.getByTestId('outline-save-state').filter({ hasText: /已保存/ }).waitFor({ state: 'attached' })
   const requestsBeforeReturn = requests.length
-  await settings('routing'); await page.getByTestId('model-return-to-writing').click()
+  await settings('routing')
+  // 「↗ 返回创作」按钮已移除：改从作品首页回到谋篇 → 总纲，验证同一件事（总纲内容未被改动、不触发模型请求）。
+  await page.getByTestId('studio-home').click()
+  await page.getByTestId('home-module-planning').click()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="total-outline"]').first().click()
   await outline.waitFor()
   assert.match(await outline.innerText(), /返回后仍留在这里/)
   assert.equal(await page.getByTestId('outline-editor').getAttribute('data-document-kind'), 'total')
@@ -219,7 +217,7 @@ try {
   assert.equal((await readBook('流程乙书')).shared.model, 'writer-beta')
   assert.equal((await readBook('流程甲书')).shared.model, 'writer-alpha')
   checks.push('new book inherits default with no repeated API key; A/B independently choose models')
-  await page.getByTestId('settings-nav-connection').click(); await settled()
+  await page.getByTestId('settings-title-tab-connection').click(); await settled()
   rejectCatalog = true; await page.getByTestId('open-model-tests').click()
   await manager().getByRole('alert').waitFor(); assert.equal(await manager().locator('.test-row').count(), 0)
   rejectCatalog = false
@@ -241,7 +239,7 @@ try {
   assert.deepEqual(await readFile(join(modelData, 'global-model-connections.json')), savedCatalog)
   checks.push('relaunch preserves book model and global API bytes')
   // Seed a historical file in the synthetic book, then verify the existing recovery owner survives the UI move.
-  await shelf(); await create('历史丙书', true); await shelf()
+  await shelf(); await create('历史丙书'); await shelf()
   const legacyProfile = { connectionId: 'primary', model: 'writer-beta', temperature: .55, topP: .8, maxTokens: 12000 }
   const legacy = JSON.stringify({ version: 2, connections: [{ id: 'primary', name: '旧书接口', baseUrl: endpoint }], routingMode: 'perTask', shared: legacyProfile, tasks: Object.fromEntries(['outline', 'chapterOutline', 'prose', 'review'].map((task, i) => [task, { ...legacyProfile, temperature: i / 10 }])) }, null, 2) + '\n'
   const legacyFile = join(books, '历史丙书', '.webnovel/ai-settings.json')
@@ -272,7 +270,7 @@ try {
   assert.equal((await readBook('历史丙书')).tasks.prose.parameterPolicy.mode, 'auto')
   assert.ok((await readBook('历史丙书')).references.some(r => r.kind === 'global' && r.globalConnectionId === globalId))
   checks.push('old per-task assignments remain visible and byte-stable; legacy transfer preview cancel and explicit save')
-  await page.getByTestId('settings-nav-connection').click(); await settled()
+  await page.getByTestId('settings-title-tab-connection').click(); await settled()
   await capture('07-api-paper-125', 1100, 900, 1.25)
   await page.getByTestId('global-add-connection').click()
   await page.getByTestId('global-connection-name').fill('原生备用接口')
@@ -295,7 +293,7 @@ try {
   await page.getByTestId('delete-global-connection').click()
   await page.getByTestId('confirm-delete-global-connection').click(); await settled()
   assert.equal(await manager().locator('[data-global-id]').count(), 1)
-  await page.getByTestId('settings-nav-routing').click(); await settled()
+  await page.getByTestId('settings-title-tab-routing').click(); await settled()
   assert.match(await manager().innerText(), /不可用/)
   assert.match(await manager().getByLabel('正文创作接口', { exact: true }).locator('option:checked').innerText(), /不可用/)
   assert.equal((await readBook('流程甲书')).shared.model, 'writer-alpha')

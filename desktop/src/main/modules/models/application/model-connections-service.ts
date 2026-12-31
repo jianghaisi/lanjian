@@ -50,10 +50,22 @@ export class ModelConnectionsService {
     this.checkRevision(current.revision, input.connectionRevision)
     const next = { ...current }
     if (input.name !== undefined) next.name = input.name
+    if (input.baseUrl !== undefined) next.baseUrl = input.baseUrl
+    if (input.protocol !== undefined && input.protocol !== effectiveRemoteModelProtocol(current)) {
+      next.protocol = input.protocol
+    } else if (input.protocol !== undefined && current.protocol !== undefined) {
+      next.protocol = input.protocol
+    }
     if (input.enabled !== undefined) next.enabled = input.enabled
     if (input.apiKey !== undefined) next.encryptedApiKey = encryptModelConnectionKey(this.secrets, input.apiKey)
     if (input.clearApiKey) delete next.encryptedApiKey
-    if (next.name === current.name && next.enabled === current.enabled && next.encryptedApiKey === current.encryptedApiKey) {
+    if (
+      next.name === current.name &&
+      next.baseUrl === current.baseUrl &&
+      next.protocol === current.protocol &&
+      next.enabled === current.enabled &&
+      next.encryptedApiKey === current.encryptedApiKey
+    ) {
       if (guard) { await guard.recheck(); guard.assertActive() }
       const latest = await this.repository.read()
       guard?.assertActive()

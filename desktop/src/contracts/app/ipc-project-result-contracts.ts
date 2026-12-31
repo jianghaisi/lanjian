@@ -10,21 +10,32 @@ import type {
   WorkspaceBackupResult,
   WorkspaceRestorePreview
 } from '../index'
+import type {
+  MirrorLayoutMigrationItemDto,
+  MirrorLayoutMigrationPreviewDto,
+  MirrorLayoutMigrationResultDto
+} from '../library/types'
 import type { IpcValueDecoder } from '../core/ipc-result-contracts'
-import { decodeLibraryOutlineResult } from '../library/library-outline-preview'
 
 const successOnlyChannels = ['projects:remove-recent', 'projects:open-trash']
 const autoBackupChannels = ['projects:auto-backup-get', 'projects:auto-backup-update', 'projects:auto-backup-run']
 const realTrialChannels = ['projects:real-trial-report', 'projects:save-real-trial-chapter', 'projects:save-real-trial-conclusion']
 
 export const projectIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>> = {
-  'projects:library-outline-preview': decodeLibraryOutlineResult,
   'projects:choose-directory': nullable(directoryPath),
+  'projects:rename': (value, path) => {
+    const result = object(value, path)
+    projectSummary(result.project, `${path}.project`)
+    return value
+  },
   'projects:switch': projectSwitch,
   'projects:trash': projectTrash,
   'projects:status': projectStatus,
   'projects:migration-preview': projectMigrationPreview,
   'projects:migrate': projectMigrationResult,
+  'projects:mirror-layout-preview': mirrorLayoutMigrationPreview,
+  'projects:mirror-layout-execute': mirrorLayoutMigrationResult,
+  'projects:reveal-path': projectRevealPath,
   'projects:workspace-backup-create': nullable(workspaceBackupResult),
   'projects:manuscript-export': nullable(manuscriptExportResult),
   'projects:auto-backup-choose-directory': nullable(directoryPath),
@@ -38,6 +49,13 @@ function projectSwitch(value: unknown, path: string): unknown {
   const result = object(value, path)
   literal(result.success, true, `${path}.success`)
   directoryPath(result.path, `${path}.path`)
+  return value
+}
+
+function projectRevealPath(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  literal(result.success, true, `${path}.success`)
+  requiredText(result.targetPath, `${path}.targetPath`, 32_767)
   return value
 }
 
@@ -110,6 +128,39 @@ function projectMigrationResult(value: unknown, path: string): ProjectMigrationR
   bool(result.migrated, `${path}.migrated`)
   if (result.backupRelativePath !== undefined) safeRelativePath(result.backupRelativePath, `${path}.backupRelativePath`)
   return value as ProjectMigrationResult
+}
+
+function mirrorLayoutMigrationItem(value: unknown, path: string): MirrorLayoutMigrationItemDto {
+  const item = object(value, path)
+  oneOf(item.kind, ['body', 'outline'], `${path}.kind`)
+  requiredText(item.sourceId, `${path}.sourceId`, 500)
+  requiredText(item.identityKey, `${path}.identityKey`, 500)
+  text(item.title, `${path}.title`, 500)
+  if (item.fromRelativePath !== '') safeRelativePath(item.fromRelativePath, `${path}.fromRelativePath`)
+  safeRelativePath(item.toRelativePath, `${path}.toRelativePath`)
+  oneOf(item.status, ['already-migrated', 'ready', 'missing-recreate', 'external-conflict', 'target-collision'], `${path}.status`)
+  if (item.contentHash !== '') fingerprint(item.contentHash, `${path}.contentHash`)
+  return value as MirrorLayoutMigrationItemDto
+}
+
+function mirrorLayoutMigrationPreview(value: unknown, path: string): MirrorLayoutMigrationPreviewDto {
+  const result = object(value, path)
+  directoryPath(result.workItemId, `${path}.workItemId`)
+  bool(result.required, `${path}.required`)
+  bool(result.canMigrate, `${path}.canMigrate`)
+  fingerprint(result.previewDigest, `${path}.previewDigest`)
+  boundedArray(result.items, `${path}.items`, 50_000).forEach((entry, index) => mirrorLayoutMigrationItem(entry, `${path}.items[${index}]`))
+  boundedArray(result.conflicts, `${path}.conflicts`, 50_000).forEach((entry, index) => mirrorLayoutMigrationItem(entry, `${path}.conflicts[${index}]`))
+  return value as MirrorLayoutMigrationPreviewDto
+}
+
+function mirrorLayoutMigrationResult(value: unknown, path: string): MirrorLayoutMigrationResultDto {
+  const result = object(value, path)
+  bool(result.migrated, `${path}.migrated`)
+  if (result.backupRelativeDirectory !== null) safeRelativePath(result.backupRelativeDirectory, `${path}.backupRelativeDirectory`)
+  count(result.relocatedCount, `${path}.relocatedCount`)
+  mirrorLayoutMigrationPreview(result.preview, `${path}.preview`)
+  return value as MirrorLayoutMigrationResultDto
 }
 
 function workspaceBackupResult(value: unknown, path: string): WorkspaceBackupResult {

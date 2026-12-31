@@ -6,6 +6,7 @@ import { WorkspaceWriteCoordinator } from '../../../core/application/workspace-w
 import { atomicWriteText } from '../../../platform/storage/atomic-file'
 import { canonicalDirectory, projectExistingPath, projectTargetPath } from '../../../platform/storage/project-path'
 import { ManuscriptTextObjects } from './manuscript-text-objects'
+import { isValidManuscriptOrOutlineMirrorPath } from '../domain/mirror-paths'
 
 const writes = new WorkspaceWriteCoordinator()
 const recoveryDirectory = '.webnovel/recovery/text-writes'
@@ -197,9 +198,7 @@ export class ManuscriptFileStore {
 export function textHash(content: string): string { return createHash('sha256').update(content, 'utf8').digest('hex') }
 
 function assertManuscriptPath(path: string): void {
-  if (typeof path !== 'string' || path.length > 1024 || !/^(正文|大纲)\/.+\.md$/.test(path)
-    || path.includes('\\') || path.includes(':') || path.includes('\0')
-    || path.split('/').some(part => !part || part === '.' || part === '..' || /[ .]$/.test(part))) {
+  if (!isValidManuscriptOrOutlineMirrorPath(path)) {
     throw new AppError('PATH_ESCAPE', '稿件文件引用无效。', { recoverable: true })
   }
 }
@@ -212,7 +211,7 @@ function validateInput(input: TextFileSaveInput): void {
     || !['body', 'outline'].includes(input.kind) || typeof input.title !== 'string' || input.title.length > 500
     || (input.expectedHash !== null && !digest.test(input.expectedHash))) throw invalid('稿件保存请求无效。')
   assertManuscriptPath(input.relativePath)
-  if (!input.relativePath.startsWith(input.kind === 'body' ? '正文/' : '大纲/')) throw invalid('稿件类型与位置不一致。')
+  if (!isValidManuscriptOrOutlineMirrorPath(input.relativePath, input.kind)) throw invalid('稿件类型与位置不一致。')
   validateText(input.content)
 }
 function decodeReceipt(value: unknown): TextWriteReceipt {

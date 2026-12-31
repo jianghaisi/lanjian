@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { isAllowedAppNavigation, isAllowedExternalUrl } from '../../src/main/bootstrap/window-security'
+import { isAllowedAppNavigation, isAllowedExternalUrl, isAllowedMicrophoneCapture } from '../../src/main/bootstrap/window-security'
 
 test('allows only credential-free HTTP(S) links to leave the application', () => {
   assert.equal(isAllowedExternalUrl('https://example.com/source?q=1'), true)
@@ -30,9 +30,29 @@ test('desktop composition keeps sandbox isolation and wires every navigation gua
   assert.equal((source.match(/new BrowserWindow\(/g) || []).length, 1)
   assert.match(source, /contextIsolation: true, nodeIntegration: false, sandbox: true/)
   assert.match(source, /setWindowOpenHandler\(\(\{ url \}\) => \{ if \(isAllowedExternalUrl\(url\)\)/)
-  assert.match(source, /setPermissionRequestHandler\(\(_webContents, _permission, callback\) => callback\(false\)\)/)
+  // Permission handlers never blanket-grant: both go through the microphone
+  // allowlist, which denies every other permission and every unarmed request.
+  assert.match(source, /const captureAllowed = \(contents: Electron\.WebContents \| null, permission: string, details: \{ isMainFrame\?: boolean; requestingUrl\?: string \}, types: string\[\]\) => isAllowedMicrophoneCapture\(\{/)
+  assert.equal((source.match(/callback\( captureAllowed\(/g) || []).length, 1)
+  assert.equal((source.match(/setPermissionCheckHandler\(\(contents, permission, _origin, details\) => captureAllowed\(/g) || []).length, 1)
+  assert.doesNotMatch(source, /callback\(true\)/)
   assert.match(source, /webContents\.on\('will-navigate', guardNavigation\)/)
   assert.match(source, /webContents\.on\('will-redirect', guardNavigation\)/)
+})
+
+test('microphone capture stays opt-in for one armed foreground main frame', () => {
+  const base = {
+    ownWindow: true, permission: 'media', mainFrame: true,
+    currentUrl: 'file:///C:/app/out/renderer/index.html',
+    requestingUrl: 'file:///C:/app/out/renderer/index.html',
+    mediaTypes: ['audio'], visible: true, focused: true, armed: true
+  }
+  assert.equal(isAllowedMicrophoneCapture(base), true)
+  for (const [key, value] of [
+    ['ownWindow', false], ['mainFrame', false], ['visible', false], ['focused', false],
+    ['armed', false], ['permission', 'geolocation'], ['mediaTypes', ['audio', 'video']],
+    ['requestingUrl', 'https://example.com/']
+  ] as const) assert.equal(isAllowedMicrophoneCapture({ ...base, [key]: value }), false, key)
 })
 
 test('preload exposes a typed facade without giving renderer raw IPC access', () => {
@@ -40,11 +60,12 @@ test('preload exposes a typed facade without giving renderer raw IPC access', ()
   assert.equal((source.match(/contextBridge\.exposeInMainWorld\(/g) || []).length, 1)
   assert.match(source, /contextBridge\.exposeInMainWorld\('novelDesktop', desktopApi\)/)
   assert.equal((source.match(/ipcRenderer\.invoke\(/g) || []).length, 1)
-  assert.deepEqual([...source.matchAll(/ipcRenderer\.send\('([^']+)'/g)].map((match) => match[1]).sort(), [
-    'app:close-ready', 'app:show-selection-ai-menu'
+  assert.deepEqual([...new Set([...source.matchAll(/ipcRenderer\.send\('([^']+)'/g)].map((match) => match[1]))].sort(), [
+    'app:close-ready', 'app:show-selection-ai-menu', 'app:window-control', 'app:window-state-request', 'tool-bus:ui-response'
   ])
-  assert.deepEqual([...source.matchAll(/ipcRenderer\.on\('([^']+)'/g)].map((match) => match[1]).sort(), [
-    'app:before-close', 'app:selection-ai-action', 'app:window-shown'
+  assert.deepEqual([...new Set([...source.matchAll(/ipcRenderer\.on\('([^']+)'/g)].map((match) => match[1]))].sort(), [
+    'app:before-close', 'app:selection-ai-action', 'app:window-activity', 'app:window-maximized', 'app:window-shown',
+    'tool-bus:confirmations-changed', 'tool-bus:ui-request', 'tool-bus:workspace-mutated'
   ])
   assert.doesNotMatch(source, /exposeInMainWorld\([^\n]+ipcRenderer/)
 })

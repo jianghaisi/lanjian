@@ -16,8 +16,48 @@ export class LocalModelService implements LocalTextProvider {
   private loaded?:Promise<void>
   private saves:Promise<void>=Promise.resolve()
   constructor(private catalog:readonly ModelManifest[],private source:ModelAssetSource,private runtime:RuntimePort,private store:StorePort,private installer?:ModelRuntimeInstaller){}
+  getCatalog(): readonly ModelManifest[] { return this.catalog }
+  setCatalog(nextCatalog: readonly ModelManifest[]): void {
+    this.catalog = [...nextCatalog]
+    const nextIds = new Set(this.catalog.map(m => m.id))
+    for (const id of [...this.views.keys()]) {
+      if (!nextIds.has(id) && !this.operations.has(id)) {
+        this.views.delete(id)
+      }
+    }
+    for (const m of this.catalog) {
+      if (this.operations.has(m.id)) continue
+      const existing = this.views.get(m.id)
+      const freshBase = this.base(m)
+      if (!existing) {
+        this.views.set(m.id, freshBase)
+        continue
+      }
+      if (existing.state === 'ready' && existing.revision === m.revision) {
+        this.views.set(m.id, {
+          ...freshBase,
+          ...(existing.operation ? { operation: existing.operation } : {}),
+          state: 'ready',
+          capabilities: existing.capabilities,
+          progress: 100,
+          message: existing.message
+        })
+      } else if (existing.revision !== m.revision) {
+        this.views.set(m.id, freshBase)
+      } else {
+        this.views.set(m.id, {
+          ...freshBase,
+          ...(existing.operation ? { operation: existing.operation } : {}),
+          state: existing.state,
+          capabilities: existing.capabilities,
+          progress: existing.progress,
+          message: existing.message
+        })
+      }
+    }
+  }
   private manifest(id:string){const m=this.catalog.find(m=>m.id===id);if(!m)throw new AppError('VALIDATION_ERROR','此本地模型尚未上架。',{recoverable:true});return m}
-  private base(m:ModelManifest):LocalModelView{return {id:m.id,name:m.name,family:m.family,description:m.description,revision:m.revision,bytes:m.files.reduce((n,f)=>n+f.bytes,0),quantization:m.quantization,license:m.license,publisher:m.publisher,publisherKind:m.publisherKind,developmentStatus:m.developmentStatus,state:'not-installed',capabilities:[],contextTokens:m.contextTokens,maxOutputTokens:m.maxOutputTokens,recommendedOutputTokens:m.recommendedOutputTokens,samplingDefaults:m.samplingDefaults,systemReserveTokens:m.systemReserveTokens,progress:0,message:'尚未找到本机资源',canDownload:false}}
+  private base(m:ModelManifest):LocalModelView{return {id:m.id,name:m.name,family:m.family,description:m.description,revision:m.revision,bytes:m.files.reduce((n,f)=>n+f.bytes,0),quantization:m.quantization,license:m.license,publisher:m.publisher,publisherKind:m.publisherKind,developmentStatus:m.developmentStatus,...(m.repoId!==undefined?{repoId:m.repoId}:{}),...(m.downloads!==undefined?{downloads:m.downloads}:{}),...(m.likes!==undefined?{likes:m.likes}:{}),...(m.updatedAt!==undefined?{updatedAt:m.updatedAt}:{}),state:'not-installed',capabilities:[],contextTokens:m.contextTokens,maxOutputTokens:m.maxOutputTokens,recommendedOutputTokens:m.recommendedOutputTokens,samplingDefaults:m.samplingDefaults,systemReserveTokens:m.systemReserveTokens,progress:0,message:'尚未找到本机资源',canDownload:false}}
   private load(){
     return this.loaded??=this.store.read().then(rows=>{
       for(const m of this.catalog){

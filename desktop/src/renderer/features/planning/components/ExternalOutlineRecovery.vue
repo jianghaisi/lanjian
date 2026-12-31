@@ -15,7 +15,7 @@ async function inspect() {
   const request = ++requestGeneration
   busy.value = true; message.value = ''; preview.value = null
   try {
-    const result = await window.novelDesktop.chapterOutlines.previewExternalMirror(props.chapterId)
+    const result = await window.novelDesktop!.chapterOutlines.previewExternalMirror(props.chapterId)
     if (request !== requestGeneration) return
     preview.value = result
   } catch (error) {
@@ -35,7 +35,7 @@ async function adopt() {
   const target = { workItemId: props.workItemId, chapterId: props.chapterId, draft: props.draft }
   busy.value = true; message.value = ''
   try {
-    const result = await window.novelDesktop.chapterOutlines.adoptExternalMirror(token)
+    const result = await window.novelDesktop!.chapterOutlines.adoptExternalMirror(token)
     if (request !== requestGeneration) return
     preview.value = null
     message.value = result.mirrorPending ? '正式章纲已恢复，外部文件仍需核对；请勿重复采用。' : '外部章纲已作为新版本恢复，原版本已保留。'

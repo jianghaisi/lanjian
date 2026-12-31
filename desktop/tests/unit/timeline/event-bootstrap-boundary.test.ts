@@ -77,7 +77,7 @@ async function fixture(context: TestContext, sqliteMode = true, warm = false, pr
     capture: async () => { throw new AppError('FEATURE_UNAVAILABLE', 'synthetic unconfigured key') }
   }, {} as never, {} as never, {} as never, async () => scope, () => scope)
   const packages = new PlanningPackageService(projects, planning, documents, undefined, characters, workspace)
-  const imports = new BookImportService(projects, documents, library)
+  const imports = new BookImportService(projects, documents)
   const continuation = new ContinuationAnalysisService({ complete: async () => assert.fail('no model calls') }, projects, imports, workspace, characters, planning)
   const events = createEventRuntime(projects, databases, writes)
   const bootstrap = new WorkspaceBootstrapService({ projects, documents, workspace, researchLibrary: library,

@@ -27,14 +27,25 @@ test('gallery background sits below its toolbar and uses logical geometry', asyn
   assert.match(source, /block-size/)
 })
 
-test('project library has one all-works view and no archive preference state', async () => {
+test('project library ships the minimalist single-column shelf without retired archive or companion clutter', async () => {
   const [source, gallery] = await Promise.all([readFile(libraryUrl, 'utf8'), readFile(galleryUrl, 'utf8')])
-  assert.match(source, /LibraryWorksGallery/)
-  assert.match(source, /allWorksExpanded\.value = true/)
-  assert.match(source, /library-overview-panel/)
-  assert.match(source, /:class="\{ expanded: allWorksExpanded \}"/)
+  assert.match(source, /data-testid="project-library"/)
+  assert.match(source, /class="vsc-book-row-open work-item-open"/)
+  assert.doesNotMatch(source, /<StudioLibrary|LibraryArchiveHero|library-overview-panel|allWorksExpanded/)
   assert.match(gallery, /data-testid="library-all-works-back"/)
   assert.match(gallery, /emit\('back'\)/)
-  assert.doesNotMatch(source, /companionReducedMotion/)
-  assert.doesNotMatch(source, /最近的作品|useLibraryShelf|archivedCount|已归档/)
+  assert.doesNotMatch(source, /companionReducedMotion|useCompanionRuntime/)
+  assert.doesNotMatch(source, /useLibraryShelf|archivedCount|已归档/)
+})
+
+test('list rows keep index, progress, latest chapter and action on one line', async () => {
+  const source = await readFile(galleryUrl, 'utf8')
+  assert.match(source, /cardHeight\.value = displayMode\.value === 'list' \? 84 : 180/)
+  assert.match(source, /\.is-paged \.display-list \.work-card-copy\{display:grid;grid-template-columns:auto minmax\(0,1\.6fr\)/)
+  assert.match(source, /\.is-paged \.display-list \.work-card-index\{display:block/)
+  assert.match(source, /\.is-paged \.display-list \.work-card-meta\{grid-column:3/)
+  assert.match(source, /\.is-paged \.display-list \.work-card-chapter\{grid-column:4/)
+  assert.match(source, /\.is-paged \.display-list \.work-card-action\{grid-column:5/)
+  // The list keeps both tags instead of dropping the second one.
+  assert.match(source, /\.is-paged \.display-list \.work-card-tags i\+i\{display:inline-flex\}/)
 })

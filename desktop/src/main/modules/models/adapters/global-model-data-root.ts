@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, realpath } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { AppError } from '../../../core/errors/app-error'
 import { atomicWriteText } from '../../../platform/storage/atomic-file'
 import {
@@ -104,7 +104,10 @@ async function exactDirectory(path: string): Promise<string> {
   try {
     const lexical = resolve(path)
     const actual = await realpath(lexical)
-    if (!samePath(actual, lexical)) throw storageError()
+    // Windows 8.3 短名（例如 JIANGC~1）会让词法路径与 realpath 结果不同，但两者指向同一目录。
+    // 先按父目录的真实路径展开一次再比较，既保留“拒绝被重定向目录”的校验，也不误判合法路径。
+    const expanded = join(await realpath(dirname(lexical)), basename(lexical))
+    if (!samePath(actual, lexical) && !samePath(actual, expanded)) throw storageError()
     return actual
   } catch (error) {
     if (error instanceof AppError) throw error

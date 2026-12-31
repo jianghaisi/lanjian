@@ -49,8 +49,8 @@ export function createPlanningExpansionActions(ports) {
         return
       ports.expansionTasks.value = tasks.filter((task) => task.request.parentKey === key)
       ports.expansionError.value = source?.content.trim() ? '' : key === 'total'
-        ? '全书总纲还没有已保存的内容。请返回编辑，手写并保存或点击“AI 生成总纲”；已有候选请在“创作筹备”逐项采用总纲后，再拆分卷纲。'
-        : '当前卷纲或阶段纲还没有已保存的内容。请返回编辑并保存；如已生成候选，请先预览采用，再拆解下一层。'
+        ? '全书总纲还没有已保存的内容。请返回编辑，手写并保存或点击“AI 生成总纲”；确认卷名后，再到卷纲界面选择一卷或多卷生成卷纲。'
+        : '当前卷纲还没有已保存的内容。请返回编辑并保存；如已生成候选，请先预览采用，再拆解下一层。'
       if (
         ports.expansionTasks.value.some((task) => ['queued', 'preparing', 'running', 'streaming'].includes(task.status))
       )
@@ -145,7 +145,6 @@ export function createPlanningExpansionActions(ports) {
       const listed = await ports.desktop.outlines.list()
       if (generation !== ports.expansionGeneration || !ports.workspaceRequests.isCurrent(request, ports.current.value))
         return
-      ports.stageOutlines.value = listed.stages || []
       await ports.refreshWorkflow(request)
       if (generation === ports.expansionGeneration && ports.workspaceRequests.isCurrent(request, ports.current.value))
         await refreshOutlineExpansions()
@@ -175,11 +174,10 @@ export function createPlanningExpansionActions(ports) {
       if (generation !== ports.expansionGeneration || !ports.workspaceRequests.isCurrent(request, ports.current.value))
         return
       ports.expansionPreview.value = null
-      ports.expansionNotice.value = `已新增 ${result.keys.length} 项正式大纲，待复核。${result.mirrorPending ? '可读文件待同步，可在设置的项目数据中重试。' : '可读文件已同步。'}正文保持不变。`
+      ports.expansionNotice.value = `已新增 ${result.keys.length} 项正式大纲。${result.mirrorPending ? '可读文件待同步，可在设置的项目数据中重试。' : '可读文件已同步。'}正文保持不变。`
       const listed = await ports.desktop.outlines.list()
       if (generation !== ports.expansionGeneration || !ports.workspaceRequests.isCurrent(request, ports.current.value))
         return
-      ports.stageOutlines.value = listed.stages || []
       await ports.refreshWorkflow(request)
       if (generation === ports.expansionGeneration && ports.workspaceRequests.isCurrent(request, ports.current.value)) {
         await refreshOutlineExpansions()

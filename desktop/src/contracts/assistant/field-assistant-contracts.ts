@@ -17,7 +17,13 @@ export type FieldCandidate = {
   dependencyFingerprint: string; model: string; connectionId: string; createdAt: string
   status: 'candidate' | 'applied' | 'undone' | 'rejected'; appliedAt?: string
 }
-export type FieldTask = { id: string; target: FieldTarget; status: 'running' | 'completed' | 'failed' | 'cancelled'; createdAt: string; updatedAt: string; error?: string; candidate?: FieldCandidate; rawResult?: string }
+export type FieldTaskProgress = {
+  phase: 'preparing' | 'generating' | 'reviewing' | 'validating' | 'completed' | 'cancelled' | 'failed' | 'interrupted'
+  message: string
+  modelCalls: number
+  updatedAt: string
+}
+export type FieldTask = { id: string; target: FieldTarget; status: 'running' | 'completed' | 'failed' | 'cancelled'; createdAt: string; updatedAt: string; error?: string; candidate?: FieldCandidate; rawResult?: string; progress?: FieldTaskProgress }
 export type FieldApplicationInput = { candidateId: string; target: FieldTarget }
 export type FieldApplicationPermit = { token: string; candidateId: string; target: FieldTarget; value: FieldValue }
 export type FieldAssistantApi = {
@@ -75,9 +81,16 @@ export function decodeFieldCandidate(value: unknown): FieldCandidate {
   return {id:id(v.id),operationId:id(v.operationId),target:decodeTarget(v.target, true),before:scalar(v.before),after:scalar(v.after),dependencyFingerprint:id(v.dependencyFingerprint),model:string(v.model),connectionId:string(v.connectionId),createdAt:string(v.createdAt),status:v.status as FieldCandidate['status'],...(v.appliedAt === undefined ? {} : {appliedAt:string(v.appliedAt)}),...(v.creativePolicy === undefined ? {} : {creativePolicy:decodeCreativePolicyRecords(v.creativePolicy)})}
 }
 export function decodeFieldTask(value: unknown): FieldTask {
-  const v = record(value, ['id','target','status','createdAt','updatedAt','error','candidate','rawResult'])
+  const v = record(value, ['id','target','status','createdAt','updatedAt','error','candidate','rawResult','progress'])
   if (!['running','completed','failed','cancelled'].includes(String(v.status))) return invalid()
-  return {id:id(v.id),target:decodeTarget(v.target, true),status:v.status as FieldTask['status'],createdAt:string(v.createdAt),updatedAt:string(v.updatedAt),...(v.error === undefined ? {} : {error:string(v.error,500)}),...(v.candidate === undefined ? {} : {candidate:decodeFieldCandidate(v.candidate)}),...(v.rawResult === undefined ? {} : {rawResult:string(v.rawResult,2_000_000)})}
+  let progress: FieldTaskProgress | undefined
+  if (v.progress !== undefined) {
+    const p = record(v.progress, ['phase', 'message', 'modelCalls', 'updatedAt'])
+    const phases = ['preparing','generating','reviewing','validating','completed','cancelled','failed','interrupted'] as const
+    if (!phases.includes(p.phase as typeof phases[number])) return invalid()
+    progress = { phase: p.phase as FieldTaskProgress['phase'], message: string(p.message, 500), modelCalls: number(p.modelCalls), updatedAt: string(p.updatedAt, 50) }
+  }
+  return {id:id(v.id),target:decodeTarget(v.target, true),status:v.status as FieldTask['status'],createdAt:string(v.createdAt),updatedAt:string(v.updatedAt),...(v.error === undefined ? {} : {error:string(v.error,500)}),...(v.candidate === undefined ? {} : {candidate:decodeFieldCandidate(v.candidate)}),...(v.rawResult === undefined ? {} : {rawResult:string(v.rawResult,2_000_000)}),...(progress ? { progress } : {})}
 }
 export function decodeFieldContext(value: unknown): FieldContext {
   const v = record(value,['target','context','fingerprint','model','connectionId','maxTokensOverride'])

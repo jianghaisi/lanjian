@@ -6,6 +6,7 @@ import {
   decodeSettlementChapterArgs, decodeSettlementIdArgs, decodeSettlementDraftArgs, decodeSettlementPreviewArgs, decodeSettlementWithdrawArgs, decodeSettlementStartArgs,
   decodeResearchEventIdArgs,
   decodeEventCandidateCreateArgs,
+  decodeEventCandidateUpdateArgs,
   decodeTimelineArgs,
   decodeEventOperationPreviewArgs,
   decodeEventMaterialCandidatePreviewArgs,
@@ -92,16 +93,15 @@ export function registerTimelineIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'events:operation-commit', decodeEventOperationTokenArgs, (token) =>
     events.operations.commit(token)
   )
-  registerValidatedIpc(ipcMain, 'events:operation-cancel', decodeNoArgs, () => {
-    events.operations.cancel()
-    return true
-  })
   registerValidatedIpc(ipcMain, 'events:operation-receipt', decodeEventOperationReceiptArgs, (operationId) =>
     events.operations.receipt(operationId)
   )
   registerValidatedIpc(ipcMain, 'research:list-events', decodeNoArgs, () => researchLibrary.listEvents())
   registerValidatedIpc(ipcMain, 'research:create-event-candidate', decodeEventCandidateCreateArgs, (input) =>
     researchLibrary.createEventCandidate(input)
+  )
+  registerValidatedIpc(ipcMain, 'research:update-event-candidate', decodeEventCandidateUpdateArgs, (id, input) =>
+    researchLibrary.updateEventCandidate(id, input)
   )
   registerValidatedIpc(ipcMain, 'research:approve-event', decodeResearchEventIdArgs, (id) =>
     researchLibrary.approveEvent(id)

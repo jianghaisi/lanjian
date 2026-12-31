@@ -1,0 +1,231 @@
+@import './studio-home-typography.css';
+
+/* Home shares a canvas with the header; only the actual controls paint a surface. */
+.app-frame.has-book-tabs.island-home-open { display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);isolation:isolate; }
+.app-frame.has-book-tabs.island-home-open>.book-tabs { grid-area:1 / 1;background:transparent;border-bottom:0; }
+.app-frame.has-book-tabs.island-home-open>.studio { grid-area:1 / 1 / 3 / 2;height:auto;min-height:0; }
+.app-frame.island-home-open .book-home.island-home .island-home-page { padding-top:62px; }
+.book-tabs:has(.book-header-tools) { gap:8px; }
+@media(max-width:900px) {
+  .book-tabs:has(.book-header-tools) { height:auto;min-height:48px;flex-wrap:wrap;padding-block:4px; }
+  .book-tabs:has(.book-header-tools)>.book-tabs-scroll { flex:1 1 140px; }
+  .book-tabs:has(.book-header-tools)>.book-header-tools { margin-left:auto; }
+  /* Wrapped tools occupy their own row instead of covering home actions. */
+  .app-frame.has-book-tabs.island-home-open>.studio { grid-area:2 / 1; }
+  .app-frame.island-home-open .book-home.island-home .island-home-page { padding-top:62px; }
+  .app-frame.island-home-open .book-home.island-home .island-library-link { top:12px; }
+}
+
+.book-home.island-home { position:relative;isolation:isolate;box-sizing:border-box;container:book-home / inline-size;width:100%;height:100%;min-width:0;min-height:0;overflow:auto;scrollbar-width:none; }
+.book-home.island-home::-webkit-scrollbar { display:none; }
+.book-home.island-home *, .book-home.island-home *::before, .book-home.island-home *::after { box-sizing:border-box; }
+.book-home.island-home .island-home-page { position:relative;isolation:isolate;min-height:100%;padding:14px clamp(16px,1.6cqw,30px) 14px;background:var(--home-surface);overflow:clip; }
+.book-home.island-home .island-home-hero { position:relative;isolation:isolate;min-height:0; }
+.book-home.island-home .island-library-link.island-library-link { position:absolute;z-index:5;right:24px;top:66px;display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border:1px solid #fff8dd;border-radius:24px;background:var(--home-paper);color:var(--home-ink);font:600 15px/1.4 var(--home-sans);box-shadow:0 3px 0 #8bb9aa55,0 5px 14px #234c4020;cursor:pointer; }
+.book-home.island-home .island-library-link svg { width:20px;height:20px;stroke:currentColor;stroke-width:1.6;fill:none; }
+/* Illustrated paper entries: the author declined the shelf treatment. */
+.book-home.island-home .island-home-modules { position:relative;z-index:2;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(8px,.7cqw,14px);align-items:end;margin-top:-4px; }
+.book-home.island-home .island-module { position:relative;isolation:isolate;display:flex;flex-direction:column;width:100%;min-width:0;padding:0;border:0;background:none;color:var(--home-ink);text-align:left;cursor:pointer;container-type:inline-size;filter:drop-shadow(0 5px 3px #57422c25);transition:translate 180ms ease,filter 180ms ease; }
+.book-home.island-home .island-module-backing { position:absolute;inset:8px 3px 1px;z-index:-2;background:var(--home-mint) url('./floating-studio/home-v2/paper-grain.svg');background-blend-mode:multiply;clip-path:polygon(3% 1%,23% 0,70% 2%,98% 1%,100% 28%,98% 70%,100% 99%,65% 98%,33% 100%,0 98%,1% 60%,0 5%);box-shadow:inset 0 -6px 0 #447c7540; }
+.book-home.island-home .island-module::before { content:'';position:absolute;z-index:-3;inset:17px 4px -4px;background:var(--home-paper);transform:rotate(-2deg);box-shadow:0 2px 0 #99826355; }
+.book-home.island-home .island-module:nth-child(even)::before { transform:rotate(1.5deg); }
+.book-home.island-home .island-module-tape { position:absolute;left:15%;top:1px;width:18%;height:17px;background:color-mix(in srgb,var(--home-coral) 70%,transparent);transform:rotate(-5deg);z-index:2;clip-path:polygon(1% 0,100% 3%,98% 93%,0 100%); }
+.book-home.island-home .island-module:nth-child(even) .island-module-tape { left:auto;right:14%;background:color-mix(in srgb,var(--home-mint) 70%,transparent);transform:rotate(5deg); }
+.book-home.island-home .island-module-art-frame { position:relative;display:block;flex:none;height:65cqi;min-height:138px;z-index:1;pointer-events:none; }
+.book-home.island-home .island-module-illustration { position:absolute;z-index:3;width:106%;max-width:none;height:115%;left:-3%;bottom:-6%;object-fit:contain;object-position:center bottom;pointer-events:none; }
+.book-home.island-home .island-module-definition .island-module-illustration { width:130%;height:155%;left:-15%;bottom:-24%; }
+.book-home.island-home .island-module-foundation .island-module-illustration { height:123%; }
+.book-home.island-home .island-module-paper { display:flex;flex-direction:column;position:relative;z-index:2;gap:2px;flex:1;margin-top:-24px;padding:24px 14px 16px;min-width:0; }
+.book-home.island-home .island-module-paper::before { content:'';position:absolute;inset:0 0 1px;z-index:-1;background:var(--home-paper) url('./floating-studio/home-v2/paper-grain.svg');background-blend-mode:multiply;clip-path:polygon(0 15%,9% 0,33% 8%,55% 16%,74% 15%,99% 27%,100% 97%,78% 99%,50% 98%,23% 100%,1% 97%);box-shadow:inset 0 -3px 0 #b3997744; }
+.book-home.island-home .island-module:nth-child(even) .island-module-paper::before { clip-path:polygon(0 10%,10% 3%,37% 12%,56% 7%,76% 16%,100% 18%,99% 98%,70% 100%,40% 99%,1% 100%); }
+.book-home.island-home .island-module-number { color:var(--jade);font:600 clamp(16px,7cqi,22px)/1.15 var(--home-serif);font-variant-numeric:tabular-nums; }
+.book-home.island-home .island-module-title { font:900 clamp(26px,12.5cqi,38px)/1.2 var(--home-serif);letter-spacing:.02em; }
+.book-home.island-home .island-module-caption { min-height:1.5em;padding:2px 36px 0 0;font:400 clamp(12px,5.6cqi,17px)/1.5 var(--home-sans);overflow-wrap:anywhere; }
+.book-home.island-home .island-module-arrow { position:absolute;right:12px;bottom:20px;display:grid;place-items:center;width:clamp(32px,16cqi,44px);aspect-ratio:1;border:1px solid color-mix(in srgb,var(--home-edge) 80%,transparent);border-radius:50%;color:var(--home-ink);background:color-mix(in srgb,var(--home-paper) 70%,transparent); }
+.book-home.island-home .island-module-arrow svg { width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round; }
+.book-home.island-home .island-module-recent { position:absolute;z-index:4;top:-10px;left:12%;padding:2px 14px;border-radius:13px;background:var(--home-coral);color:var(--home-paper);font:500 clamp(11px,5cqi,15px)/1.5 var(--home-sans);box-shadow:0 3px 5px #f24a5b33; }
+.book-home.island-home .island-module:is(:hover,:focus-visible) .island-module-backing { background-color:var(--home-coral);border-color:#ffc6cc; }
+.book-home.island-home .island-module:is(:hover,:focus-visible) .island-module-title { color:color-mix(in srgb,var(--home-coral) 62%,var(--home-ink)); }
+.book-home.island-home .island-module:is(:hover,:focus-visible) :is(.island-module-number,.island-module-caption) { color:var(--home-coral); }
+.book-home.island-home .island-module:is(:hover,:focus-visible) .island-module-arrow { background:var(--home-coral);border-color:color-mix(in srgb,var(--home-coral) 60%,var(--home-ink));color:var(--home-paper); }
+.book-home.island-home .island-module:hover { translate:0 -5px;filter:drop-shadow(0 9px 6px #57422c35); }
+.book-home.island-home button:focus-visible { outline:3px solid #307b73;outline-offset:5px; }
+:root[data-theme=moye] .island-module-illustration { filter:brightness(.8) saturate(.85); }
+:root[data-theme=moye] .island-home .island-module-number { color:var(--home-muted); }
+/* Dark palettes carry their own --home-* tones, so no per-theme colour override remains here. */
+@container book-home (max-width:1024px) {
+  .book-home.island-home .island-home-modules { grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 16px; }
+  .book-home.island-home .island-module-art-frame { height:58cqi; }
+}
+@container book-home (max-width:700px) {
+  .book-home.island-home .island-home-modules { grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 10px; }
+  .book-home.island-home .island-module-art-frame { height:70cqi;min-height:110px; }
+  .book-home.island-home .island-module-paper { padding:22px 10px 14px; }
+}
+@container book-home (max-width:400px) {
+  .book-home.island-home .island-home-modules { grid-template-columns:minmax(0,1fr);max-width:290px;margin:0 auto; }
+}
+@media(prefers-reduced-motion:reduce) { .island-module { transition:none; } }
+
+.book-home.island-home .island-resume small svg { width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;flex:none; }
+.app-frame.island-home-open>.book-tabs .workspace-guidance-trigger { font-size:15px; }
+@media(max-width:900px) { .book-home.island-home .island-library-link { top:115px;right:20px;font-size:14px; } }
+
+.book-home.island-home .island-module-recent{opacity:0;translate:0 4px;transition:opacity .18s,translate .18s}
+.book-home.island-home .island-module:is(:hover,:focus-visible) .island-module-recent{opacity:1;translate:0 0}
+.book-home.island-home :is(.island-resume,.island-library-link){transition:translate .2s,filter .2s,box-shadow .2s}
+.book-home.island-home :is(.island-resume,.island-library-link):is(:hover,:focus-visible){translate:0 -4px;filter:drop-shadow(0 8px 5px #375b4525)}
+.book-home.island-home .island-resume-action svg,.book-home.island-home .island-library-link>span{transition:translate .2s}
+.book-home.island-home .island-resume:is(:hover,:focus-visible) .island-resume-action svg{translate:4px 0}
+.book-home.island-home .island-library-link:is(:hover,:focus-visible)>span{translate:3px -3px}
+.book-home.island-home :is(.island-resume,.island-library-link):active{translate:0 1px}
+@media(prefers-reduced-motion:reduce){.book-home.island-home :is(.island-resume,.island-library-link,.island-module-recent,.island-resume-action svg,.island-library-link>span){transition:none!important;translate:none!important}}
+
+/* ---------------------------------------------------------------------------
+   Home layout: one page, two equal columns. The left column is the paper overview
+   card (book data + synopsis + resume), the right column is the chapter panel.
+   Both columns read the same --home-* palette tokens (paper / ink / muted / edge /
+   mint / coral) plus --jade for accents, so every palette — light or dark —
+   supplies its own colours; nothing here is a hard-coded light-theme colour.
+   --------------------------------------------------------------------------- */
+.book-home.island-home { overflow:hidden; }
+/* The entry band keeps the same minimum as the taller layouts (216px = 27vh at 800px
+   tall), so the six illustrations never lose their own space on short windows. */
+.book-home.island-home .island-home-page { display:grid;height:100%;min-height:0;grid-template-rows:minmax(0,1fr) clamp(216px,27vh,280px);gap:24px;padding-bottom:20px; }
+.book-home.island-home .island-home-hero { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:stretch;min-height:0;padding-top:12px; }
+.book-home.island-home .island-home-hero>* { min-width:0;min-height:0; }
+
+/* ---- Left column: one paper overview card ---------------------------------
+   One column: the content block fills the card, row 2 is the resume note and
+   spans the full width, so it reaches the gutter between the two hero columns.
+   -------------------------------------------------------------------------- */
+.book-home.island-home .island-book-identity {
+  position:relative;isolation:isolate;display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) auto;
+  align-items:stretch;
+  min-width:0;min-height:0;overflow:hidden;
+  /* One vertical rhythm for the whole card: the inline padding is shared by the content
+     block and the resume note, so the title, the meta line, the synopsis and the resume
+     copy all start on the same left edge while the brand mark closes the right edge. */
+  --home-book-size:clamp(20px,2.1cqi,34px);
+  --home-card-pad-x:clamp(14px,1.6cqi,24px);
+  --home-resume-inset:clamp(4px,.5cqi,8px);
+  --home-brand-h:clamp(64px,8.6cqi,120px);
+  border:1px solid color-mix(in srgb,var(--home-edge) 82%,var(--home-ink));
+  border-radius:15px;
+  background-color:var(--home-paper);
+  background-image:url('./floating-studio/home-v2/paper-grain.svg');
+  background-blend-mode:multiply;
+  box-shadow:0 12px 28px color-mix(in srgb,var(--home-edge) 44%,transparent);
+  color:var(--home-ink);
+}
+.book-home.island-home .island-book-identity-main {
+  position:relative;grid-column:1;grid-row:1;display:grid;
+  grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);
+  gap:clamp(4px,.6cqi,10px) clamp(12px,1.6cqi,26px);
+  align-items:stretch;
+  min-width:0;min-height:0;
+  padding:clamp(14px,1.5cqi,22px) var(--home-card-pad-x) clamp(8px,.9cqi,12px);
+}
+.book-home.island-home .island-book-heading { grid-column:1;grid-row:1;align-self:start;display:flex;flex-direction:column;gap:clamp(4px,.5cqi,8px);min-width:0; }
+/* The wordmark sits in the right column of the title row only, centred against the title block. */
+.book-home.island-home .island-book-brand {
+  display:block;grid-column:2;justify-self:end;align-self:center;
+  height:var(--home-brand-h);width:auto;max-width:clamp(150px,34cqi,430px);
+  margin:0;
+  object-fit:contain;object-position:right center;
+  pointer-events:none;
+  filter:brightness(clamp(.88,var(--studio-art-exposure,1),1.1));
+}
+/* The title keeps two lines of height (2.42em = the two line spans below) and is centred in
+   that space when it fits on one line. */
+.book-home.island-home .island-book-title-slot { display:flex;align-items:center;min-width:0;min-height:2.42em;font-size:var(--home-book-size); }
+/* A long title is set as two lines: a smaller opening line and a larger closing line, which
+   gives the card a poster-like headline. Each line is a single row with its own ellipsis, so the
+   block never grows past two lines; a short title keeps one centred line. */
+.book-home.island-home .island-book-identity h2.island-book-title {
+  display:block;width:100%;margin:0;
+  color:var(--home-ink);
+  font-family:var(--home-serif);font-weight:800;font-size:1em;line-height:1.32;
+  letter-spacing:.015em;
+}
+.book-home.island-home .island-book-title-line { display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.book-home.island-home .island-book-title-line.is-primary { font-size:.78em;line-height:1.26; }
+.book-home.island-home .island-book-title-line.is-secondary { font-size:1.16em;line-height:1.24; }
+.book-home.island-home .island-book-title-line.is-single { font-size:1em;line-height:1.32; }
+.book-home.island-home .island-book-meta { display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;margin:0;color:var(--home-muted);font:400 clamp(12px,1cqi,16px)/1.6 var(--home-sans);font-variant-numeric:tabular-nums; }
+.book-home.island-home .island-book-meta span+span::before { content:'/';margin:0 .6em;color:color-mix(in srgb,var(--home-muted) 55%,transparent); }
+/* The synopsis keeps the card paper; the divider follows the palette edge colour. */
+.book-home.island-home .island-book-identity-main>.home-synopsis { grid-column:1/-1;grid-row:2;align-self:stretch;min-height:0;max-height:100%;border-top:1px solid color-mix(in srgb,var(--home-edge) 66%,transparent);padding-top:clamp(4px,.6cqi,8px); }
+
+/* ---- Resume note: one full-width row under the content block --------------- */
+.book-home.island-home .island-resume { position:relative;isolation:isolate;grid-column:1/-1;grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0 var(--home-resume-inset) clamp(8px,1cqi,14px);padding:clamp(12px,1.3cqi,18px) calc(var(--home-card-pad-x) - var(--home-resume-inset));min-height:clamp(72px,7cqi,100px);text-align:left;min-width:0;background:none;color:var(--home-ink);border:0;cursor:pointer;filter:drop-shadow(0 5px 6px color-mix(in srgb,var(--home-edge) 50%,transparent)); }
+.book-home.island-home .island-resume::before { content:'';position:absolute;inset:1px 0 0;z-index:-2;background:color-mix(in srgb,var(--home-paper) 86%,var(--home-mint));border:1px solid color-mix(in srgb,var(--home-mint) 70%,var(--home-edge));border-radius:13px;transform:rotate(.6deg);box-shadow:inset 0 2px 3px color-mix(in srgb,var(--home-edge) 42%,transparent),0 3px 0 color-mix(in srgb,var(--home-mint) 40%,transparent); }
+.book-home.island-home .island-resume::after { content:'';position:absolute;inset:6px 10px -1px 12px;z-index:-1;transform:rotate(-1.3deg);border:1px solid color-mix(in srgb,var(--home-edge) 80%,transparent);box-shadow:0 3px 5px color-mix(in srgb,var(--home-edge) 40%,transparent);background:var(--home-paper) url('./floating-studio/home-v2/paper-grain.svg');background-blend-mode:multiply;border-radius:2px 4px 3px 2px; }
+.book-home.island-home .island-resume-copy { display:flex;flex:1;min-width:0;flex-direction:column;gap:4px; }
+.book-home.island-home .island-resume small { display:flex;align-items:center;gap:8px;color:var(--home-muted);font:500 clamp(12px,.95cqi,15px)/1.4 var(--home-sans); }
+.book-home.island-home .island-resume b { font:750 clamp(17px,1.5cqi,26px)/1.35 var(--home-serif);overflow-wrap:anywhere; }
+/* The action is a light mint-green stamp derived from the palette mint, so it stays a
+   pale paper-family button in every theme (dark palettes included) while the ink text
+   keeps a readable contrast on it. */
+.book-home.island-home .island-resume-action { display:flex;align-items:center;justify-content:center;gap:12px;flex:none;border-radius:8px;padding:10px 14px;background:color-mix(in srgb,var(--home-mint) 72%,var(--home-paper));border:1px solid color-mix(in srgb,var(--home-mint) 62%,var(--home-edge));color:var(--home-ink);font:650 clamp(13px,1.05cqi,17px)/1.5 var(--home-sans);box-shadow:inset 0 1px 2px color-mix(in srgb,var(--home-edge) 38%,transparent),0 4px 7px color-mix(in srgb,var(--home-edge) 42%,transparent); }
+.book-home.island-home .island-resume-action svg { width:22px;height:22px;stroke:currentColor;stroke-width:1.6;fill:none; }
+.book-home.island-home .island-paperclip { position:absolute;right:20px;top:-13px;width:22px;height:46px;fill:none;stroke:var(--studio-brass);stroke-width:2.2;stroke-linecap:round;transform:rotate(-24deg);filter:drop-shadow(1px 1px 0 color-mix(in srgb,var(--home-paper) 92%,var(--home-ink))) drop-shadow(1px 2px 1px color-mix(in srgb,var(--home-ink) 30%,transparent));pointer-events:none; }
+.book-home.island-home .island-resume::before,.book-home.island-home .island-resume-action { transition:background-color .18s,border-color .18s,color .18s; }
+.book-home.island-home .island-resume:is(:hover,:focus-visible) { color:var(--home-ink); }
+.book-home.island-home .island-resume:is(:hover,:focus-visible)::before { background:color-mix(in srgb,var(--home-coral) 88%,var(--home-paper));border-color:color-mix(in srgb,var(--home-coral) 60%,var(--home-ink)); }
+.book-home.island-home .island-resume:is(:hover,:focus-visible) .island-resume-action { background:color-mix(in srgb,var(--home-mint) 78%,var(--home-paper));border-color:color-mix(in srgb,var(--home-mint) 50%,var(--home-edge));color:var(--home-ink); }
+.book-home.island-home .island-resume:is(:hover,:focus-visible) small { color:color-mix(in srgb,var(--home-ink) 82%,var(--home-coral)); }
+
+/* ---- Right column: the chapter panel fills the column height ---- */
+.book-home.island-home .island-home-reading { display:block;min-width:0;min-height:0;height:100%; }
+
+/* ---- Module row: one row of six entries, unchanged sizing ---- */
+.book-home.island-home .island-home-modules { grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:stretch;margin:0;min-height:0; }
+.book-home.island-home .island-module { height:100%; }
+.book-home.island-home .island-module-art-frame { height:auto;min-height:0;flex:1; }
+.book-home.island-home .island-module-paper { flex:none;min-height:112px;margin-top:-12px;padding:22px 14px 16px; }
+.book-home.island-home .island-module-title { font-size:30px; }
+.book-home.island-home .island-module-caption { font-size:13px; }
+
+/* Narrower windows: keep the title, the synopsis and the buttons readable. */
+@container book-home (max-width:1200px) {
+  .book-home.island-home .island-home-hero { gap:16px; }
+  .book-home.island-home .island-book-identity { --home-book-size:clamp(18px,1.9cqi,26px);--home-card-pad-x:16px;--home-brand-h:clamp(54px,7.4cqi,92px); }
+  .book-home.island-home .island-book-identity-main { padding:14px var(--home-card-pad-x) 8px;gap:8px; }
+  .book-home.island-home .island-resume { min-height:66px;padding:10px calc(var(--home-card-pad-x) - var(--home-resume-inset)); }
+  .book-home.island-home .island-resume-action { padding:9px;gap:8px; }
+  .book-home.island-home .island-home-modules { gap:10px; }
+  .book-home.island-home .island-module-paper { min-height:112px;padding-inline:10px; }
+}
+/* Below the app's minimum width the two hero columns stack; the card keeps a usable height. */
+@container book-home (max-width:1000px) {
+  .book-home.island-home .island-home-page { height:auto;min-height:100%;grid-template-rows:auto auto; }
+  .book-home.island-home .island-home-hero { grid-template-columns:minmax(0,1fr); }
+  .book-home.island-home .island-book-identity { --home-book-size:clamp(17px,1.7cqi,24px);min-height:clamp(320px,44vh,460px); }
+  .book-home.island-home .island-home-reading { min-height:clamp(320px,50vh,520px); }
+  /* The stacked branch wraps the six entries into two rows; without an explicit row
+     minimum the auto rows are sized by the paper block alone and the illustration
+     frames collapse to zero height. */
+  .book-home.island-home .island-home-modules { grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(216px,auto); }
+}
+@media(max-width:700px) {
+  .book-home.island-home .island-home-modules { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:400px) {
+  .book-home.island-home .island-home-modules { grid-template-columns:minmax(0,1fr); }
+  .book-home.island-home .island-resume { flex-wrap:wrap; }
+}
+/* Short windows (the app minimum is 1100x700): tighten the hero so all six entries stay reachable. */
+@media(max-height:740px) {
+  .book-home.island-home .island-home-page { gap:14px;padding-bottom:12px; }
+  .book-home.island-home .island-home-hero { padding-top:6px; }
+  .book-home.island-home .island-book-identity { --home-book-size:clamp(16px,1.75cqi,24px); }
+  .book-home.island-home .island-book-identity-main { gap:6px;padding:12px var(--home-card-pad-x) 8px; }
+  .book-home.island-home .island-resume { min-height:58px;padding:8px calc(var(--home-card-pad-x) - var(--home-resume-inset));margin:0 var(--home-resume-inset) clamp(6px,.8cqi,10px); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .book-home.island-home .island-module,.book-home.island-home .island-module:hover { translate:none;filter:drop-shadow(0 5px 3px #57422c25); }
+  .book-home.island-home .island-resume::before,.book-home.island-home .island-resume-action { transition:none; }
+}

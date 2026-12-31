@@ -1,0 +1,110 @@
+/* One material language for the collection, functional pages and top-layer dialogs. */
+.studio-library { padding:24px clamp(20px,4vw,64px) 36px;gap:18px; }
+.library-garden-background { position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;opacity:.5;pointer-events:none;filter:brightness(var(--studio-art-exposure)); }
+.studio-library-heading { position:relative;min-height:110px;padding:16px 24px;border-radius:16px;background:color-mix(in srgb,var(--surface-raised) 94%,transparent);box-shadow:0 5px 0 var(--studio-mint),0 12px 22px #49644312; }
+.studio-library-heading h1 { font-family:'Lanjian Studio Serif',var(--serif);font-weight:800; }
+.studio-library-heading h1>span { display:inline-block;color:var(--studio-coral);font:26px var(--sans);vertical-align:top;margin-left:12px; }
+.studio-library-heading .library-heading-art { width:160px;height:118px;object-fit:contain;margin-left:auto; }
+.library-section-caption { margin:12px 6px 6px;font:700 16px/1.5 'Lanjian Studio Serif',var(--serif);color:var(--ink); }
+.library-section-caption>span { font:10px var(--sans);letter-spacing:.14em;color:var(--muted);margin-left:12px; }
+.studio-recent-books { padding-top:8px;gap:20px; }
+.studio-recent-books>button { min-height:190px;border:1px solid var(--line);border-radius:12px 8px 10px 6px;background:var(--studio-paper-material);box-shadow:-5px 4px 0 var(--studio-mint),0 10px 18px #49644316; }
+.studio-recent-books>.studio-recent-primary { border-color:color-mix(in srgb,var(--studio-coral) 50%,var(--line));box-shadow:-5px 4px 0 var(--studio-coral),0 10px 18px #49644316; }
+.studio-recent-cover { background:linear-gradient(145deg,color-mix(in srgb,var(--studio-mint) 22%,transparent),transparent);border-radius:12px 0 0 6px; }
+.studio-recent-books>button::before { content:'';position:absolute;top:-7px;left:22px;width:45px;height:16px;background:var(--studio-mint);opacity:.75;rotate:-5deg;pointer-events:none; }
+.studio-recent-books>.studio-recent-primary::before { background:var(--studio-coral); }
+.studio-recent-books b { font-family:'Lanjian Studio Serif',var(--serif);font-weight:800;font-size:clamp(20px,1.7vw,27px); }
+.studio-library .all-works { flex:1 0 auto;background:color-mix(in srgb,var(--surface) 92%,transparent);padding:12px 18px 20px;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 0 var(--studio-mint); }
+.studio-library .all-works-body { min-height:0; }
+.studio-library .all-works-title h2 { font:800 22px/1.4 'Lanjian Studio Serif',var(--serif); }
+.studio-library .works-grid { grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px; }
+.studio-library .work-card { background:var(--studio-paper-material);box-shadow:-3px 3px 0 var(--studio-mint),0 7px 12px #4964430c;border:1px solid var(--line); }
+.studio-library .work-card-copy>strong { font:800 22px/1.45 'Lanjian Studio Serif',var(--serif); }
+.studio-library .display-list .works-grid { grid-template-columns:1fr; }
+.studio-library .display-list .work-card { box-shadow:none; }
+.studio-library :is(.studio-library-heading>button,.studio-library-actions>button) { border-radius:22px; }
+:root[data-ui-style=spatial] :is(dialog:not(.loader-preview-dialog),.dialog-panel,.dialog-card,.library-popup,.inspiration-dialog) { color:var(--ink);background:var(--studio-paper-material);border:1px solid var(--line-strong);border-radius:12px;box-shadow:-3px 3px 0 var(--studio-mint),0 20px 64px #203f342b; }
+:root[data-ui-style=spatial] dialog::backdrop { background:#193a344d;backdrop-filter:blur(5px); }
+:root[data-ui-style=spatial] :is(.workbench,.inspiration-library,.group-workspace,.settings-page) { --color-surface:var(--surface-raised);--color-paper:var(--surface);--color-ink:var(--ink);--color-muted:var(--muted);--color-line:var(--line);--color-jade:var(--jade);--color-orange:var(--gold); }
+:root[data-ui-style=spatial] .floating-studio .workbench :is(.control-button,.filter-chip,.view-tab,.settings-tab) { border-radius:8px;border-color:var(--line-strong); }
+:root[data-ui-style=spatial] .floating-studio .workbench .control-button.primary { background:var(--studio-action);border-color:var(--studio-action);color:var(--studio-action-ink); }
+:root[data-ui-style=spatial] .floating-studio .workbench :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,select) { border-radius:8px; }
+:root[data-ui-style=spatial] .floating-studio .workbench :is(.empty-state,.workspace-empty,.material-empty) { border-radius:12px;background:var(--surface-raised); }
+:root[data-ui-style=spatial] :is(.inspiration-library,.group-workspace) { background:var(--surface) url('./floating-studio/home-v2/paper-grain.svg'); }
+/* A stacked catalogue must grow with its content. Legacy 100% grid rows made
+   the empty detail overlap the New button in short, enlarged windows. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .source-editor.material-workbench { display:block;container:studio-materials / inline-size; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>.material-section { height:auto;overflow:visible;margin-top:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-ideas-view { grid-template-rows:auto auto; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog-view { height:auto;min-height:0;overflow:visible;grid-auto-rows:minmax(min-content,auto); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog.source-list { min-height:220px;max-height:440px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog-view>.source-detail-editor { height:auto;min-height:320px;overflow:visible; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty { min-height:220px; }
+@container studio-materials (max-width:760px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog-view { grid-template-columns:minmax(0,1fr); }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>.archive-page-header { flex-wrap:wrap; }
+}
+:root[data-ui-style=spatial] .cute-motion-setting { padding:18px 20px;margin:14px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface-raised); }
+.cute-motion-setting h4 { margin:0;font:700 21px var(--serif); }.cute-motion-setting p{color:var(--muted);font:13px/1.8 var(--sans)}
+.cute-motion-setting button { margin:4px 8px 0 0;padding:10px 16px;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--ink);cursor:pointer; }
+.cute-motion-setting button[aria-pressed=true] { border-color:var(--jade);background:color-mix(in srgb,var(--jade) 10%,var(--surface)); }
+@media(max-width:720px){.studio-library-heading .library-heading-art{width:95px;height:85px}.studio-library-heading{padding:16px;gap:10px}.studio-library .works-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.library-section-caption>span{display:none}}
+@media(prefers-reduced-motion:reduce){.studio-recent-books>button{transition:none}.studio-recent-books>button:hover{translate:none}}
+
+/* First shared sample: library actions and existing modal hosts. Motion never owns focus or state. */
+:root[data-ui-style=spatial] :is(.studio-library-heading nav,.studio-library-actions,.create-book-modal>footer,.local-appearance-dialog>header)>button {
+  transition:translate 160ms ease,box-shadow 160ms ease,background-color 160ms ease;
+  touch-action:manipulation;
+}
+@media(hover:hover) {
+  :root[data-ui-style=spatial] :is(.studio-library-heading nav,.studio-library-actions,.create-book-modal>footer,.local-appearance-dialog>header)>button:enabled:hover {
+    translate:0 -2px;box-shadow:0 4px 0 color-mix(in srgb,var(--jade) 14%,transparent),0 8px 14px #38594c12;
+  }
+}
+:root[data-ui-style=spatial] :is(.studio-library-heading nav,.studio-library-actions,.create-book-modal>footer,.local-appearance-dialog>header)>button:enabled:active {
+  translate:0 1px;box-shadow:0 1px 0 color-mix(in srgb,var(--jade) 18%,transparent);
+}
+:root[data-ui-style=spatial] :is(.studio-library,.create-book-modal,.library-preferences-dialog) button:focus-visible {
+  outline:2px solid var(--jade);outline-offset:3px;
+}
+:root[data-ui-style=spatial] .create-book-modal {
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  width:min(600px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:hidden;
+  border:1px solid var(--line-strong);border-left:6px solid var(--studio-mint);border-radius:16px 12px 12px 16px;
+  background:var(--studio-paper-material);
+  box-shadow:0 6px 0 color-mix(in srgb,var(--studio-mint) 70%,var(--surface)),0 22px 64px #203f3430;
+}
+:root[data-ui-style=spatial] .create-book-modal>header {
+  background:linear-gradient(115deg,var(--jade-wash),transparent 75%);padding:22px 24px 18px;margin:0;gap:16px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .create-book-fields { min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 24px;scroll-padding-block:16px; }
+:root[data-ui-style=spatial] .create-book-fields>label { margin:16px 0;display:grid;gap:6px;font:13px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .create-book-fields>label>small { color:var(--muted);font-size:12px; }
+:root[data-ui-style=spatial] .create-book-fields .creation-defaults { margin:0; }
+:root[data-ui-style=spatial] .create-book-fields .create-project-intro { margin:0 0 16px;font:13px/1.7 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .create-book-fields .path-row input { min-width:0; }
+:root[data-ui-style=spatial] .create-book-fields .path-row button { flex:none; }
+:root[data-ui-style=spatial] .create-book-modal>footer { margin:0;padding:14px 24px;border-top:1px solid var(--line);background:var(--surface-raised);gap:10px; }
+:root[data-ui-style=spatial] .create-book-modal>header h2 { font:800 26px/1.4 'Lanjian Studio Serif',var(--serif); }
+:root[data-ui-style=spatial] :is(.create-book-modal,.library-preferences-dialog)>header>button {
+  border:1px solid var(--line-strong);border-radius:50%;width:36px;height:36px;padding:0;background:var(--surface-raised);
+}
+:root[data-ui-style=spatial] .create-book-modal>footer button { border-radius:22px;padding-inline:20px; }
+:root[data-ui-style=spatial] .create-book-modal .create-book-fields input { border-radius:8px; }
+:root[data-ui-style=spatial] dialog.library-preferences-dialog {
+  border-left:6px solid var(--studio-mint);border-radius:18px 12px 12px 18px;
+  box-shadow:0 6px 0 var(--studio-mint),0 22px 64px #203f3430;
+}
+:root[data-ui-style=spatial] .library-preferences-dialog>header {
+  background:linear-gradient(115deg,var(--jade-wash),var(--surface-raised) 70%);
+}
+@media(max-height:540px) {
+  :root[data-ui-style=spatial] .create-book-modal>header { padding:12px 18px; }
+  :root[data-ui-style=spatial] .create-book-modal>header h2 { font-size:21px; }
+  :root[data-ui-style=spatial] .create-book-modal>footer { padding:10px 18px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] :is(.studio-library-heading nav,.studio-library-actions,.create-book-modal>footer,.local-appearance-dialog>header)>button {
+    transition:none!important;translate:none!important;
+  }
+}

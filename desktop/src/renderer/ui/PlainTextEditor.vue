@@ -24,6 +24,7 @@ const props = withDefaults(defineProps<{
   ariaLabel: string
   placeholder?: string
   readOnly?: boolean
+  transientPreview?: boolean
   interactionLocked?: boolean
   externalHistory?: boolean
   nativeSearch?: boolean
@@ -74,6 +75,19 @@ function editHistory(direction: 'undo' | 'redo') {
   return result
 }
 function find() { if (view && !view.composing) openSearchPanel(view) }
+function replaceContent(nextText: string, cursorOffset?: number) {
+  if (!view || props.readOnly || props.interactionLocked || view.composing || composing.value) return false
+  const currentText = view.state.doc.toString()
+  if (currentText === nextText) return false
+  const pos = Math.max(0, Math.min(nextText.length, cursorOffset ?? view.state.selection.main.head))
+  view.dispatch({
+    changes: { from: 0, to: currentText.length, insert: nextText },
+    selection: { anchor: pos },
+    annotations: [Transaction.userEvent.of('input.command'), isolateHistory.of('full')]
+  })
+  view.focus()
+  return true
+}
 function formatText(format = formatOutlineWhitespace) {
   if (!view || props.readOnly || props.interactionLocked || view.composing || composing.value) return false
   const transaction = formatEditorTransaction(view.state, format)
@@ -86,8 +100,21 @@ function updateFontFamily(value: unknown) { if (value === 'serif' || value === '
 function closeLayout() { layoutOpen.value = false; layoutButton.value?.focus() }
 let view: EditorView | null = null
 let applyingExternal = false
+let activeDocumentKey = props.documentKey
 let compositionFrame: number | null = null
+let scrollResetFrame: number | null = null
 let fieldRegistration: ReturnType<typeof registerAssistantField> | null = null
+
+const baseEditorTheme = EditorView.theme({
+  '&': { height: '100%', backgroundColor: 'transparent', color: 'inherit', fontSize: 'inherit' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-content[aria-readonly=true]:focus-visible': { outline: '2px solid var(--jade)', outlineOffset: '-2px' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: 'inherit', lineHeight: 'inherit' },
+  '.cm-content': { padding: '20px 0 30vh', minHeight: '100%', caretColor: 'var(--accent, #315c52)' },
+  '.cm-line': { padding: '0 clamp(20px, 4vw, 56px)' },
+  '.cm-selectionBackground': { background: 'rgba(49, 92, 82, .18) !important' },
+  '.cm-panels': { fontFamily: 'var(--sans)', fontSize: '13px', background: 'var(--surface-raised)', color: 'var(--ink)' }
+})
 
 function createState() {
   return EditorState.create({
@@ -147,9 +174,11 @@ function createState() {
             userEvent: update.transactions.map(transaction => transaction.annotation(Transaction.userEvent) || '').join(' ') })
         }
         if (update.docChanged && !applyingExternal) {
-          const previous = update.startState.selection.main
-          emit('before-change', { content: update.startState.doc.toString(), start: previous.from, end: previous.to,
-            group: update.transactions.some((transaction) => transaction.isUserEvent('input.review')) ? 'review' : update.transactions.some((transaction) => transaction.isUserEvent('delete')) ? 'delete' : 'typing' })
+          if (!composing.value && !view?.composing) {
+            const previous = update.startState.selection.main
+            emit('before-change', { content: update.startState.doc.toString(), start: previous.from, end: previous.to,
+              group: update.transactions.some((transaction) => transaction.isUserEvent('input.review')) ? 'review' : update.transactions.some((transaction) => transaction.isUserEvent('delete')) ? 'delete' : 'typing' })
+          }
           emit('update:modelValue', update.state.doc.toString())
         }
         if (update.docChanged || update.selectionSet) {
@@ -158,46 +187,47 @@ function createState() {
           emit('selection', { start: range.from, end: range.to, text: update.state.sliceDoc(range.from, range.to) })
         }
       }),
-      EditorView.theme({
-        '&': { height: '100%', backgroundColor: 'transparent', color: 'inherit', fontSize: 'inherit' },
-        '&.cm-focused': { outline: 'none' },
-        '.cm-content[aria-readonly=true]:focus-visible': { outline: '2px solid var(--jade)', outlineOffset: '-2px' },
-        '.cm-scroller': { overflow: 'auto', fontFamily: 'inherit', lineHeight: 'inherit' },
-        '.cm-content': { padding: '20px 0 30vh', minHeight: '100%', caretColor: 'var(--accent, #315c52)' },
-        '.cm-line': { padding: '0 clamp(20px, 4vw, 56px)' },
-        '.cm-selectionBackground': { background: 'rgba(49, 92, 82, .18) !important' },
-        '.cm-panels': { fontFamily: 'var(--sans)', fontSize: '13px', background: 'var(--surface-raised)', color: 'var(--ink)' }
-      })
+      baseEditorTheme
     ]
   })
 }
 
 function synchronize() {
-  if (!view || view.composing || view.state.doc.toString() === props.modelValue) return
+  if (!view || view.composing || props.documentKey !== activeDocumentKey || view.state.doc.toString() === props.modelValue) return
   applyingExternal = true
   try {
-    view.dispatch({ changes: snapshotChange(view.state.doc.toString(), props.modelValue), annotations: Transaction.addToHistory.of(false) })
+    view.dispatch({
+      changes: snapshotChange(view.state.doc.toString(), props.modelValue),
+      annotations: props.transientPreview
+        ? Transaction.addToHistory.of(false)
+        : [Transaction.userEvent.of('input.external'), isolateHistory.of('full')]
+    })
   } finally { applyingExternal = false }
 }
 
 function moveToStart() {
   if (!view) return
-  view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true })
-  view.scrollDOM.scrollTop = 0
-  view.scrollDOM.scrollLeft = 0
+  if (scrollResetFrame !== null) cancelAnimationFrame(scrollResetFrame)
+  scrollResetFrame = requestAnimationFrame(() => {
+    scrollResetFrame = null
+    if (!view) return
+    if (view.scrollDOM.scrollTop !== 0) view.scrollDOM.scrollTop = 0
+    if (view.scrollDOM.scrollLeft !== 0) view.scrollDOM.scrollLeft = 0
+  })
 }
 
 watch(() => props.modelValue, synchronize)
-watch(() => props.reviews, reviews => view?.dispatch({ effects: setInlineReviews.of(reviews || []) }), { deep: true })
-watch(() => props.annotations, annotations => view?.dispatch({ effects: setAnnotationMarks.of(annotations || []) }), { deep: true })
-watch(() => props.documentKey, () => {
+watch(() => props.reviews, reviews => view?.dispatch({ effects: setInlineReviews.of(reviews || []) }))
+watch(() => props.annotations, annotations => view?.dispatch({ effects: setAnnotationMarks.of(annotations || []) }))
+watch(() => props.documentKey, (nextKey) => {
+  activeDocumentKey = nextKey
   if (!view) return
   view.setState(createState()) // Never carry another document's undo history or viewport.
   composing.value = false
   layoutOpen.value = false
   updateTools()
-  view.dispatch({ effects: setInlineReviews.of(props.reviews || []) })
-  view.dispatch({ effects: setAnnotationMarks.of(props.annotations || []) })
+  if (props.reviews?.length) view.dispatch({ effects: setInlineReviews.of(props.reviews) })
+  if (props.annotations?.length) view.dispatch({ effects: setAnnotationMarks.of(props.annotations) })
   moveToStart()
 })
 watch(() => [props.readOnly, props.interactionLocked], () => view?.dispatch({ effects: editable.reconfigure([
@@ -233,6 +263,7 @@ onBeforeUnmount(() => {
   view?.contentDOM.removeEventListener('compositionstart', fieldCompositionStart)
   view?.contentDOM.removeEventListener('compositionend', fieldCompositionEnd)
   if (compositionFrame !== null) cancelAnimationFrame(compositionFrame)
+  if (scrollResetFrame !== null) cancelAnimationFrame(scrollResetFrame)
   view?.destroy(); view = null
 })
 function select(start: number, end = start) {
@@ -247,10 +278,13 @@ defineExpose({
       annotations: [Transaction.userEvent.of('input.review'), isolateHistory.of('full')] })
     return true
   },
-  undo: () => editHistory('undo'), redo: () => editHistory('redo'), find, formatText,
+  undo: () => editHistory('undo'), redo: () => editHistory('redo'), replaceContent, find, formatText,
+  get canUndo() { return canUndo.value },
+  get canRedo() { return canRedo.value },
   viewSnapshot: () => view ? { anchor: view.state.selection.main.anchor, head: view.state.selection.main.head, top: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft } : null,
   restoreView: (snapshot: { anchor: number; head: number; top: number; left: number } | null) => {
     if (!view || !snapshot) return
+    if (scrollResetFrame !== null) { cancelAnimationFrame(scrollResetFrame); scrollResetFrame = null }
     const bound = (offset: number) => Math.max(0, Math.min(view!.state.doc.length, offset))
     view.dispatch({ selection: { anchor: bound(snapshot.anchor), head: bound(snapshot.head) } })
     view.scrollDOM.scrollTop = snapshot.top; view.scrollDOM.scrollLeft = snapshot.left
@@ -289,7 +323,6 @@ defineExpose({
       <label>行宽 {{ pageWidth }} px<input v-assist-field="{ id: 'ManuscriptEditor.pageWidth', read: () => pageWidth, write: (value: unknown) => { pageWidth = Number(value); saveEditorPreferences() } }" v-model.number="pageWidth" aria-label="大纲行宽" type="range" min="620" max="980" step="20" @input="saveEditorPreferences"></label>
       <button type="button" aria-label="关闭大纲版式" @click="closeLayout">关闭</button>
     </section>
-    <button v-if="annotationTools && hasSelection && !annotationOpen" type="button" class="selection-annotation-action" :disabled="readOnly || composing" @click="emit('annotation-toggle')">为选文添加批注</button>
     <div ref="host" class="plain-text-host" :style="outlineStyle" />
   </div>
 </template>
@@ -297,12 +330,11 @@ defineExpose({
 <style scoped>
 .plain-text-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .plain-text-host { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
-.selection-annotation-action { flex:none; align-self:flex-start; margin:4px 16px; padding:4px 10px; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); font:12px/1.5 var(--sans); cursor:pointer; }
 .outline-editing-toolbar { flex: none; padding: 6px clamp(12px, 2vw, 24px); border-bottom: 1px solid var(--line); background: var(--surface); }
-.outline-editing-toolbar button, .outline-layout-panel button { display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--ink); border: 0; padding: 6px 8px; min-height: 32px; font: 500 12px var(--sans); cursor: pointer; }
+.outline-editing-toolbar button, .outline-layout-panel button { display: inline-flex; align-items: center; gap: 4px; background: transparent; color: var(--ink); border: 0; padding: 6px 8px; min-height: 32px; font: 500 12px var(--sans); cursor: pointer; }
 .outline-editing-toolbar button:hover, .outline-layout-panel button:hover { background: var(--surface-muted); }
 .outline-layout-panel { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 20px; max-height: 180px; overflow: auto; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 12px var(--sans); }
-.outline-layout-panel label { display: grid; gap: 5px; }
+.outline-layout-panel label { display: grid; gap: 4px; }
 .outline-layout-panel select { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 .has-editing-tools :deep(.cm-content) { max-width: var(--document-page-width); margin-inline: auto; width: 100%; }
 .plain-text-editor :deep(.cm-scroller) { scrollbar-width: thin; scrollbar-color: transparent transparent; }

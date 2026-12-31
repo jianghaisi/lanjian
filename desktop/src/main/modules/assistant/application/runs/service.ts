@@ -12,6 +12,7 @@ import type { WritingPluginRegistry } from '../../../writing-plugins/application
 import { DurablePluginEffects } from '../../../writing-plugins/application/effect-journal'
 import type { PluginEffectJournal, PluginVersionPin, PluginRunState } from '../../../writing-plugins/domain/plugin-run'
 import type { AssistantConversationPorts } from '../assistant-conversation-service'
+import { withImageGuidance } from '../../domain/image-send-guidance'
 import { conversationMessages } from './prompt'
 import { decodeRunRecord, recoveredRunView, runConflict, runTerminal, transitionRun, type AssistantRunRecord, type AssistantRunStorePort } from './state'
 import { creativePolicyRun, type CreativePolicyRun } from '../../../writing-plugins/domain/creative-policy'
@@ -145,7 +146,17 @@ export class AssistantRunService {
         const state = await this.ports.inspectHandoff(record)
         if (state.status === 'pending') {
           if (handoff!.result.kind === 'prose' && !state.taskId) await this.validateResume(record, input.context)
-          if (state.taskId && state.taskId !== handoff!.taskId) { handoff!.taskId = state.taskId; await this.persist(record) }
+          let changed = false
+          if (state.taskId && state.taskId !== handoff!.taskId) { handoff!.taskId = state.taskId; changed = true }
+          // Domain inspection is authoritative for a still-pending handoff. A field
+          // task can finish between reads; publish its refreshed snapshot so the
+          // renderer cannot keep showing the original "preparing" task forever.
+          if (state.result && JSON.stringify(state.result) !== JSON.stringify(handoff!.result)) {
+            handoff!.result = state.result
+            record.view.message = state.result.message
+            changed = true
+          }
+          if (changed) await this.persist(record)
           return this.view(record)
         }
         if (state.status === 'conflict') { transitionRun(record, 'interrupted', '候选任务或写作依据已变化，请在原页面核对。'); await this.persist(record); return this.view(record) }
@@ -166,7 +177,14 @@ export class AssistantRunService {
       this.sessions.get(record.view.id)?.controller.abort()
       transitionRun(record, 'cancelled', '任务已停止，已有内容和候选保留。')
       record.view.needsResume = false; await this.persist(record)
-      await this.ports.cancelHandoff?.(record); return this.view(record)
+      await this.ports.cancelHandoff?.(record)
+      // The child cancellation can persist a terminal state after the parent
+      // write; return a fresh parent projection so the UI acknowledges it.
+      if (record.view.handoff?.result.kind === 'field') {
+        const child = await this.ports.inspectHandoff(record)
+        if (child.result && child.result.kind === 'field') record.view.handoff.result = child.result
+      }
+      return this.view(record)
     }, true)
   }
   abortForShutdown(): void { this.closing = true; for (const session of this.sessions.values()) session.controller.abort() }
@@ -238,7 +256,7 @@ export class AssistantRunService {
           dispatcher.budget.modelStep(); record.view.step++; record.stepId = randomUUID(); record.intent = 'model'
           record.dispatcher = dispatcher.checkpoint(); await this.persist(record, signal)
           session.partial = ''
-          const { reply, calls, envelope } = await modelStep(session.model, record.messages, dispatcher, signal, () => this.assertFresh(record), content => { if (!signal.aborted) session.partial = content })
+          const { reply, calls, envelope } = await modelStep(session.model, record.messages, dispatcher, signal, () => this.assertFresh(record), content => { if (!signal.aborted) session.partial = content }, record.input.attachment)
           session.partial = ''
           signal.throwIfAborted(); await this.assertFresh(record)
           if (!reply.toolCalls.length) {
@@ -258,6 +276,18 @@ export class AssistantRunService {
         if (outcome.trace) record.view.tools = [...record.view.tools, outcome.trace].slice(-24)
         if (outcome.kind === 'failed') throw new AppError(outcome.code === 'conflict' ? 'CONFLICT' : 'FEATURE_UNAVAILABLE', outcome.message, { recoverable: true })
         if (outcome.kind === 'completed') {
+          const desc = dispatcher.descriptor(call.function.name)
+          if (desc?.pluginId === 'builtin.core' && desc.toolId === 'write_book_markdown') {
+            // Refresh run baseline fingerprint after an authorized builtin .md mutation so subsequent steps recognize our own write.
+            record.fingerprint = await this.ports.fingerprint(record.input)
+            const writtenPath = (outcome.value as { relativePath?: string } | null)?.relativePath
+            if (writtenPath) {
+              record.dispatcher.evidence = record.dispatcher.evidence.filter(raw => {
+                const [kind, id] = JSON.parse(raw) as string[]
+                return !(kind === 'markdown-doc' && id === writtenPath)
+              })
+            }
+          }
           const value = { ...outcome.value as Record<string, unknown>, evidence: outcome.evidence }
           if (resuming) this.settle(record, value)
           else { record.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(value) }); record.pending.shift() }
@@ -281,7 +311,7 @@ export class AssistantRunService {
     } catch (error) {
       if (signal.aborted) return // Cancel persisted its own state; shutdown leaves a recoverable interrupted intent.
       if (error instanceof ToolLimitError && record.intent !== 'tool') { record.intent = 'idle'; transitionRun(record, 'paused-limit', '已到本轮执行上限。目标尚未完成，可以核对后继续。') }
-      else { delete record.view.result; delete record.view.question; delete record.view.handoff; transitionRun(record, 'failed', safePersistedErrorMessage(error, '本次创作任务未完成，已有内容保留。')) }
+      else { delete record.view.result; delete record.view.question; delete record.view.handoff; transitionRun(record, 'failed', safePersistedErrorMessage(withImageGuidance(error, record.input.attachment), '本次创作任务未完成，已有内容保留。')) }
       record.dispatcher = dispatcher.checkpoint()
       await this.persist(record).catch(() => {}) // Failed storage is exposed by the interrupted projection, never completion.
     }

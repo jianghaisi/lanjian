@@ -3,11 +3,11 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { AppError } from '../../../core/errors/app-error'
 import {
   assertStoryEventVersionPayload, assertStoryIdentifier, storyEventVersionPayload,
-  type StoryEventVersion, type StoryEventVersionHeads, type StoryEventVersionPayload,
-  type StoryRevisionRef, type StorySourceEdge
+  type ResolvedStoryEventContent, type StoryEventContent, type StoryEventVersion, type StoryEventVersionHeads,
+  type StoryEventVersionPayload, type StoryRevisionRef, type StorySourceEdge
 } from '../domain/story-event-version'
 import type { WorkspaceCanonicalEventRecord } from '../../../core/ports/workspace-database'
-
+import { readEventSubjectNames } from './event-subject-refs'
 export const canonicalEventVersionTables = ['canonical_event_versions', 'canonical_event_version_sources', 'canonical_event_version_seals', 'canonical_event_version_heads']
 export const canonicalEventVersionTriggers = [
   ...canonicalEventVersionTables.slice(0, 3).flatMap((table) => [`${table}_no_update`, `${table}_no_delete`]),
@@ -205,6 +205,8 @@ export class CanonicalEventVersions {
         fail('NOT_FOUND', '事件证据资料不存在于当前作品。')
       }
     })
+    // 纯 ID 载荷：写入前就核对引用对象仍属于本作品且已命名，避免坏数据进入不可变历史。
+    if (normalized.content.subjectIds) readEventSubjectNames(this.database, this.projectId, normalized.content.subjectIds)
     const payloadJson = JSON.stringify(normalized)
     const id = this.id()
     assertStoryIdentifier(id)
@@ -258,10 +260,13 @@ export class CanonicalEventVersions {
         WHERE v.project_id = ? AND v.event_id = ? AND v.id = ?`).get(this.projectId, source.id, source.revision)
       // A seal protects inserts; reading the source also verifies its retained payload and chain.
       if (exists) this.list(source.id)
+    } else if (source.kind === 'chapter-skeleton') {
+      // Historical payload decoding remains supported; this append path rejects retired sources.
+      exists = false
     } else if (source.kind === 'manuscript') {
       exists = this.database.prepare(`SELECT v.id FROM body_versions v JOIN chapters c ON c.id = v.chapter_id
         WHERE c.project_id = ? AND c.id = ? AND v.id = ?`).get(this.projectId, source.id, source.revision)
-    } else if (source.kind !== 'chapter-skeleton') {
+    } else {
       const kind = { 'total-outline': 'summary', 'volume-outline': 'volume', 'chapter-outline': 'chapter' }[source.kind]
       exists = this.database.prepare(`SELECT v.id FROM outline_versions v JOIN outline_nodes n ON n.id = v.outline_node_id
         WHERE n.project_id = ? AND n.id = ? AND v.id = ? AND n.node_type = ?`).get(this.projectId, source.id, source.revision, kind)
@@ -279,10 +284,17 @@ export class CanonicalEventVersions {
         .map((edge) => ({ source: { kind: edge.source_kind, id: edge.source_id, revision: edge.source_revision }, relation: edge.relation }))
       if (JSON.stringify(sources) !== JSON.stringify(payload.sources)
         || !this.statement('SELECT version_id FROM canonical_event_version_seals WHERE version_id = ?').get(String(row.id))) throw new Error('unsealed sources')
-      return { ...payload, id: String(row.id), projectId: String(row.project_id), eventId: String(row.event_id), version: Number(row.version_no),
+      return { ...payload, content: this.resolveContent(payload.content), id: String(row.id), projectId: String(row.project_id),
+        eventId: String(row.event_id), version: Number(row.version_no),
         previousVersionId: row.previous_version_id === null ? null : String(row.previous_version_id), contentHash: String(row.content_hash), createdAt: String(row.created_at) }
     } catch (error) {
       throw new AppError('DATABASE_INTEGRITY_FAILED', '事件历史内容或来源证据损坏，已停止版本写入。', { cause: error })
     }
+  }
+
+  /** 名称只是显示：纯 ID 载荷按当前 entities.canonical_name 解析；历史载荷原样返回。 */
+  private resolveContent(content: StoryEventContent): ResolvedStoryEventContent {
+    if (!content.subjectIds) return { ...content, characters: [...(content.characters ?? [])], location: content.location ?? '' }
+    return { ...content, ...readEventSubjectNames(this.database, this.projectId, content.subjectIds) }
   }
 }

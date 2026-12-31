@@ -20,10 +20,16 @@ const book = shallowRef<Book | null>(null)
 const selected = ref(new Set<number>())
 const pending = ref(false)
 const error = ref('')
-const groups = computed(() => projectChapterVolumeGroups(
-  [...props.chapters].sort((a, b) => a.position - b.position || a.id - b.id), props.volumes, props.placements
-))
-const selectedChapters = computed(() => props.chapters.filter(chapter => selected.value.has(chapter.id)))
+const groups = computed(() =>
+  book.value
+    ? projectChapterVolumeGroups(
+        [...props.chapters].sort((a, b) => a.position - b.position || a.id - b.id),
+        props.volumes,
+        props.placements
+      )
+    : []
+)
+const selectedChapters = computed(() => (book.value ? props.chapters.filter(chapter => selected.value.has(chapter.id)) : []))
 const wordCount = computed(() => selectedChapters.value.reduce((count, chapter) => count + chapter.word_count, 0))
 let focusTarget: HTMLElement | null = null
 let epoch = 0
@@ -52,6 +58,7 @@ function close() { if (!pending.value) dialog.value?.close() }
 function restoreFocus() {
   // Native close is queued; a newer showModal already owns its own focus.
   if (dialog.value?.open) return
+  book.value = null
   const owned = document.activeElement === document.body || dialog.value?.contains(document.activeElement)
   if (owned && focusTarget?.isConnected && !focusTarget.closest('[inert]')) focusTarget.focus({ preventScroll: true })
   focusTarget = null
@@ -85,6 +92,7 @@ defineExpose({ open, close })
 
 <template>
   <dialog ref="dialog" class="manuscript-export-dialog" data-testid="manuscript-export-dialog" aria-labelledby="manuscript-export-title" :aria-busy="pending" @cancel.prevent="close" @close="restoreFocus">
+    <template v-if="book">
     <header class="export-heading">
       <div><p>文稿 · 导出</p><h2 id="manuscript-export-title">批量导出</h2><span class="export-book" :title="book?.title">{{ book?.title }}</span></div>
       <button class="export-close" type="button" aria-label="关闭批量导出" :disabled="pending" @click="close"><X :size="20" /></button>
@@ -113,6 +121,7 @@ defineExpose({ open, close })
       <p v-if="error" class="export-error" role="alert">{{ error }}</p>
       <div class="export-actions"><button type="button" class="export-cancel" :disabled="pending" @click="close">取消</button><button type="button" class="export-confirm" data-testid="export-confirm" :disabled="pending || blocked || !selectedChapters.length" @click="confirm"><Download :size="17" />{{ pending ? '正在准备导出…' : `导出所选 ${selectedChapters.length} 章` }}</button></div>
     </footer>
+    </template>
   </dialog>
 </template>
 
@@ -142,13 +151,13 @@ dialog.manuscript-export-dialog[open]::backdrop { opacity:1; pointer-events:auto
 .manuscript-export-dialog{box-sizing:border-box;inline-size:min(36rem,calc(100vw - 2rem));max-block-size:calc(100dvh - 2rem);padding:0;margin:auto;border:1px solid var(--color-line);border-radius:var(--radius-panel,6px);background:var(--color-surface);color:var(--color-ink);font-family:var(--font-ui,sans-serif);box-shadow:0 20px 70px #0003;overflow:hidden}
 .manuscript-export-dialog[open]{display:flex}
 .manuscript-export-dialog::backdrop{background:rgb(17 29 24 / .45)}
-.export-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:1.3rem 1.5rem 1rem;border-block-start:3px solid var(--color-jade)}
-.export-heading p{margin:0 0 .35rem;color:var(--color-muted);font-size:.7rem;letter-spacing:.16em}.export-heading h2{margin:0;font-size:1.35rem;line-height:1.5;font-weight:650}.export-heading>div{min-width:0}.export-book{display:block;max-width:25rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;color:var(--color-muted);margin-top:.3rem}
-.manuscript-export-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:.4rem .8rem;border:1px solid var(--color-line);border-radius:3px;background:transparent;color:inherit;font:500 .85rem/1.4 var(--font-ui,sans-serif);cursor:pointer}.manuscript-export-dialog button:disabled{opacity:.45;cursor:default}.manuscript-export-dialog button:focus-visible,.manuscript-export-dialog input:focus-visible{outline:2px solid var(--color-jade);outline-offset:3px}
-.manuscript-export-dialog .export-close{border:0;padding:.4rem;flex:none}
-.export-selection-tools{display:flex;align-items:center;gap:.6rem;padding:.6rem 1.5rem .9rem;border-bottom:1px solid var(--color-line)}.export-selection-tools>span{margin-left:auto;color:var(--color-muted);font-size:.75rem;white-space:nowrap}.manuscript-export-dialog .export-all{background:color-mix(in srgb,var(--color-jade) 10%,transparent);border-color:color-mix(in srgb,var(--color-jade) 35%,var(--color-line));color:var(--color-jade)}.manuscript-export-dialog .export-clear{border-color:transparent;color:var(--color-muted)}
-.export-chapter-list{min-height:0;max-height:46dvh;overflow:auto;overscroll-behavior:contain;padding:.5rem 1rem}.export-volume-heading{display:flex;align-items:center;gap:.65rem;padding:.8rem .5rem;color:var(--color-muted);font-size:.8rem;cursor:pointer}.export-volume-heading b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.export-volume-heading svg{flex:none}
-.export-chapter{display:grid;grid-template-columns:1.1rem 5em minmax(0,1fr) auto;align-items:center;gap:.6rem;min-height:2.7rem;padding:.3rem .5rem;border-radius:3px;cursor:pointer;font-size:.85rem}.export-chapter.is-selected{background:color-mix(in srgb,var(--color-jade) 9%,transparent)}.export-chapter:hover{background:color-mix(in srgb,var(--color-jade) 13%,transparent)}.export-chapter-number{color:var(--color-muted);font-size:.8rem;white-space:nowrap}.export-chapter-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.export-chapter small,.export-volume-heading small{color:var(--color-muted);font-size:.72rem;white-space:nowrap;font-variant-numeric:tabular-nums}.manuscript-export-dialog input[type=checkbox]{width:1rem;height:1rem;margin:0;accent-color:var(--color-jade);cursor:pointer;flex:none}
-.export-footer{flex:none;padding:1rem 1.5rem 1.25rem;border-top:1px solid var(--color-line)}.export-summary{display:flex;align-items:baseline;gap:.3rem;margin:0;font-size:.85rem}.export-summary strong{color:var(--color-jade);font-size:1.05rem}.export-summary span{margin-left:auto;color:var(--color-muted);font-size:.8rem}.export-hint{margin:.45rem 0 1rem;color:var(--color-muted);font-size:.75rem;line-height:1.5}.export-actions{display:flex;justify-content:flex-end;gap:.6rem}.manuscript-export-dialog .export-confirm{background:var(--color-jade);color:var(--color-surface);border-color:var(--color-jade);min-width:10rem}.export-error{color:var(--color-danger);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}.export-empty{padding:1rem;color:var(--color-muted)}
-@media(max-width:30rem){.export-heading,.export-footer{padding:1rem}.export-selection-tools{padding:.5rem 1rem}.export-chapter-list{padding:.5rem}.export-chapter{grid-template-columns:1rem 4.2em minmax(0,1fr) auto;gap:.35rem}.export-selection-tools{gap:.25rem}}
+.export-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:1.25rem 1.5rem 1rem;border-block-start:3px solid var(--color-jade)}
+.export-heading p{margin:0 0 0.25rem;color:var(--color-muted);font-size:.7rem;letter-spacing:.16em}.export-heading h2{margin:0;font-size:1.35rem;line-height:1.5;font-weight:650}.export-heading>div{min-width:0}.export-book{display:block;max-width:25rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;color:var(--color-muted);margin-top:0.25rem}
+.manuscript-export-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;min-height:2.25rem;padding:0.375rem 0.75rem;border:1px solid var(--color-line);border-radius:3px;background:transparent;color:inherit;font:500 .85rem/1.4 var(--font-ui,sans-serif);cursor:pointer}.manuscript-export-dialog button:disabled{opacity:.45;cursor:default}.manuscript-export-dialog button:focus-visible,.manuscript-export-dialog input:focus-visible{outline:2px solid var(--color-jade);outline-offset:3px}
+.manuscript-export-dialog .export-close{border:0;padding:0.375rem;flex:none}
+.export-selection-tools{display:flex;align-items:center;gap:0.5rem;padding:0.5rem 1.5rem 0.875rem;border-bottom:1px solid var(--color-line)}.export-selection-tools>span{margin-left:auto;color:var(--color-muted);font-size:.75rem;white-space:nowrap}.manuscript-export-dialog .export-all{background:color-mix(in srgb,var(--color-jade) 10%,transparent);border-color:color-mix(in srgb,var(--color-jade) 35%,var(--color-line));color:var(--color-jade)}.manuscript-export-dialog .export-clear{border-color:transparent;color:var(--color-muted)}
+.export-chapter-list{min-height:0;max-height:46dvh;overflow:auto;overscroll-behavior:contain;padding:.5rem 1rem}.export-volume-heading{display:flex;align-items:center;gap:0.625rem;padding:0.75rem .5rem;color:var(--color-muted);font-size:.8rem;cursor:pointer}.export-volume-heading b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.export-volume-heading svg{flex:none}
+.export-chapter{display:grid;grid-template-columns:1.1rem 5em minmax(0,1fr) auto;align-items:center;gap:0.5rem;min-height:2.7rem;padding:0.25rem .5rem;border-radius:3px;cursor:pointer;font-size:.85rem}.export-chapter.is-selected{background:color-mix(in srgb,var(--color-jade) 9%,transparent)}.export-chapter:hover{background:color-mix(in srgb,var(--color-jade) 13%,transparent)}.export-chapter-number{color:var(--color-muted);font-size:.8rem;white-space:nowrap}.export-chapter-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.export-chapter small,.export-volume-heading small{color:var(--color-muted);font-size:.72rem;white-space:nowrap;font-variant-numeric:tabular-nums}.manuscript-export-dialog input[type=checkbox]{width:1rem;height:1rem;margin:0;accent-color:var(--color-jade);cursor:pointer;flex:none}
+.export-footer{flex:none;padding:1rem 1.5rem 1.25rem;border-top:1px solid var(--color-line)}.export-summary{display:flex;align-items:baseline;gap:0.25rem;margin:0;font-size:.85rem}.export-summary strong{color:var(--color-jade);font-size:1.05rem}.export-summary span{margin-left:auto;color:var(--color-muted);font-size:.8rem}.export-hint{margin:0.375rem 0 1rem;color:var(--color-muted);font-size:.75rem;line-height:1.5}.export-actions{display:flex;justify-content:flex-end;gap:0.5rem}.manuscript-export-dialog .export-confirm{background:var(--color-jade);color:var(--color-surface);border-color:var(--color-jade);min-width:10rem}.export-error{color:var(--color-danger);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}.export-empty{padding:1rem;color:var(--color-muted)}
+@media(max-width:30rem){.export-heading,.export-footer{padding:1rem}.export-selection-tools{padding:.5rem 1rem}.export-chapter-list{padding:.5rem}.export-chapter{grid-template-columns:1rem 4.2em minmax(0,1fr) auto;gap:0.25rem}.export-selection-tools{gap:.25rem}}
 </style>

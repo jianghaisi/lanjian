@@ -14,14 +14,15 @@ function fixture(activity = 'desk') {
     desktop: { app: { platform: 'win32' } },
     current: ref(book), workspaceRequests: new WorkspaceRequestGuard(), active: ref(activity),
     selectedId: ref('chapter-7'), outlineMode: ref('plannedChapter'), plannedChapter: ref({ chapterId: 'plan-4' }),
-    modelSettingsDirty: ref(false), editorFocusMode: ref(false), settingsSection: ref('connection'),
+    modelSettingsDirty: ref(false), editorFocusMode: ref(false), settingsSection: ref('connection'), timelineMode: ref('events'),
     autoBackupLoading: ref(false), autoBackupSettingsLoadGeneration: 0, autoBackupRefreshGeneration: 0,
     prepareOutlineLeave: async () => { calls.push('outline'); return true },
     flushPlannedChapterSave: async () => { calls.push('planned'); return true },
     flushChapterSaveSafely: async () => { calls.push('prose'); return true },
     worldMapWorkspace: { canLeave: () => true }, invalidateOutlineRead() {},
     outlineStorageFeedback: { refresh: async () => {} }, refreshStandaloneOutlineCatalog: async () => {},
-    notice: value => notices.push(value)
+    notice: value => notices.push(value),
+    selectTimelineMode: async mode => { ports.timelineMode.value = mode },
   }
   ports.workspaceRequests.begin(book)
   return { ports, calls, notices, actions: createAppNavigationActions(ports) }
@@ -33,7 +34,7 @@ test('library model return obeys dirty guard and returns to the retained setting
   f.ports.libraryModelsOpen = ref(true)
   let closed = 0, opened = 0, prevented = 0
   f.ports.libraryModelsDialog = ref({ close() { closed++ } })
-  f.ports.localAppearanceDialog = ref({ showModal() { opened++ } })
+  f.ports.localAppearanceDialog = ref({ showModal() { opened++ }, close() { closed++ }, querySelector() { return { click() {} } } })
   f.ports.modelSettingsDirty.value = true
   f.actions.closeLibraryModels({ preventDefault() { prevented++ } }, true)
   assert.equal(prevented, 1); assert.equal(opened, 0); assert.equal(closed, 0)
@@ -103,18 +104,16 @@ test('a book switch during a pending return cannot change the new book view', as
   assert.equal(f.ports.active.value, 'profile')
 })
 
-test('formal story materials can return to their settings-hosted view with dirty protection', async () => {
+test('legacy story destination redirects to the chronicle archive without bypassing dirty settings', async () => {
   const f = fixture('settings')
-  f.ports.settingsSection.value = 'story'
-  f.ports.loadStoryEntities = async () => {}
-  await f.actions.selectSettingsSection('connection')
-  assert.equal(f.actions.modelReturnLabel.value, '返回正式资料')
   f.ports.modelSettingsDirty.value = true
-  await f.actions.returnFromModelSettings()
-  assert.equal(f.ports.settingsSection.value, 'connection')
+  await f.actions.selectSettingsSection('story')
+  assert.equal(f.ports.active.value, 'settings')
+  assert.match(f.notices.at(-1), /未保存/)
   f.ports.modelSettingsDirty.value = false
-  await f.actions.returnFromModelSettings()
-  assert.equal(f.ports.settingsSection.value, 'story')
+  await f.actions.selectSettingsSection('story')
+  assert.equal(f.ports.active.value, 'timeline')
+  assert.equal(f.ports.timelineMode.value, 'archive')
 })
 
 function deferred() {
@@ -183,4 +182,14 @@ test('an older failed API refresh cannot clear the newer list, and a library ref
   await f.actions.refreshModelAssignments()
   assert.equal(f.pending.length, 0)
   assert.deepEqual(f.ports.oneOffGlobalConnections.value, [{ id: 'new-api' }])
+})
+
+test('library model entry uses the same settings dialog, without opening a second model window', async () => {
+ const f=fixture(); f.ports.current.value=null
+ let opened=0,selected=0
+ f.ports.libraryModelsOpen=ref(false)
+ f.ports.localAppearanceDialog=ref({showModal(){opened++},querySelector(){return {click(){selected++}}}})
+ f.ports.libraryModelsDialog=ref({showModal(){assert.fail('separate model dialog')}})
+ await f.actions.openLibraryModels()
+ assert.equal(opened,1);assert.equal(selected,1);assert.equal(f.ports.libraryModelsOpen.value,true)
 })

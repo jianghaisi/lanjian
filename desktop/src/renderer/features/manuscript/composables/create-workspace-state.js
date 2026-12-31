@@ -48,8 +48,6 @@ export function createManuscriptState(ports) {
 
   const selectedCharacterLineId = ref('')
 
-  const selectedTimelineVolume = ref(0)
-
   const selectedPromptTask = ref('outline')
 
   const chapterDerivatives = ref(null)
@@ -192,16 +190,20 @@ export function createManuscriptState(ports) {
     }
   })
 
-  const selectedEventSource = computed(
-    () => ports.sourceCards.value.find((item) => item.id === ports.eventDraft.value.sourceId) || null
-  )
+  /** 事件草稿用 sourceIds 保存全部证据；第一个用于标题与来源展示。 */
+  const selectedEventSource = computed(() => {
+    const draft = ports.eventDraft.value
+    const first = Array.isArray(draft.sourceIds) && draft.sourceIds.length ? draft.sourceIds[0] : draft.sourceId
+    return ports.sourceCards.value.find((item) => item.id === first) || null
+  })
+  const selectedEventSources = computed(() => {
+    const draft = ports.eventDraft.value
+    const ids = Array.isArray(draft.sourceIds) ? draft.sourceIds : draft.sourceId ? [draft.sourceId] : []
+    return ids.map((id) => ports.sourceCards.value.find((item) => item.id === id)).filter(Boolean)
+  })
 
   const selectedCharacterLine = computed(
     () => ports.characterAtlasCards.value.find((item) => item.characterId === selectedCharacterLineId.value) || null
-  )
-
-  const selectedTimelineVolumeMeta = computed(
-    () => ports.timelineVolumeCards.value.find((item) => item.volume === selectedTimelineVolume.value) || null
   )
 
   const selectedSource = computed(
@@ -222,9 +224,6 @@ export function createManuscriptState(ports) {
       ports.outlinePlanning.value.chapterPlacements.find((item) => item.chapterId === selectedId.value)?.volume || null
   )
 
-  const selectedChapterStage = computed(
-    () => ports.stageOutlines.value.find((stage) => stage.chapterIds.includes(selectedId.value)) || null
-  )
 
   const selectedChapterRecord = computed(() => chapters.value.find((item) => item.id === selectedId.value) || null)
 
@@ -334,7 +333,6 @@ export function createManuscriptState(ports) {
     chapterContent,
     chapterOutline,
     selectedCharacterLineId,
-    selectedTimelineVolume,
     selectedPromptTask,
     chapterDerivatives,
     selectedIdeaGenerations,
@@ -369,13 +367,12 @@ export function createManuscriptState(ports) {
     selectedRevisionChanges,
     revisionDiffSummary,
     selectedEventSource,
+    selectedEventSources,
     selectedCharacterLine,
-    selectedTimelineVolumeMeta,
     selectedSource,
     selectedIdea,
     selectedIdeaSourceOption,
     selectedChapterVolume,
-    selectedChapterStage,
     selectedChapterRecord,
     selectedChapterPosition,
     chapterDerivativeEntries,

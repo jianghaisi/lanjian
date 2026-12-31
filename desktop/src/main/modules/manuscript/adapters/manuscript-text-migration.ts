@@ -6,7 +6,7 @@ import { ManuscriptTextObjects, type TextObjectReference } from './manuscript-te
 import { ManuscriptFileStore, textHash } from './manuscript-file-store'
 import { ManuscriptCommitJournal } from './manuscript-commit-journal'
 
-const tables = ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'document_chunks'] as const
+const tables = ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'outline_autosave_checkpoints', 'document_chunks'] as const
 const guards = ['body_versions_no_update', 'outline_versions_no_update', 'autosave_checkpoints_terminal_content_guard'] as const
 
 /** Commit phase only. The migration orchestrator must hold the book write lease,

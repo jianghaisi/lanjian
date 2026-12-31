@@ -1,4 +1,5 @@
 import { decodeChapterStoryConstraints } from '../../../contracts/planning/chapter-story-contract'
+import { decodeAutomationSettings } from '../../../contracts/planning/automation'
 import type { OutlineHistoryEntry, OutlineVersionInput } from '../../../contracts/document-review/api'
 import type { RecoverReviewedDraftInput } from '../../../contracts/document-review/api'
 import { readWorldbookProfile } from '../../../contracts/characters/worldbook'
@@ -7,7 +8,7 @@ import type { OpenReviewInput, SyncReviewDraftInput, PrepareDecisionInput, Ackno
 import { DocumentReviewStore } from '../../modules/document-review/adapters/review-store'
 import { createReviewMigrationSql, assertReviewSchema } from '../../modules/document-review/adapters/review-schema'
 import { worldbookFingerprint, worldbookContextVersion } from '../../modules/characters/domain/worldbook-context'
-import { assertPlanningSources, assertSkeletonHistory, assertSkeletonHistoryAppend } from '../../modules/planning/domain/planning-dependencies'
+import { assertPlanningSources } from '../../modules/planning/domain/planning-dependencies'
 import { createHash, randomUUID } from 'node:crypto'
 import { annotationMigrationSql } from '../../modules/document-review/adapters/annotation-schema'
 import { reviewRecoveryMigrationSql } from '../../modules/document-review/adapters/recovery-schema'
@@ -26,12 +27,19 @@ import { parseBookModelSettings, type BookModelSettings } from '../../modules/mo
 import { bookModelConfigInputs } from '../../modules/models/adapters/book-model-configs'
 import { normalizeRetrievalText } from '../../modules/assistant/domain/retrieval-text'
 import { normalizeChapterCard, type ChapterCard } from '../../modules/manuscript/domain/chapter-card'
+import {
+  chapterOutlineMirrorPath,
+  chapterProseMirrorPath,
+  totalOutlineMirrorPath,
+  volumeOutlineMirrorPath,
+  type VolumeDescriptor
+} from '../../modules/manuscript/domain/mirror-paths'
 import { normalizeStoryText, storyEventSignature } from '../../modules/timeline/domain/story-event'
 import { assertMaterialSources, assertCanonicalEvents, normalizedMaterialUrl } from '../../modules/worldbuilding/domain/legacy-research-validation'
-import { assertAppendStoryEventVersionInput, type AppendStoryEventVersionInput, type StoryEventVersion, type StoryEventVersionHeads } from '../../modules/timeline/domain/story-event-version'
+import { assertAppendStoryEventVersionInput, storyEventNamedContent, type AppendStoryEventVersionInput, type StoryEventSubjectIds, type StoryEventVersion, type StoryEventVersionHeads } from '../../modules/timeline/domain/story-event-version'
+import { eventSubjectRefs } from '../../modules/timeline/adapters/event-subject-refs'
 import { CanonicalEventVersions, canonicalEventVersionsMigrationSql, canonicalEventVersionTables, canonicalEventVersionTriggers } from '../../modules/timeline/adapters/canonical-event-versions'
 import { assertUpstreamReviewAppend } from '../../modules/planning/domain/upstream-review'
-import { assertChapterEventAdoption, assertChapterEventOutputs, assertChapterEventOutputsAppend, chapterEventItems, chapterEventOutputItems, chapterEventRequestHash, chapterContentHash, type ChapterEventAdoption, type ChapterEventOutput, type ChapterEventStorageSnapshot } from '../../modules/planning/domain/chapter-event-adoption'
 import { stableEventReadSnapshot } from '../../modules/timeline/adapters/event-read-snapshot'
 import { ManuscriptTextObjects, manuscriptTextObjectsMigrationSql, manuscriptTextGuardsMigrationSql, assertManuscriptTextSchema, intermediateManuscriptSchema41Checksum, hasIntermediateManuscriptSchema41, type TextObjectReference } from '../../modules/manuscript/adapters/manuscript-text-objects'
 import { ManuscriptCommitJournal, type ManuscriptCommand, type ManuscriptFileIntent, type ManuscriptCommitReceipt } from '../../modules/manuscript/adapters/manuscript-commit-journal'
@@ -76,6 +84,10 @@ import {
   assertLegacyWorkspaceSnapshot,
   type LegacyWorkspaceSnapshot,
   type LegacyWorkspacePromptProfile,
+  type LegacyWorkspaceEntities,
+  type LegacyWorkspaceIdeas,
+  type LegacyWorkspaceMaterials,
+  type LegacyWorkspaceEvents,
   type ShadowImportResult,
   type WorkspaceDatabaseFactory,
   type WorkspaceAiSettingsWriteGuard,
@@ -103,6 +115,10 @@ import {
   type WorkspaceAutosaveCheckpointStageInput,
   type WorkspaceAutosaveCheckpointStageResult,
   type WorkspaceAutosaveCheckpointStatus,
+  type WorkspaceOutlineAutosaveCheckpoint,
+  type WorkspaceOutlineAutosaveStageInput,
+  type WorkspaceOutlineAutosaveFinalizeResult,
+  type WorkspaceOutlineHistoryEntry,
   type WorkspaceApprovedFactRecord,
   type WorkspaceFactBatchCreateInput,
   type WorkspaceFactBatchRecord,
@@ -126,21 +142,36 @@ import {
   type WorkspaceModelConfigInput,
   type WorkspaceModelConfigRecord,
   type WorkspaceConfigDocumentKind,
-  type WorkspaceCharacterAliasInput,
-  type WorkspaceCharacterAliasRecord,
-  type WorkspaceCharacterAliasWriteResult,
   type WorkspaceEntityInput,
   type WorkspaceEntityRecord,
+  type WorkspaceChapterLedgerPlanInput,
+  type WorkspaceChapterLedgerPlanRecord,
+  type WorkspaceChapterLedgerRevisionInput,
+  type WorkspaceChapterLedgerRevisionRecord,
+  type WorkspaceChapterLedgerRevisionResolution,
+  type WorkspaceChapterLedgerRevisionStatus,
+  type WorkspaceChapterPanelCharacter,
+  type WorkspaceChapterPanelEntityRecordView,
+  type WorkspaceChapterPanelField,
+  type WorkspaceChapterPanelItemChange,
+  type WorkspaceChapterPanelItemView,
+  type WorkspaceChapterPanelRelation,
+  type WorkspaceChapterPanelSnapshotView,
+  type WorkspaceChapterOutlineEntityRefRecord,
+  type WorkspaceEntityRefInput,
+  type WorkspaceEntityRefOwnerType,
+  type WorkspaceEntityRefRecord,
+  type WorkspaceEntityRefSlot,
   type WorkspaceEntityRelationInput,
   type WorkspaceEntityRelationRecord,
   type WorkspaceEntityRelationWriteResult,
   type WorkspaceEntityType,
   type WorkspaceEntityWriteResult,
   type WorkspaceIdeaInput,
-  type WorkspaceIdeaPromotionResult,
   type WorkspaceIdeaRecord,
-  type WorkspaceIdeaStatus,
   type WorkspaceIdeaWriteResult,
+  type WorkspaceIdeaTargetType,
+  workspaceIdeaTargetTypes,
   type WorkspaceMaterialSourceRecord,
   type WorkspaceMaterialSourceWriteResult,
   type WorkspaceMaterialSourcesWriteResult,
@@ -1808,6 +1839,119 @@ CREATE TRIGGER projects_schema_version_v22_after_insert AFTER INSERT ON projects
 BEGIN UPDATE projects SET current_schema_version = 22 WHERE id = NEW.id; END;
 UPDATE projects SET current_schema_version = 22;
 `
+
+const ideaTargetTypeMigrationSql = `
+DROP TRIGGER projects_schema_version_v48_after_insert;
+ALTER TABLE ideas ADD COLUMN target_type TEXT NULL
+  CHECK(target_type IS NULL OR target_type IN ('character', 'location', 'item', 'organization', 'world_rule', 'event', 'outline'));
+CREATE INDEX idx_ideas_project_target ON ideas(project_id, target_type);
+CREATE TRIGGER projects_schema_version_v49_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 49 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 49;
+`
+
+const ideaTypedPromotionMigrationSql = `
+DROP TRIGGER ideas_promotion_scope_insert;
+DROP TRIGGER ideas_promotion_scope_update;
+DROP TRIGGER ideas_generation_source_insert;
+DROP TRIGGER ideas_generation_source_immutable;
+DROP TRIGGER projects_schema_version_v49_after_insert;
+CREATE TABLE ideas_next (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'candidate' CHECK(status IN ('candidate', 'approved', 'archived')),
+  target_type TEXT NULL CHECK(target_type IS NULL OR target_type IN ('character', 'location', 'item', 'organization', 'world_rule', 'event', 'outline')),
+  promoted_to_type TEXT NULL CHECK(promoted_to_type IS NULL OR promoted_to_type IN ('character', 'location', 'item', 'organization', 'world_rule', 'summary')),
+  promoted_to_id TEXT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  source_task_run_id TEXT REFERENCES task_runs(id),
+  source_option_index INTEGER CHECK (source_option_index BETWEEN 0 AND 2),
+  CHECK((promoted_to_type IS NULL) = (promoted_to_id IS NULL))
+);
+INSERT INTO ideas_next (id, project_id, title, content, status, target_type, promoted_to_type, promoted_to_id, created_at, updated_at, source_task_run_id, source_option_index)
+  SELECT id, project_id, title, content, status, target_type, promoted_to_type, promoted_to_id, created_at, updated_at, source_task_run_id, source_option_index FROM ideas;
+DROP TABLE ideas;
+ALTER TABLE ideas_next RENAME TO ideas;
+CREATE INDEX idx_ideas_project_status_updated ON ideas(project_id, status, updated_at DESC, id);
+CREATE INDEX idx_ideas_project_target ON ideas(project_id, target_type);
+CREATE TRIGGER ideas_promotion_scope_insert BEFORE INSERT ON ideas
+WHEN NEW.promoted_to_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'idea promotion scope mismatch') WHERE NOT (
+    (NEW.promoted_to_type IN ('character', 'location', 'item', 'organization', 'world_rule') AND EXISTS (
+      SELECT 1 FROM entities WHERE id = NEW.promoted_to_id AND project_id = NEW.project_id
+        AND entity_type = NEW.promoted_to_type AND status = 'approved'
+    )) OR (NEW.promoted_to_type = 'summary' AND EXISTS (
+      SELECT 1 FROM outline_nodes WHERE id = NEW.promoted_to_id AND project_id = NEW.project_id
+        AND node_type = 'summary' AND legacy_key = 'total'
+    ))
+  );
+END;
+CREATE TRIGGER ideas_promotion_scope_update BEFORE UPDATE ON ideas
+WHEN NEW.promoted_to_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'idea promotion scope mismatch') WHERE NOT (
+    (NEW.promoted_to_type IN ('character', 'location', 'item', 'organization', 'world_rule') AND EXISTS (
+      SELECT 1 FROM entities WHERE id = NEW.promoted_to_id AND project_id = NEW.project_id
+        AND entity_type = NEW.promoted_to_type AND status = 'approved'
+    )) OR (NEW.promoted_to_type = 'summary' AND EXISTS (
+      SELECT 1 FROM outline_nodes WHERE id = NEW.promoted_to_id AND project_id = NEW.project_id
+        AND node_type = 'summary' AND legacy_key = 'total'
+    ))
+  );
+END;
+CREATE TRIGGER ideas_generation_source_insert BEFORE INSERT ON ideas
+WHEN (NEW.source_task_run_id IS NULL) != (NEW.source_option_index IS NULL)
+  OR (NEW.source_task_run_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM task_runs WHERE id = NEW.source_task_run_id AND project_id = NEW.project_id
+      AND task_type = 'idea_generation' AND status = 'succeeded'
+  ))
+BEGIN SELECT RAISE(ABORT, 'invalid idea generation source'); END;
+CREATE TRIGGER ideas_generation_source_immutable BEFORE UPDATE OF source_task_run_id, source_option_index ON ideas
+WHEN NEW.source_task_run_id IS NOT OLD.source_task_run_id OR NEW.source_option_index IS NOT OLD.source_option_index
+BEGIN SELECT RAISE(ABORT, 'immutable idea generation source'); END;
+CREATE TRIGGER projects_schema_version_v50_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 50 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 50;
+`
+
+const ideaEventEvidenceMigrationSql = `
+DROP TRIGGER canonical_event_evidence_scope_guard;
+DROP TRIGGER projects_schema_version_v50_after_insert;
+CREATE TABLE canonical_event_evidence_refs_next (
+  event_id TEXT NOT NULL REFERENCES canonical_events(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  source_id TEXT NULL REFERENCES material_sources(id) ON DELETE RESTRICT,
+  idea_id TEXT NULL REFERENCES ideas(id) ON DELETE RESTRICT,
+  excerpt TEXT NOT NULL,
+  PRIMARY KEY(event_id, ordinal),
+  CHECK((source_id IS NULL) <> (idea_id IS NULL))
+);
+INSERT INTO canonical_event_evidence_refs_next (event_id, ordinal, source_id, idea_id, excerpt)
+  SELECT event_id, ordinal, source_id, NULL, excerpt FROM canonical_event_evidence_refs;
+DROP TABLE canonical_event_evidence_refs;
+ALTER TABLE canonical_event_evidence_refs_next RENAME TO canonical_event_evidence_refs;
+CREATE TRIGGER canonical_event_evidence_scope_guard BEFORE INSERT ON canonical_event_evidence_refs
+BEGIN
+  SELECT CASE WHEN NOT (
+    (NEW.source_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM canonical_events events
+      JOIN material_sources sources ON sources.id = NEW.source_id AND sources.project_id = events.project_id
+      WHERE events.id = NEW.event_id
+    )) OR (NEW.idea_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM canonical_events events
+      JOIN ideas ON ideas.id = NEW.idea_id AND ideas.project_id = events.project_id
+      WHERE events.id = NEW.event_id
+    ))
+  ) THEN RAISE(ABORT, 'cross-project event evidence') END;
+END;
+CREATE TRIGGER projects_schema_version_v51_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 51 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 51;
+`
 const factLowValueMigrationSql = `
 DROP TRIGGER projects_schema_version_v22_after_insert;
 ALTER TABLE fact_changes ADD COLUMN review_class TEXT NOT NULL DEFAULT 'reviewable'
@@ -2461,6 +2605,252 @@ BEGIN UPDATE projects SET current_schema_version = 37 WHERE id = NEW.id; END;
 UPDATE projects SET current_schema_version = 37;
 `
 const reviewMigrationSql = createReviewMigrationSql(nativeTaskPauseGuardsSql.match(/CREATE TRIGGER body_versions_ai_task_reference_guard[\s\S]*?END;/)![0])
+// One-time granularity change: books still on the original 30-second version
+// window move to 5 minutes, so one writing session produces one version instead
+// of one per short pause. The author can still change it in book settings.
+const autosaveVersionGranularityMigrationName = 'coarser-autosave-version-window'
+const autosaveVersionGranularityMigrationSql = `
+UPDATE projects SET autosave_merge_window_ms = 300000 WHERE autosave_merge_window_ms = 30000;
+DROP TRIGGER projects_schema_version_v51_after_insert;
+CREATE TRIGGER projects_schema_version_v52_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 52 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 52;
+`
+const outlineAutosaveMigrationSql = `
+CREATE TABLE outline_autosave_checkpoints (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+  outline_node_id TEXT NOT NULL REFERENCES outline_nodes(id),
+  base_version_id TEXT NOT NULL REFERENCES outline_versions(id),
+  title TEXT NOT NULL, content TEXT NOT NULL, content_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('staged','finalized','conflict','discarded')),
+  merge_window_ms INTEGER NOT NULL, window_ends_at TEXT NOT NULL,
+  conflict_current_version_id TEXT REFERENCES outline_versions(id),
+  finalized_version_id TEXT REFERENCES outline_versions(id),
+  operation_count INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_outline_autosave_node ON outline_autosave_checkpoints(outline_node_id,status,window_ends_at);
+CREATE TABLE outline_autosave_operations (
+  project_id TEXT NOT NULL REFERENCES projects(id), client_operation_id TEXT NOT NULL,
+  checkpoint_id TEXT NOT NULL REFERENCES outline_autosave_checkpoints(id), payload_hash TEXT NOT NULL,
+  PRIMARY KEY(project_id,client_operation_id)
+);
+CREATE TRIGGER outline_autosave_text_guard_insert BEFORE INSERT ON outline_autosave_checkpoints
+WHEN NEW.content <> '' AND EXISTS (SELECT 1 FROM projects WHERE id=NEW.project_id AND text_authority='files-v1')
+BEGIN SELECT RAISE(ABORT, 'file-authoritative text must not be stored in SQLite'); END;
+CREATE TRIGGER outline_autosave_text_guard_update BEFORE UPDATE OF content ON outline_autosave_checkpoints
+WHEN NEW.content <> '' AND EXISTS (SELECT 1 FROM projects WHERE id=NEW.project_id AND text_authority='files-v1')
+BEGIN SELECT RAISE(ABORT, 'file-authoritative text must not be stored in SQLite'); END;
+CREATE TRIGGER outline_autosave_text_reference_guard BEFORE DELETE ON manuscript_text_objects
+WHEN EXISTS (SELECT 1 FROM outline_autosave_checkpoints WHERE content_hash=OLD.content_hash)
+BEGIN SELECT RAISE(ABORT, 'outline autosave text is referenced'); END;
+CREATE TRIGGER outline_autosave_terminal_guard BEFORE UPDATE OF content,content_hash,title,base_version_id ON outline_autosave_checkpoints
+WHEN OLD.status<>'staged' AND (NEW.content_hash<>OLD.content_hash OR NEW.title<>OLD.title OR NEW.base_version_id<>OLD.base_version_id
+  OR (NEW.content<>OLD.content AND NOT (NEW.content='' AND (SELECT text_authority FROM projects WHERE id=OLD.project_id)='legacy-sqlite')))
+BEGIN SELECT RAISE(ABORT, 'terminal outline autosave is immutable'); END;
+CREATE TRIGGER outline_autosave_version_scope_guard BEFORE INSERT ON outline_autosave_checkpoints
+WHEN NOT EXISTS (SELECT 1 FROM outline_nodes n JOIN outline_versions v ON v.outline_node_id=n.id
+  WHERE n.id=NEW.outline_node_id AND n.project_id=NEW.project_id AND v.id=NEW.base_version_id AND n.legacy_key NOT LIKE 'stage-%')
+BEGIN SELECT RAISE(ABORT, 'outline autosave version scope mismatch'); END;
+DROP TRIGGER projects_schema_version_v52_after_insert;
+CREATE TRIGGER projects_schema_version_v53_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 53 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 53;
+`
+// 「从旧稿新建作品 / 作品资料导入」已下线：清掉未被正式事件证据引用的 txt-import 资料卡；
+// 已被事件当成证据的卡保留，避免拆掉作者已经确认的事实账本和来源链。
+const retiredTextImportSourcesMigrationSql = `
+DELETE FROM material_sources
+ WHERE provider = 'txt-import'
+   AND id NOT IN (SELECT source_id FROM canonical_event_evidence_refs WHERE source_id IS NOT NULL);
+DROP TRIGGER projects_schema_version_v53_after_insert;
+CREATE TRIGGER projects_schema_version_v54_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 54 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 54;
+`
+// 别名功能已下线（渲染层、IPC 与人物档案都不再有入口）：清掉历史镜像记录与旧表，
+// 并把档案 JSON 里的 worldbook.aliases 一并摘掉，避免老作品打开时被判成不支持的镜像类型。
+const retireCharacterAliasesMigrationName = 'retire-character-alias-storage'
+const retireCharacterAliasesMigrationSql = `
+DELETE FROM mirror_entries WHERE source_type = 'character_aliases_json';
+DROP TABLE IF EXISTS character_aliases;
+UPDATE entities SET profile_json = json_remove(profile_json, '$.worldbook.aliases')
+ WHERE json_extract(profile_json, '$.worldbook.aliases') IS NOT NULL;
+DROP TRIGGER projects_schema_version_v54_after_insert;
+CREATE TRIGGER projects_schema_version_v55_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 55 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 55;
+`
+const entityRefsColumnsSql = `
+ALTER TABLE entities ADD COLUMN name_status TEXT NOT NULL DEFAULT 'named';
+ALTER TABLE entities ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE entities ADD COLUMN attributes_json TEXT NOT NULL DEFAULT '{}';
+`
+const entityRefsTableSql = `
+CREATE TABLE IF NOT EXISTS entity_refs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  owner_type TEXT NOT NULL CHECK(owner_type IN ('event', 'chapter_outline')),
+  owner_id TEXT NOT NULL,
+  slot TEXT NOT NULL CHECK(slot IN ('character', 'location', 'item', 'organization')),
+  entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE RESTRICT,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_id, owner_type, owner_id, slot, ordinal)
+);
+
+CREATE INDEX IF NOT EXISTS idx_entity_refs_owner ON entity_refs(project_id, owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_entity_refs_entity ON entity_refs(project_id, entity_id);
+
+CREATE TRIGGER IF NOT EXISTS entity_refs_scope_guard
+BEFORE INSERT ON entity_refs
+BEGIN
+  SELECT RAISE(ABORT, 'entity ref scope mismatch')
+  WHERE NOT EXISTS (
+    SELECT 1 FROM entities WHERE entities.id = NEW.entity_id AND entities.project_id = NEW.project_id
+  );
+END;
+
+DROP TRIGGER IF EXISTS projects_schema_version_v55_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v56_after_insert;
+CREATE TRIGGER projects_schema_version_v56_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 56 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 56;
+`
+const entityRefsArchiveMigrationSql = `${entityRefsColumnsSql}\n${entityRefsTableSql}`
+const chapterLedgerColumnsSql = `
+DROP TRIGGER IF EXISTS resource_ledger_no_update;
+DROP TRIGGER IF EXISTS resource_ledger_no_delete;
+DROP TRIGGER IF EXISTS resource_ledger_balance_guard;
+ALTER TABLE resource_ledger ADD COLUMN chapter_id TEXT NULL REFERENCES chapters(id) ON DELETE CASCADE;
+ALTER TABLE resource_ledger ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';
+`
+const chapterLedgerTableSql = `
+CREATE TABLE IF NOT EXISTS chapter_ledger_plans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  resource_entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE RESTRICT,
+  delta INTEGER NOT NULL CHECK(delta <> 0),
+  note TEXT NOT NULL DEFAULT '',
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_id, chapter_id, resource_entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chapter_ledger_plans_chapter ON chapter_ledger_plans(project_id, chapter_id);
+CREATE INDEX IF NOT EXISTS idx_resource_ledger_chapter ON resource_ledger(project_id, chapter_id) WHERE chapter_id IS NOT NULL;
+
+DROP TRIGGER IF EXISTS projects_schema_version_v56_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v57_after_insert;
+CREATE TRIGGER projects_schema_version_v57_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 57 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 57;
+`
+const chapterLedgerMigrationSql = `${chapterLedgerColumnsSql}\n${chapterLedgerTableSql}`
+
+// v58：`workspace_config_documents` 增加项目级 `automation` 档文档。
+// 迁移只改表级 CHECK 白名单，不改任何历史迁移；旧 kind 的行原样复制。
+const automationConfigCopySql = `
+CREATE TABLE workspace_config_documents_v58 (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  kind TEXT NOT NULL CHECK(kind IN ('timeline', 'realms', 'power_system', 'cheat_system', 'system_ui', 'world_map', 'automation')),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  content_json TEXT NOT NULL CHECK(json_valid(content_json)),
+  content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(project_id, kind)
+);
+INSERT INTO workspace_config_documents_v58 SELECT * FROM workspace_config_documents;
+DROP TABLE workspace_config_documents;
+ALTER TABLE workspace_config_documents_v58 RENAME TO workspace_config_documents;
+`
+const automationConfigGuardsSql = `
+DROP TRIGGER IF EXISTS projects_schema_version_v37_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v56_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v57_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v58_after_insert;
+CREATE TRIGGER projects_schema_version_v58_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 58 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 58;
+`
+const automationConfigMigrationSql = `${automationConfigCopySql}\n${automationConfigGuardsSql}`
+
+// v60：阶段纲从新作品结构中下线。
+// 旧作品只作为重建来源读取；这里不能在旧库上删除或重挂作者资料。
+const retireStageOutlineMigrationSql = `
+-- Intentionally empty. Legacy stage outlines remain untouched here and are
+-- converted only while writing a fresh current-version database.
+
+-- No legacy outline rows are rewritten or deleted in this migration.
+
+DROP TRIGGER IF EXISTS projects_schema_version_v59_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v60_after_insert;
+CREATE TRIGGER projects_schema_version_v60_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 60 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 60;
+`
+
+// v61：世界书秘密（secrets / 揭晓章节 / 知情人物）功能整体移除。
+// 只剥离 entities.profile_json 上的 worldbook.secrets 路径；其它档案字段、层级与未知字段保持不变。
+// 幂等：路径不存在或档案不是合法 JSON 时原样保留，可重复执行。
+const stripWorldbookSecretsMigrationSql = `
+UPDATE entities
+SET profile_json = CASE
+  WHEN json_type(profile_json, '$.worldbook.secrets') IS NULL THEN profile_json
+  ELSE json_remove(profile_json, '$.worldbook.secrets')
+END
+WHERE CASE WHEN json_valid(profile_json) = 0 THEN 0
+  ELSE json_type(profile_json, '$.worldbook.secrets') IS NOT NULL END;
+
+DROP TRIGGER IF EXISTS projects_schema_version_v60_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v61_after_insert;
+CREATE TRIGGER projects_schema_version_v61_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 61 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 61;
+`
+// Ideas are ordinary reference notes now. Remove old archived rows and clear
+// lifecycle/promotion values before the new runtime reads the table.
+const retireIdeaLifecycleMigrationSql = `
+DELETE FROM ideas WHERE status = 'archived';
+UPDATE ideas SET status = 'candidate', promoted_to_type = NULL, promoted_to_id = NULL;
+DROP TRIGGER IF EXISTS projects_schema_version_v61_after_insert;
+CREATE TRIGGER projects_schema_version_v62_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 62 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 62;
+`
+// v59：章纲定额变更后的正文修订记录（PRD R9 / design §3.3）。
+// 只新增一张记录表：正文仍是 append-only 的 body_versions，修订必须经由既有 AI 采用事务。
+const chapterLedgerRevisionSql = `
+CREATE TABLE IF NOT EXISTS chapter_ledger_revisions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+  chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK(status IN ('pending', 'applied', 'superseded')),
+  plan_fingerprint TEXT NOT NULL CHECK(length(plan_fingerprint) = 64),
+  outline_fingerprint TEXT NULL CHECK(outline_fingerprint IS NULL OR length(outline_fingerprint) = 64),
+  outline_hash TEXT NULL,
+  base_body_version_id TEXT NOT NULL REFERENCES body_versions(id) ON DELETE RESTRICT,
+  resulting_body_version_id TEXT NULL REFERENCES body_versions(id) ON DELETE RESTRICT,
+  source_task_run_id TEXT NULL REFERENCES task_runs(id) ON DELETE RESTRICT,
+  source_artifact_id TEXT NULL REFERENCES generation_artifacts(id) ON DELETE RESTRICT,
+  reason TEXT NOT NULL DEFAULT '',
+  conflicts_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(conflicts_json)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_id, chapter_id, plan_fingerprint, base_body_version_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chapter_ledger_revisions_chapter ON chapter_ledger_revisions(project_id, chapter_id, status);
+
+DROP TRIGGER IF EXISTS projects_schema_version_v58_after_insert;
+DROP TRIGGER IF EXISTS projects_schema_version_v59_after_insert;
+CREATE TRIGGER projects_schema_version_v59_after_insert AFTER INSERT ON projects
+BEGIN UPDATE projects SET current_schema_version = 59 WHERE id = NEW.id; END;
+UPDATE projects SET current_schema_version = 59;
+`
+
 const migrations = [
   { version: 1, name: initialMigrationName, sql: initialMigrationSql, checksum: hashText(initialMigrationSql) },
   { version: 2, name: formalManuscriptMigrationName, sql: formalManuscriptMigrationSql, checksum: hashText(formalManuscriptMigrationSql) },
@@ -2509,7 +2899,21 @@ const migrations = [
   { version: 45, name: 'document-inline-review-ledger', sql: reviewMigrationSql, checksum: hashText(reviewMigrationSql) },
   { version: 46, name: 'versioned-document-annotations', sql: annotationMigrationSql, checksum: hashText(annotationMigrationSql) },
   { version: 47, name: 'preserved-review-recovery-checkpoints', sql: reviewRecoveryMigrationSql, checksum: hashText(reviewRecoveryMigrationSql) },
-  { version: 48, name: 'versioned-prose-event-settlements', sql: eventSettlementMigrationSql, checksum: hashText(eventSettlementMigrationSql) }
+  { version: 48, name: 'versioned-prose-event-settlements', sql: eventSettlementMigrationSql, checksum: hashText(eventSettlementMigrationSql) },
+  { version: 49, name: 'idea-target-type', sql: ideaTargetTypeMigrationSql, checksum: hashText(ideaTargetTypeMigrationSql) },
+  { version: 50, name: 'idea-typed-promotion', sql: ideaTypedPromotionMigrationSql, checksum: hashText(ideaTypedPromotionMigrationSql) },
+  { version: 51, name: 'idea-event-evidence', sql: ideaEventEvidenceMigrationSql, checksum: hashText(ideaEventEvidenceMigrationSql) },
+  { version: 52, name: autosaveVersionGranularityMigrationName, sql: autosaveVersionGranularityMigrationSql, checksum: hashText(autosaveVersionGranularityMigrationSql) },
+  { version: 53, name: 'formal-outline-autosave-checkpoints', sql: outlineAutosaveMigrationSql, checksum: hashText(outlineAutosaveMigrationSql) },
+  { version: 54, name: 'retire-txt-import-material-sources', sql: retiredTextImportSourcesMigrationSql, checksum: hashText(retiredTextImportSourcesMigrationSql) },
+  { version: 55, name: retireCharacterAliasesMigrationName, sql: retireCharacterAliasesMigrationSql, checksum: hashText(retireCharacterAliasesMigrationSql) },
+  { version: 56, name: 'entity-refs-and-archive-fields', sql: entityRefsArchiveMigrationSql, checksum: hashText(entityRefsArchiveMigrationSql) },
+  { version: 57, name: 'chapter-scoped-resource-ledger', sql: chapterLedgerMigrationSql, checksum: hashText(chapterLedgerMigrationSql) },
+  { version: 58, name: 'project-automation-level', sql: automationConfigMigrationSql, checksum: hashText(automationConfigMigrationSql) },
+  { version: 59, name: 'chapter-ledger-revision-receipts', sql: chapterLedgerRevisionSql, checksum: hashText(chapterLedgerRevisionSql) },
+  { version: 60, name: 'retire-stage-outline-layer', sql: retireStageOutlineMigrationSql, checksum: hashText(retireStageOutlineMigrationSql) },
+  { version: 61, name: 'retire-worldbook-secrets', sql: stripWorldbookSecretsMigrationSql, checksum: hashText(stripWorldbookSecretsMigrationSql) },
+  { version: 62, name: 'retire-idea-lifecycle', sql: retireIdeaLifecycleMigrationSql, checksum: hashText(retireIdeaLifecycleMigrationSql) }
 ] as const
 export const workspaceDatabaseMigrations = migrations
 
@@ -2517,9 +2921,13 @@ export function workspaceMigrationChecksumMatches(migration: { version: number; 
   return checksum === migration.checksum
     || (migration.version === 41 && checksum === intermediateManuscriptSchema41Checksum)
     || (migration.version === 44 && checksum === intermediateEventOperationSchema44Checksum)
+    || (migration.version === 60 && ['0c57cf7ecc71c4576d6a1e6c074330b9cf89fb2a3eef26c08adca9f47437b297', '84b75843ae3b7aee988e0c0e6dc45b71452ac8a2f4f8359e2de4a05eb73b5f5d'].includes(String(checksum)))
+    || (migration.version === 62 && checksum === '787a4ff47f12b57cf25e263a0e1cd0719e226d3ff525a5bdf7a6282e7c7a74cf')
 }
-const requiredTables = ['ai_settings_documents', 'autosave_checkpoint_operations', 'autosave_checkpoints', 'body_version_metadata', 'body_versions', 'canonical_event_characters', 'canonical_event_evidence_refs', 'canonical_events', 'chapter_workflows', 'chapters', 'character_aliases', 'character_snapshots', 'character_state_documents', 'context_packages', 'document_chunks', 'entities', 'entity_relations', 'fact_batches', 'fact_changes', 'fact_decisions', 'fact_source_impacts', 'fact_sources', 'facts', 'finding_decisions', 'findings', 'foreshadow_actions', 'foreshadows', 'generation_artifacts', 'ideas', 'material_sources', 'mirror_entries', 'model_configs', 'outline_node_metadata', 'outline_nodes', 'outline_planning_state_documents', 'outline_versions', 'projects', 'prompt_templates', 'real_trial_chapter_records', 'real_trial_conclusions', 'resource_ledger', 'rule_runs', 'rules', 'schema_migrations', 'shadow_imports', 'storage_transitions', 'summary_versions', 'task_runs', 'workspace_config_documents', 'write_operations']
-const requiredTriggers = ['ai_settings_documents_scope_guard', 'canonical_event_evidence_scope_guard', 'autosave_checkpoint_operations_no_delete', 'autosave_checkpoint_operations_no_update', 'autosave_checkpoint_operations_scope_guard', 'autosave_checkpoints_scope_insert_guard', 'autosave_checkpoints_scope_update_guard', 'autosave_checkpoints_terminal_content_guard', 'autosave_checkpoints_transition_guard', 'body_versions_ai_task_reference_guard', 'body_versions_no_delete', 'body_versions_no_update', 'chapter_workflows_transition_guard', 'chapters_outline_insert_scope_guard', 'chapters_outline_scope_guard', 'character_aliases_scope_guard', 'character_snapshots_scope_guard', 'character_state_documents_scope_guard', 'context_packages_no_delete', 'context_packages_no_update', 'context_packages_task_scope_guard', 'entity_relations_scope_guard', 'fact_batches_scope_insert_guard', 'fact_batches_scope_update_guard', 'fact_batches_transition_guard', 'fact_changes_decision_transition_guard', 'fact_changes_provenance_guard', 'fact_decisions_no_delete', 'fact_decisions_no_update', 'fact_source_impacts_no_delete', 'fact_source_impacts_no_update', 'fact_source_impacts_scope_guard', 'fact_sources_no_delete', 'fact_sources_no_update', 'fact_sources_scope_guard', 'facts_no_delete', 'facts_no_update', 'facts_scope_guard', 'finding_decisions_no_delete', 'finding_decisions_no_update', 'findings_rule_run_scope_guard', 'foreshadow_actions_no_delete', 'foreshadow_actions_no_update', 'foreshadow_actions_scope_guard', 'foreshadows_scope_insert_guard', 'foreshadows_scope_update_guard', 'ideas_promotion_scope_insert', 'ideas_promotion_scope_update', 'outline_node_metadata_kind_guard', 'outline_node_metadata_kind_update_guard', 'outline_nodes_planning_kind_guard', 'outline_versions_no_delete', 'outline_versions_no_update', 'projects_schema_version_v37_after_insert', 'findings_evidence_immutable', 'finding_decisions_resolution_scope_guard', 'findings_resolution_status_guard', 'chapters_fixed_findings_invalidation', 'ideas_generation_source_insert', 'ideas_generation_source_immutable', 'prompt_templates_contract_immutable', 'real_trial_chapter_scope_guard', 'real_trial_chapter_update_scope_guard', 'real_trial_conclusion_scope_guard', 'real_trial_conclusion_update_scope_guard', 'resource_ledger_balance_guard', 'resource_ledger_no_delete', 'resource_ledger_no_update', 'resource_ledger_scope_guard', 'task_runs_context_package_guard', 'task_runs_contract_immutable', 'task_runs_contract_insert_guard', 'task_runs_retry_contract_guard', 'workspace_config_documents_scope_guard']
+const requiredTables = ['outline_autosave_operations', 'outline_autosave_checkpoints', 'ai_settings_documents', 'autosave_checkpoint_operations', 'autosave_checkpoints', 'body_version_metadata', 'body_versions', 'canonical_event_characters', 'canonical_event_evidence_refs', 'canonical_events', 'chapter_workflows', 'chapters', 'character_snapshots', 'character_state_documents', 'context_packages', 'document_chunks', 'entities', 'entity_relations', 'entity_refs', 'chapter_ledger_plans', 'chapter_ledger_revisions', 'fact_batches', 'fact_changes', 'fact_decisions', 'fact_source_impacts', 'fact_sources', 'facts', 'finding_decisions', 'findings', 'foreshadow_actions', 'foreshadows', 'generation_artifacts', 'ideas', 'material_sources', 'mirror_entries', 'model_configs', 'outline_node_metadata', 'outline_nodes', 'outline_planning_state_documents', 'outline_versions', 'projects', 'prompt_templates', 'real_trial_chapter_records', 'real_trial_conclusions', 'resource_ledger', 'rule_runs', 'rules', 'schema_migrations', 'shadow_imports', 'storage_transitions', 'summary_versions', 'task_runs', 'workspace_config_documents', 'write_operations']
+const requiredTriggers = ['ai_settings_documents_scope_guard', 'canonical_event_evidence_scope_guard', 'autosave_checkpoint_operations_no_delete', 'autosave_checkpoint_operations_no_update', 'autosave_checkpoint_operations_scope_guard', 'autosave_checkpoints_scope_insert_guard', 'autosave_checkpoints_scope_update_guard', 'autosave_checkpoints_terminal_content_guard', 'autosave_checkpoints_transition_guard', 'body_versions_ai_task_reference_guard', 'body_versions_no_delete', 'body_versions_no_update', 'chapter_workflows_transition_guard', 'chapters_outline_insert_scope_guard', 'chapters_outline_scope_guard', 'character_snapshots_scope_guard', 'character_state_documents_scope_guard', 'context_packages_no_delete', 'context_packages_no_update', 'context_packages_task_scope_guard', 'entity_relations_scope_guard', 'fact_batches_scope_insert_guard', 'fact_batches_scope_update_guard', 'fact_batches_transition_guard', 'fact_changes_decision_transition_guard', 'fact_changes_provenance_guard', 'fact_decisions_no_delete', 'fact_decisions_no_update', 'fact_source_impacts_no_delete', 'fact_source_impacts_no_update', 'fact_source_impacts_scope_guard', 'fact_sources_no_delete', 'fact_sources_no_update', 'fact_sources_scope_guard', 'facts_no_delete', 'facts_no_update', 'facts_scope_guard', 'finding_decisions_no_delete', 'finding_decisions_no_update', 'findings_rule_run_scope_guard', 'foreshadow_actions_no_delete', 'foreshadow_actions_no_update', 'foreshadow_actions_scope_guard', 'foreshadows_scope_insert_guard', 'foreshadows_scope_update_guard', 'ideas_promotion_scope_insert', 'ideas_promotion_scope_update', 'outline_node_metadata_kind_guard', 'outline_node_metadata_kind_update_guard', 'outline_nodes_planning_kind_guard', 'outline_versions_no_delete', 'outline_versions_no_update', 'projects_schema_version_v37_after_insert', 'findings_evidence_immutable', 'finding_decisions_resolution_scope_guard', 'findings_resolution_status_guard', 'chapters_fixed_findings_invalidation', 'ideas_generation_source_insert', 'ideas_generation_source_immutable', 'prompt_templates_contract_immutable', 'real_trial_chapter_scope_guard', 'real_trial_chapter_update_scope_guard', 'real_trial_conclusion_scope_guard', 'real_trial_conclusion_update_scope_guard', 'resource_ledger_scope_guard', 'task_runs_context_package_guard', 'task_runs_contract_immutable', 'task_runs_contract_insert_guard', 'task_runs_retry_contract_guard', 'workspace_config_documents_scope_guard']
+const outlineAutosaveTriggers = ['outline_autosave_text_guard_insert', 'outline_autosave_text_guard_update',
+  'outline_autosave_text_reference_guard', 'outline_autosave_terminal_guard', 'outline_autosave_version_scope_guard']
 const requiredViews = ['fact_review_batches']
 const requiredAdditionalTriggers = ['outline_planning_state_documents_scope_guard', 'task_runs_resuming_insert_guard', 'task_runs_native_pause_transition_guard', 'task_runs_writing_active_insert_guard']
 const promptTaskTypes = ['outline', 'chapterOutline', 'prose', 'review'] as const
@@ -2539,6 +2947,10 @@ export class SqliteWorkspaceDatabaseFactory implements WorkspaceDatabaseFactory 
 
   async openExisting(workItemId: string): Promise<WorkspaceDatabasePort | null> {
     return SqliteWorkspaceDatabase.openExisting(workItemId, this.now, this.id)
+  }
+
+  async openIsolated(root: string): Promise<WorkspaceDatabasePort> {
+    return SqliteWorkspaceDatabase.open(root, this.now, this.id)
   }
 
   async openModelSettingsWrite(workItemId: string): Promise<WorkspaceDatabasePort> {
@@ -2828,7 +3240,6 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       projectId: project ? String(project.id) : null,
       ...(version >= 48 ? { settlements: () => this.settlementStore() } : {}),
       eventChapterCatalog: () => this.eventChapterCatalog(),
-      chapterEventSnapshot: (chapterId, volume) => this.chapterEventSnapshot(chapterId, volume),
       hasEventMigrationEvidence: () => this.hasEventMigrationEvidence(),
       eventMigrationReceipt: receipt,
       eventMirrorStatus: (operationId?: string) => readEventMirrorPlan(this.database, facade, operationId)?.feedback ?? null,
@@ -3162,6 +3573,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         chapterPlanning: (id: number) => workspace.chapterPlanning(id),
         formalOutlineReady: () => workspace.formalOutlineReady(),
         formalChapters: () => workspace.formalChapters(),
+        formalOutline: (legacyKey) => workspace.formalOutline(legacyKey),
         formalOutlines: (filter) => workspace.formalOutlines(filter),
         readableMirrorPlans: (filter) => workspace.readableMirrorPlans(filter),
         close
@@ -3234,7 +3646,9 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     let database: DatabaseSync | undefined
     try {
       database = new DatabaseSync(path, { allowExtension: false })
-      database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
+      database.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
+      const journalMode = String(database.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLocaleLowerCase()
+      if (journalMode !== 'wal') database.exec('PRAGMA journal_mode = WAL;')
       const workspace = new SqliteWorkspaceDatabase(database, now, id, root)
       workspace.migrate()
       workspace.assertConnectionSettings()
@@ -3397,7 +3811,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
           this.database.prepare(`
             INSERT INTO outline_nodes (id, project_id, parent_id, legacy_key, node_type, seq, title, content, content_hash, status, current_version_id, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NULL, ?, ?)
-          `).run(nodeId, projectId, parentId, outline.legacyKey, storageOutlineNodeType(outline.nodeType), outline.seq, outline.title, outline.content, outline.contentHash, timestamp, timestamp)
+          `).run(nodeId, projectId, parentId, outline.legacyKey, outline.nodeType, outline.seq, outline.title, outline.content, outline.contentHash, timestamp, timestamp)
           this.database.prepare(`
             INSERT INTO outline_node_metadata (outline_node_id, planning_kind, created_at, updated_at)
             VALUES (?, ?, ?, ?)
@@ -3414,7 +3828,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         if (!versionId) throw this.integrityError('导入的大纲缺少当前版本。')
         const currentVersionId = versionId
         this.database.prepare(`UPDATE outline_nodes SET parent_id = ?, node_type = ?, seq = ?, title = ?, content = ?, content_hash = ?, status = 'draft', current_version_id = ?, updated_at = ? WHERE id = ?`)
-          .run(parentId, storageOutlineNodeType(outline.nodeType), outline.seq, outline.title, outline.content, outline.contentHash, currentVersionId, timestamp, nodeId)
+          .run(parentId, outline.nodeType, outline.seq, outline.title, outline.content, outline.contentHash, currentVersionId, timestamp, nodeId)
         this.database.prepare(`
           INSERT INTO mirror_entries (id, project_id, source_type, source_id, source_version_id, relative_path, content_hash, observed_hash, status, last_error_code, updated_at)
           VALUES (?, ?, 'outline_markdown', ?, ?, ?, ?, ?, 'pending', NULL, ?)
@@ -3439,6 +3853,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       `).run(projectId)
       this.database.prepare('UPDATE projects SET outline_storage_ready = 1, updated_at = ? WHERE id = ?').run(timestamp, projectId)
       this.importPromptProfileInCurrentTransaction(projectId, snapshot.promptProfile ?? emptyPromptProfile(snapshot.workItemId), timestamp)
+      this.importLegacyStructuredDataInCurrentTransaction(projectId, snapshot, timestamp)
 
       const receiptId = this.id()
       this.database.prepare(`
@@ -3457,6 +3872,51 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       insertedVersions,
       unchangedVersions,
       verified: true
+    }
+  }
+
+  private importLegacyStructuredDataInCurrentTransaction(projectId: string, snapshot: LegacyWorkspaceSnapshot, timestamp: string): void {
+    const entities = snapshot.entities
+    if (entities) {
+      const entityIds = new Set<string>()
+      for (const input of entities.entities) {
+        const id = String(input.id)
+        if (entityIds.has(id)) throw this.integrityError('旧作设定包含重复对象身份。')
+        entityIds.add(id)
+        const nameStatus = input.nameStatus ?? 'named'
+        const canonicalName = nameStatus === 'named' ? input.canonicalName.trim() : ''
+        const normalizedName = canonicalName ? normalizeCharacterName(canonicalName) : `draft:${id}`
+        this.database.prepare(`INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, name_status, kind, attributes_json, profile_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(id, projectId, input.entityType, canonicalName, normalizedName, nameStatus, input.kind ?? '', input.attributesJson ?? '{}', input.profileJson ?? '{}', input.status ?? 'approved', timestamp, timestamp)
+      }
+      for (const relation of entities.relations) {
+        this.database.prepare(`INSERT INTO entity_relations (id, project_id, subject_entity_id, predicate, object_entity_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(this.id(), projectId, relation.subjectEntityId, relation.predicate.trim(), relation.objectEntityId, relation.notes ?? '', timestamp, timestamp)
+      }
+      this.prepareJsonMirror(projectId, 'story_entities_json', projectId, entities.mirror.relativePath, entities.mirror.content, timestamp)
+    }
+    if (snapshot.ideas) {
+      for (const input of snapshot.ideas.ideas) {
+        this.database.prepare(`INSERT INTO ideas (id, project_id, title, content, status, target_type, promoted_to_type, promoted_to_id, created_at, updated_at, source_task_run_id, source_option_index) VALUES (?, ?, ?, ?, 'candidate', ?, NULL, NULL, ?, ?, NULL, NULL)`)
+          .run(String(input.id), projectId, input.title.trim(), input.content.trim(), input.targetType ?? null, timestamp, timestamp)
+      }
+      this.prepareJsonMirror(projectId, 'ideas_json', projectId, snapshot.ideas.mirror.relativePath, snapshot.ideas.mirror.content, timestamp)
+    }
+    if (snapshot.materials) {
+      for (const source of snapshot.materials.sources) this.insertMaterialSource(projectId, source)
+      this.database.prepare('UPDATE projects SET material_sources_ready = 1, updated_at = ? WHERE id = ?').run(timestamp, projectId)
+      const content = `${JSON.stringify({ version: 1, authority: 'sqlite-material-sources', sources: snapshot.materials.sources }, null, 2)}\n`
+      this.prepareJsonMirror(projectId, 'material_sources_json', projectId, snapshot.materials.mirror.relativePath, content, timestamp)
+    }
+    if (snapshot.events) {
+      const sourceIds = new Set((snapshot.materials?.sources ?? []).map((source) => source.id))
+      if (snapshot.events.events.some((event) => event.evidenceRefs.some((ref) => !sourceIds.has(ref.sourceId)))) {
+        throw new AppError('VALIDATION_ERROR', '旧作正式事件引用了不存在的资料卡，未导入事件。', { recoverable: true })
+      }
+      for (const event of snapshot.events.events) this.insertCanonicalEvent(projectId, event)
+      this.database.prepare('UPDATE projects SET canonical_events_ready = 1, updated_at = ? WHERE id = ?').run(timestamp, projectId)
+      const content = `${JSON.stringify({ version: 1, authority: 'sqlite-canonical-events', events: snapshot.events.events }, null, 2)}\n`
+      this.prepareJsonMirror(projectId, 'canonical_events_json', projectId, snapshot.events.mirror.relativePath, content, timestamp)
     }
   }
 
@@ -3484,6 +3944,15 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       autosaveMergeWindowMs: Number(project.autosave_merge_window_ms),
       configJson
     }
+  }
+
+  renameProjectTitle(title: string, manifestHash: string): void {
+    this.assertOpen()
+    if (!title.trim() || !isSha256(manifestHash)) throw new AppError('VALIDATION_ERROR', '作品名称无效。', { recoverable: true })
+    const project = this.projectRow()
+    if (!project) throw this.integrityError('作品数据库缺少项目记录。')
+    this.database.prepare('UPDATE projects SET name = ?, legacy_manifest_hash = ?, updated_at = ? WHERE id = ?')
+      .run(title, manifestHash, this.now().toISOString(), String(project.id))
   }
 
   updateProjectWritingConfig(input: WorkspaceProjectWritingConfigInput, expectedConfigHash?: string): WorkspaceProjectWritingConfigWriteResult {
@@ -3793,6 +4262,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return Boolean(project && Number(project.outline_storage_ready) === 1)
   }
 
+  formalOutline(legacyKey: string): WorkspaceOutlineRecord | undefined {
+    this.assertFormal()
+    if (!this.formalOutlineReady()) throw new AppError('FEATURE_UNAVAILABLE', '这部作品的大纲仍由 Markdown 保存，尚未迁入 SQLite。', { recoverable: true })
+    return this.formalOutlineRecord(legacyKey, false, true)
+  }
+
   formalOutlines(filter?: WorkspaceOutlineFilter): WorkspaceOutlineRecord[] {
     this.assertFormal()
     if (!this.formalOutlineReady()) throw new AppError('FEATURE_UNAVAILABLE', '这部作品的大纲仍由 Markdown 保存，尚未迁入 SQLite。', { recoverable: true })
@@ -3806,158 +4281,161 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return (await this.readCurrentList('outline')).map(({ row, current }) => this.outlineRecord(row, true, true, current))
   }
 
-  chapterEventSnapshot(chapterId: number, volume: number): ChapterEventStorageSnapshot {
+  private outlineAutosaveRecord(id: string): WorkspaceOutlineAutosaveCheckpoint | null {
+    const row = this.row(this.database.prepare(`SELECT c.*, n.legacy_key FROM outline_autosave_checkpoints c
+      JOIN outline_nodes n ON n.id=c.outline_node_id WHERE c.id=? AND c.project_id=?`).get(id, String(this.projectRow()?.id)))
+    if (!row) return null
+    return { id, legacyKey: String(row.legacy_key), baseVersionId: String(row.base_version_id),
+      title: String(row.title), content: this.readStoredText(row.content, row.content_hash),
+      status: String(row.status) as WorkspaceOutlineAutosaveCheckpoint['status'], mergeWindowMs: Number(row.merge_window_ms),
+      windowEndsAt: String(row.window_ends_at), conflictCurrentVersionId: row.conflict_current_version_id ? String(row.conflict_current_version_id) : null,
+      finalizedVersionId: row.finalized_version_id ? String(row.finalized_version_id) : null, operationCount: Number(row.operation_count) }
+  }
+
+  stageOutlineAutosaveCheckpoint(input: WorkspaceOutlineAutosaveStageInput): { checkpoint: WorkspaceOutlineAutosaveCheckpoint; merged: boolean; idempotent: boolean } {
     this.assertFormal()
-    if (!Number.isSafeInteger(chapterId) || chapterId < 1 || chapterId > 1_000_000
-      || !Number.isSafeInteger(volume) || volume < 1 || volume > 1000) throw new AppError('VALIDATION_ERROR', '章或卷序无效。', { recoverable: true })
-    if (!this.formalOutlineReady() || !this.formalOutlinePlanningStateReady()) throw new AppError('FEATURE_UNAVAILABLE', '请先完成正式大纲与谋篇准备。', { recoverable: true })
-    const read = this.eventReadFacade(this.readSchemaVersion ?? WORKSPACE_DATABASE_SCHEMA_VERSION, () => {})
-    const state = read.eventState()
-    if (!read.eventMigrationReceipt() || !state) throw new AppError('FEATURE_UNAVAILABLE', '请先在纪事中完成正式事件转换和状态准备。', { recoverable: true })
-    const planning = this.outlinePlanningState()
-    const ledger = JSON.parse(planning.content)
-    const parents = ['total', `volume-${volume}`].map(key => {
-      const node = this.formalOutlineRecord(key, false, 'unchanged-source')
-      if (!node || node.nodeType !== (key === 'total' ? 'summary' : 'volume')) throw new AppError('CONFLICT', '正式总纲或卷纲缺失，请重新核对。', { recoverable: true })
-      return { key, revision: node.revision }
-    })
-    const chapter = this.formalOutlineRecord(`chapter-${chapterId}`, false, true)
-    if (chapter) {
-      const conflict = () => new AppError('CONFLICT', '章纲所属阶段或篇卷已变化，请重新核对。', { recoverable: true })
-      if (chapter.nodeType !== 'chapter') throw conflict()
-      if (chapter.parentLegacyKey !== `volume-${volume}`) {
-        if (!chapter.parentLegacyKey?.startsWith('stage-')) throw conflict()
-        const stage = this.formalOutlineRecord(chapter.parentLegacyKey, false, 'unchanged-source')
-        if (!stage || stage.nodeType !== 'stage' || stage.parentLegacyKey !== `volume-${volume}`) throw conflict()
-        parents.push({ key: stage.legacyKey, revision: stage.revision })
+    if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(input.legacyKey) || !input.title.trim())
+      throw new AppError('VALIDATION_ERROR', '自动保存仅支持正式总纲、卷纲和章纲。', { recoverable: true })
+    assertBoundedIdentifier(input.clientOperationId, '自动保存操作 ID')
+    assertBoundedIdentifier(input.baseVersionId, '大纲版本 ID')
+    const project = this.projectRow()!
+    const windowMs = input.mergeWindowMs ?? Number(project.autosave_merge_window_ms)
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1000 || windowMs > 600000)
+      throw new AppError('VALIDATION_ERROR', '自动保存合并窗口无效。', { recoverable: true })
+    const payloadHash = hashText(JSON.stringify({ ...input, mergeWindowMs: windowMs }))
+    return this.transaction(() => {
+      const projectId = String(project.id)
+      const previous = this.row(this.database.prepare('SELECT * FROM outline_autosave_operations WHERE project_id=? AND client_operation_id=?').get(projectId, input.clientOperationId))
+      if (previous) {
+        if (previous.payload_hash !== payloadHash) throw new AppError('CONFLICT', '自动保存操作 ID 已被使用。', { recoverable: true })
+        const checkpoint = this.outlineAutosaveRecord(String(previous.checkpoint_id))!
+        return { checkpoint, merged: checkpoint.operationCount > 1, idempotent: true }
       }
-    }
-    const ids = ledger.eventChapterPlacements.filter((p: { chapterId: number }) => p.chapterId === chapterId).map((p: { eventId: string }) => p.eventId) as string[]
-    if (ids.length > 50_000 || new Set(ids).size !== ids.length) throw this.integrityError('章纲关联事件无效。')
-    const eventHeads = ids.sort((a, b) => a.localeCompare(b)).map(id => {
-      const head = read.canonicalEventVersionHeads(id)
-      if (!head?.approvedVersionId || state.lifecycles.find(l => l.eventId === id)?.state !== 'active') throw new AppError('CONFLICT', '章纲关联事件缺失、未批准或已归档。', { recoverable: true })
-      return { id, revision: head.approvedVersionId }
-    })
-    return { planning, chapter: chapter ? { revision: chapter.revision, title: chapter.title, parent: chapter.parentLegacyKey } : null,
-      parents, orderId: state.order.id, eventHeads,
-      eventStates: ids.map(eventId => ({ eventId, latestVersionId: read.canonicalEventVersionHeads(eventId)!.latestVersionId,
-        lifecycleId: state.lifecycles.find(l => l.eventId === eventId)!.id })) }
-  }
-
-  recoverChapterEvent(operationId: string): ChapterEventOutput {
-    const lookup = () => (JSON.parse(this.outlinePlanningState().content).chapterEventOutputs as ChapterEventOutput[] | undefined)?.find(r => r.operationId === operationId)
-    const committed = lookup()
-    if (committed) return committed
-    const journal = new ManuscriptCommitJournal(this.projectRoot)
-    const pending = journal.pending().some(receipt => {
-      const command = journal.command(receipt)
-      return command.name === 'adoptChapterEvent' && command.args[0].operationId === operationId
-    })
-    if (!pending) throw new AppError('NOT_FOUND', '未找到本次联合采用的提交或恢复记录；请核对正式数据后重新预览。', { recoverable: true })
-    this.recoverManuscriptCommits()
-    const recovered = lookup()
-    if (!recovered) throw this.integrityError('联合采用恢复记录未能核实。')
-    return recovered
-  }
-
-  adoptChapterEvent(input: ChapterEventAdoption): ChapterEventOutput {
-    assertChapterEventAdoption(input)
-    const requestHash = chapterEventRequestHash(input)
-    const conflict = () => new AppError('CONFLICT', '章纲、正式事件或来源在核对后变化，请重新核对；未执行联合采用。', { recoverable: true })
-    return this.manuscriptTransaction({ name: 'adoptChapterEvent', args: [input] }, () => {
-      const current = this.outlinePlanningState()
-      const prior = JSON.parse(current.content).chapterEventOutputs as ChapterEventOutput[] | undefined
-      const receipt = prior?.find(r => r.operationId === input.operationId)
-      if (receipt) {
-        if (receipt.requestHash !== requestHash) throw conflict()
-        return receipt
-      }
-      const snapshot = this.chapterEventSnapshot(input.chapterId, input.volume)
-      if (snapshot.planning.contentHash !== input.expectedPlanningHash || snapshot.orderId !== input.expectedOrderId
-        || JSON.stringify(snapshot.parents) !== JSON.stringify(input.parents) || JSON.stringify(snapshot.eventHeads) !== JSON.stringify(input.eventHeads)) throw conflict()
-      const key = `chapter-${input.chapterId}`
-      const nodeId = deterministicOutlineId(String(this.projectRow()!.id), key)
-      const stored = this.database.prepare('SELECT id,status FROM outline_nodes WHERE project_id=? AND legacy_key=?').get(String(this.projectRow()!.id), key)
-      if (stored?.status === 'archived' || (stored && !snapshot.chapter)) throw conflict()
-      const baseline = stored && this.textAuthority() === 'files-v1' ? this.fileWriteBaseline(String(stored.id), 'outline') : null
-      const revision = baseline ? hashText(`${key}\u0000${baseline.title}\u0000${baseline.content}`) : snapshot.chapter?.revision ?? null
-      const targetParent = input.parents[input.parents.length - 1].key
-      if (revision !== input.expectedOutlineRevision || (snapshot.chapter && snapshot.chapter.parent !== targetParent)) throw conflict()
-      assertOutlinePlanningStateDocument(input.planningContent, hashText(input.planningContent))
-      const next = JSON.parse(input.planningContent), before = JSON.parse(current.content)
-      assertSkeletonHistoryAppend(before.formalSkeleton ?? [], next.formalSkeleton ?? [])
-      // Output receipts can only be appended here; the prepared state retains all prior receipts.
-      if (JSON.stringify(before.chapterEventOutputs ?? []) !== JSON.stringify(next.chapterEventOutputs ?? [])) throw conflict()
-      const sources = next.chapters.find((c: { chapterId: number }) => c.chapterId === input.chapterId)?.sources
-      const stageParent = snapshot.parents[2]
-      if (sources?.stage?.id !== (stageParent ? Number(stageParent.key.slice(6)) : undefined)
-        || sources?.stage?.revision !== stageParent?.revision || (sources?.stage && sources.stage.volume !== input.volume)) throw conflict()
-      const items = chapterEventItems(input)
-      const created = items.filter(e => !e.replaces)
-      const replaced = new Set(items.filter(e => e.replaces).map(e => e.eventId))
-      const expectedEvents = [...input.eventHeads.filter(e => !replaced.has(e.id)), ...items.map(e => ({ id: e.eventId, revision: e.eventVersionId }))].sort((a, b) => a.id.localeCompare(b.id))
-      if (!sources || expectedEvents.length > 50_000 || JSON.stringify(sources.events) !== JSON.stringify(expectedEvents)
-        || next.chapters.find((c: { chapterId: number }) => c.chapterId === input.chapterId)?.outlineHash !== chapterContentHash(input.content)
-        || items.some(e => !next.eventChapterPlacements.some((p: { chapterId: number; eventId: string }) => p.chapterId === input.chapterId && p.eventId === e.eventId))) throw conflict()
-      const read = this.eventReadFacade(WORKSPACE_DATABASE_SCHEMA_VERSION, () => {})
-      const previousVersions = new Map<string, StoryEventVersion>()
-      for (const item of items) if (item.replaces) {
-        const state = snapshot.eventStates?.find(s => s.eventId === item.eventId)
-        const source = read.listCanonicalEventVersions(item.eventId).find(v => v.id === item.replaces!.eventVersionId)
-        if (!prior?.some(o => o.chapterId === input.chapterId && chapterEventOutputItems(o).some(e => e.eventId === item.eventId))
-          || state?.latestVersionId !== item.replaces.eventVersionId || state?.lifecycleId !== item.expectedLifecycleId
-          || !source || source.status !== 'approved' || source.phase !== 'planned' || source.granularity !== 'chapter-detail') throw conflict()
-        previousVersions.set(item.eventId, source)
-      }
-      for (const item of items) if (item.refines) {
-        const source = read.listCanonicalEventVersions(item.refines.eventId).find(version => version.id === item.refines!.eventVersionId)
-        if (!source || source.status !== 'approved' || source.phase !== 'planned') throw conflict()
-      }
-      const result = this.writeFormalOutlineInTransaction({ legacyKey: key, parentLegacyKey: targetParent,
-        nodeType: 'chapter', seq: input.chapterId, title: input.title, content: input.content,
-        ...(input.expectedOutlineRevision ? { expectedRevision: input.expectedOutlineRevision } : {}), sourceType: 'manual' })
-      const projectId = String(this.projectRow()!.id)
-      const state = read.eventState()!
-      if (state.order.eventIds.length + created.length > 100_000) throw conflict()
-      for (const item of items) {
-        if (!item.replaces) this.insertCanonicalEventRecord(projectId, { ...item.event, id: item.eventId, status: 'approved', createdAt: input.timestamp, approvedAt: input.timestamp })
-        const version = new CanonicalEventVersions(this.database, projectId, () => item.eventVersionId).append(item.eventId, item.replaces?.eventVersionId ?? null, {
-          content: item.event, status: 'approved', phase: 'planned', granularity: 'chapter-detail', creator: 'author',
-          sources: [{ relation: 'derived-from', source: { kind: 'chapter-outline', id: stored ? String(stored.id) : nodeId, revision: result.outline.currentVersionId } },
-            ...(item.refines ? [{ relation: 'refines' as const, source: { kind: 'event' as const, id: item.refines.eventId, revision: item.refines.eventVersionId } }] : []),
-            ...(item.replaces ? [{ relation: 'supersedes' as const, source: { kind: 'event' as const, id: item.eventId, revision: item.replaces.eventVersionId } },
-              ...previousVersions.get(item.eventId)!.sources.filter(s => s.relation === 'refines')] : [])]
-        }, input.timestamp)
-        if (item.replaces) this.updateCanonicalEventProjection(projectId, item.eventId, version, input.timestamp, true)
-        else this.database.prepare(`INSERT INTO event_lifecycle_versions
-          (id,project_id,event_id,revision,previous_id,expected_event_version_id,state,created_at) VALUES (?,?,?,1,NULL,?,'active',?)`)
-          .run(item.lifecycleId, projectId, item.eventId, item.eventVersionId, input.timestamp)
-      }
-      if (created.length) {
-        const order = JSON.stringify([...state.order.eventIds, ...created.map(e => e.eventId)])
-        this.database.prepare(`INSERT INTO event_display_order_versions
-        (id,project_id,revision,previous_id,event_ids_json,content_hash,created_at) VALUES (?,?,?,?,?,?,?)`)
-          .run(input.orderId, projectId, state.order.revision + 1, state.order.id, order, hashText(order), input.timestamp)
-      }
-      const output: ChapterEventOutput = { operationId: input.operationId, chapterId: input.chapterId, eventId: input.eventId, eventVersionId: input.eventVersionId, requestHash,
-        ...(input.replaces ? { replacesVersionId: input.replaces.eventVersionId } : {}),
-        ...(items.length > 1 ? { additionalEvents: items.slice(1).map(e => ({ eventId: e.eventId, eventVersionId: e.eventVersionId,
-          ...(e.replaces ? { replacesVersionId: e.replaces.eventVersionId } : {}) })) } : {}) }
-      next.chapterEventOutputs = [...(prior ?? []), output]
-      const content = JSON.stringify(next)
-      assertOutlinePlanningStateDocument(content, hashText(content))
-      this.database.prepare(`UPDATE outline_planning_state_documents SET revision=revision+1,content_json=?,content_hash=?,updated_at=? WHERE project_id=? AND content_hash=?`)
-        .run(content, hashText(content), input.timestamp, projectId, input.expectedPlanningHash)
-      this.prepareOutlinePlanningStateMirror(projectId, input.timestamp)
-      this.prepareJsonMirror(projectId, 'canonical_events_json', projectId, '.webnovel/research/events.json', unifiedEventMirrorContent(read), input.timestamp)
-      read.eventState()
-      return output
+      const node = this.row(this.database.prepare(`SELECT id,current_version_id FROM outline_nodes WHERE project_id=? AND legacy_key=? AND status<>'archived'`).get(projectId, input.legacyKey))
+      if (!node) throw new AppError('NOT_FOUND', '正式大纲节点不存在，请先手动创建。', { recoverable: true })
+      const base = this.database.prepare('SELECT id FROM outline_versions WHERE outline_node_id=? AND id=?').get(String(node.id), input.baseVersionId)
+      if (!base) throw new AppError('VALIDATION_ERROR', '自动保存基线不属于该大纲。', { recoverable: true })
+      const now = this.now().toISOString(), current = String(node.current_version_id)
+      const conflict = current !== input.baseVersionId
+      const target = conflict ? undefined : this.row(this.database.prepare(`SELECT id FROM outline_autosave_checkpoints
+        WHERE outline_node_id=? AND base_version_id=? AND status='staged' AND merge_window_ms=? AND window_ends_at>=?
+        ORDER BY updated_at DESC LIMIT 1`).get(String(node.id), current, windowMs, now))
+      const id = target ? String(target.id) : this.id()
+      const ends = new Date(Date.parse(now) + windowMs).toISOString()
+      if (target) this.database.prepare(`UPDATE outline_autosave_checkpoints SET title=?,content=?,content_hash=?,window_ends_at=?,updated_at=?,operation_count=operation_count+1 WHERE id=?`)
+        .run(input.title, this.storeText(input.content, true), hashText(input.content), ends, now, id)
+      else this.database.prepare(`INSERT INTO outline_autosave_checkpoints
+        (id,project_id,outline_node_id,base_version_id,title,content,content_hash,status,merge_window_ms,window_ends_at,conflict_current_version_id,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, projectId, String(node.id), input.baseVersionId, input.title,
+          this.storeText(input.content, true), hashText(input.content), conflict ? 'conflict' : 'staged', windowMs, ends, conflict ? current : null, now)
+      this.database.prepare('INSERT INTO outline_autosave_operations (project_id,client_operation_id,checkpoint_id,payload_hash) VALUES (?,?,?,?)')
+        .run(projectId, input.clientOperationId, id, payloadHash)
+      return { checkpoint: this.outlineAutosaveRecord(id)!, merged: Boolean(target), idempotent: false }
     })
   }
 
+  finalizeOutlineAutosaveCheckpoint(checkpointId: string): WorkspaceOutlineAutosaveFinalizeResult {
+    this.assertFormal()
+    assertBoundedIdentifier(checkpointId, '大纲自动保存检查点 ID')
+    return this.manuscriptTransaction({ name: 'finalizeOutlineAutosaveCheckpoint', args: [checkpointId] }, () => {
+      const checkpoint = this.outlineAutosaveRecord(checkpointId)
+      if (!checkpoint) throw new AppError('NOT_FOUND', '大纲检查点不存在。', { recoverable: true })
+      if (checkpoint.status !== 'staged') return { checkpoint, outline: null, mirror: null, insertedVersion: false }
+      const node = this.row(this.database.prepare('SELECT id,current_version_id,status FROM outline_nodes WHERE project_id=? AND legacy_key=?')
+        .get(String(this.projectRow()!.id), checkpoint.legacyKey))!
+      const current = this.formalOutlineRecord(checkpoint.legacyKey, true)!
+      const file = this.textAuthority() === 'files-v1' ? this.fileWriteBaseline(String(node.id), 'outline') : null
+      const baseHash = String(this.scalar(this.database.prepare('SELECT content_hash FROM outline_versions WHERE id=?').get(checkpoint.baseVersionId), 'content_hash'))
+      const mirrorEntry = this.textAuthority() !== 'files-v1' ? this.row(this.database.prepare(`SELECT observed_hash
+        FROM mirror_entries WHERE source_type='outline_markdown' AND source_id=?`).get(String(node.id))) : null
+      const mirrorFile = mirrorEntry ? new ManuscriptCommitJournal(this.projectRoot).readCurrent(current.mirrorRelativePath) : null
+      const mirrorConflict = this.textAuthority() !== 'files-v1' && (current.mirrorStatus === 'conflict'
+        || (mirrorEntry?.observed_hash && mirrorFile?.hash !== String(mirrorEntry.observed_hash))
+        || (current.mirrorStatus === 'synced' && mirrorFile?.hash !== baseHash))
+      if (node.status === 'archived' || node.current_version_id !== checkpoint.baseVersionId || (file && (file.external || file.hash !== baseHash))
+        || mirrorConflict) {
+        this.database.prepare(`UPDATE outline_autosave_checkpoints SET status='conflict',conflict_current_version_id=?,updated_at=? WHERE id=?`)
+          .run(String(node.current_version_id), this.now().toISOString(), checkpointId)
+        return { checkpoint: this.outlineAutosaveRecord(checkpointId)!, outline: null, mirror: null, insertedVersion: false }
+      }
+      let mirror: WorkspaceMirrorPlan | null = null, insertedVersion = false
+      if (current.title !== checkpoint.title || current.content !== checkpoint.content) {
+        const written = this.writeFormalOutlineInTransaction({ ...current, title: checkpoint.title, content: checkpoint.content,
+          expectedRevision: current.revision, sourceType: 'manual' }, true)
+        mirror = written.mirror
+        insertedVersion = written.insertedVersion
+      }
+      const versionId = this.formalOutlineRecord(checkpoint.legacyKey, true)!.currentVersionId
+      this.database.prepare(`UPDATE outline_autosave_checkpoints SET status='finalized',finalized_version_id=?,updated_at=? WHERE id=?`)
+        .run(versionId, this.now().toISOString(), checkpointId)
+      // A fresh window may be staged just before the older window finalizes.
+      // It is a continuation, not a competing manual save; preserve its draft.
+      this.database.prepare(`UPDATE outline_autosave_checkpoints SET base_version_id=?,updated_at=?
+        WHERE outline_node_id=? AND id<>? AND status='staged' AND base_version_id=? AND updated_at>=?`)
+        .run(versionId, this.now().toISOString(), String(node.id), checkpointId, checkpoint.baseVersionId, checkpoint.windowEndsAt)
+      return { checkpoint: this.outlineAutosaveRecord(checkpointId)!, outline: this.formalOutlineRecord(checkpoint.legacyKey, true)!, mirror, insertedVersion }
+    })
+  }
+
+  listOutlineAutosaveCheckpoints(legacyKey?: string): WorkspaceOutlineAutosaveCheckpoint[] {
+    this.assertFormal()
+    const ids = this.rows(this.database.prepare(`SELECT c.id FROM outline_autosave_checkpoints c JOIN outline_nodes n ON n.id=c.outline_node_id
+      WHERE c.project_id=? AND (? IS NULL OR n.legacy_key=?) ORDER BY c.updated_at DESC`).all(String(this.projectRow()!.id), legacyKey ?? null, legacyKey ?? null))
+    return ids.map(row => this.outlineAutosaveRecord(String(row.id))!)
+  }
+
+  discardOutlineAutosaveCheckpoint(id: string): WorkspaceOutlineAutosaveCheckpoint {
+    this.assertFormal()
+    assertBoundedIdentifier(id, '大纲自动保存检查点 ID')
+    const checkpoint = this.outlineAutosaveRecord(id)
+    if (!checkpoint) throw new AppError('NOT_FOUND', '大纲检查点不存在。', { recoverable: true })
+    if (checkpoint.status === 'finalized') throw new AppError('CONFLICT', '已完成检查点不能丢弃。', { recoverable: true })
+    this.database.prepare(`UPDATE outline_autosave_checkpoints SET status='discarded',updated_at=? WHERE id=?`).run(this.now().toISOString(), id)
+    return this.outlineAutosaveRecord(id)!
+  }
+  formalOutlineHistory(legacyKey: string): WorkspaceOutlineHistoryEntry[] {
+    this.assertFormal()
+    if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(legacyKey))
+      throw new AppError('VALIDATION_ERROR', '大纲历史仅支持总纲、卷纲与章纲。', { recoverable: true })
+    const node = this.row(this.database.prepare(`SELECT id,title,current_version_id FROM outline_nodes
+      WHERE project_id=? AND legacy_key=? AND status<>'archived'`).get(String(this.projectRow()!.id), legacyKey))
+    if (!node) return []
+    const rows = this.rows(this.database.prepare(`SELECT v.id,v.version_no,v.content,v.content_hash,v.source_type,v.created_at,
+      (SELECT c.title FROM outline_autosave_checkpoints c WHERE c.finalized_version_id=v.id AND c.status='finalized'
+        ORDER BY c.updated_at DESC LIMIT 1) AS autosave_title
+      FROM outline_versions v WHERE v.outline_node_id=? ORDER BY v.version_no DESC LIMIT 50`).all(String(node.id)))
+    return rows.map(row => ({
+      id: String(row.id), versionNo: Number(row.version_no),
+      // Older manual versions did not record titles; never invent one from the current node.
+      title: String(row.id) === String(node.current_version_id) ? String(node.title) : String(row.autosave_title ?? ''),
+      content: this.readStoredText(row.content, row.content_hash), createdAt: String(row.created_at),
+      reason: row.autosave_title !== null ? 'autosave' : String(row.source_type) as WorkspaceOutlineHistoryEntry['reason'],
+      isCurrent: String(row.id) === String(node.current_version_id)
+    }))
+  }
   writeFormalOutline(input: WorkspaceOutlineWriteInput): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; insertedVersion: boolean } {
     return this.manuscriptTransaction({ name: 'writeFormalOutline', args: [input] }, () => this.writeFormalOutlineInTransaction(input))
+  }
+
+  createFormalVolumeOutline(input: { volume: number; title: string; content: string }): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; totalMirror?: WorkspaceMirrorPlan } {
+    return this.manuscriptTransaction({ name: 'createFormalVolumeOutline', args: [input] }, () => {
+      if (!Number.isSafeInteger(input.volume) || input.volume < 1 || input.volume > 1000 || !input.title.trim()) {
+        throw new AppError('VALIDATION_ERROR', '首次保存卷纲的编号或标题无效。', { recoverable: true })
+      }
+      const key = `volume-${input.volume}`
+      const reserved = this.reservedOutlineKeys()
+      if (reserved.includes(key)) throw new AppError('CONFLICT', '卷纲已经存在，请重新读取后保存。', { recoverable: true })
+      const total = this.formalOutlineRecord('total')
+      if (!total && reserved.includes('total')) throw new AppError('CONFLICT', '总纲身份已被占用，未创建或恢复大纲。', { recoverable: true })
+      const totalMirror = total ? undefined : this.writeFormalOutlineInTransaction({
+        legacyKey: 'total', nodeType: 'summary', seq: 1, title: '总纲', content: '', sourceType: 'manual'
+      }).mirror
+      const result = this.writeFormalOutlineInTransaction({
+        legacyKey: key, parentLegacyKey: 'total', nodeType: 'volume', seq: input.volume,
+        title: input.title, content: input.content, sourceType: 'manual'
+      })
+      return { outline: result.outline, mirror: result.mirror, totalMirror }
+    })
   }
 
   reservedOutlineKeys(): string[] {
@@ -3980,15 +4458,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       if (!parent || parent.revision !== input.expectedParentRevision) {
         throw new AppError('CONFLICT', '父级大纲已经变化，请重新预览后采用。', { recoverable: true })
       }
-      const childType = input.children[0]?.nodeType
-      const validLayer = parent.nodeType === 'summary' && childType === 'volume'
-        || parent.nodeType === 'volume' && (childType === 'stage' || childType === 'chapter')
-        || parent.nodeType === 'stage' && childType === 'chapter'
+      const childType = parent.nodeType === 'summary' ? 'volume' : parent.nodeType === 'volume' ? 'chapter' : null
       const actualKeys = nodes.filter(node => node.parentLegacyKey === parent.legacyKey).map(node => node.legacyKey).sort()
       if (JSON.stringify(actualKeys) !== JSON.stringify([...input.expectedChildKeys].sort())) {
         throw new AppError('CONFLICT', '父级下的目录已经变化，请重新预览后采用。', { recoverable: true })
       }
-      if (!validLayer || input.children.length < 1 || input.children.length > 12
+      if (!childType || input.children.length < 1 || input.children.length > 12
         || new Set(input.children.map(child => child.legacyKey)).size !== input.children.length
         || new Set(input.children.map(child => child.seq)).size !== input.children.length) {
         throw new AppError('VALIDATION_ERROR', '逐层采用必须包含同一层的一批新子纲。', { recoverable: true })
@@ -4022,15 +4497,14 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     if (staged) throw new AppError('CONFLICT', '此文档有已保留的 AI 修订，请通过修订保存流程处理，当前草稿仍保留。', { recoverable: true })
   }
 
-  private writeFormalOutlineInTransaction(input: WorkspaceOutlineWriteInput): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; insertedVersion: boolean } {
+  private writeFormalOutlineInTransaction(input: WorkspaceOutlineWriteInput, fromAutosave = false): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; insertedVersion: boolean } {
     this.assertFormal()
     if (!this.formalOutlineReady()) throw new AppError('FEATURE_UNAVAILABLE', '大纲尚未迁入 SQLite，未执行写入。', { recoverable: true })
-    if (!/^(total|volume-[1-9]\d*|stage-[1-9]\d*|chapter-[1-9]\d*)$/.test(input.legacyKey) || !Number.isSafeInteger(input.seq) || input.seq < 1 || !input.title.trim()) {
+    if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(input.legacyKey) || !Number.isSafeInteger(input.seq) || input.seq < 1 || !input.title.trim()) {
       throw new AppError('VALIDATION_ERROR', 'SQLite 大纲写入参数无效。', { recoverable: true })
     }
     if ((input.nodeType === 'summary') !== (input.legacyKey === 'total')
       || (input.nodeType === 'volume') !== input.legacyKey.startsWith('volume-')
-      || (input.nodeType === 'stage') !== input.legacyKey.startsWith('stage-')
       || (input.nodeType === 'chapter') !== input.legacyKey.startsWith('chapter-')) {
       throw new AppError('VALIDATION_ERROR', '大纲身份与层级类型不一致。', { recoverable: true })
     }
@@ -4076,9 +4550,8 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       const preservedLegacyRoot = Boolean(current && current.parentLegacyKey === null && effectiveParentLegacyKey === undefined)
       if (!preservedLegacyRoot && ((input.nodeType === 'summary' && parentKind !== null)
         || (input.nodeType === 'volume' && parentKind !== 'summary')
-        || (input.nodeType === 'stage' && parentKind !== 'volume')
-        || (input.nodeType === 'chapter' && !['volume', 'stage'].includes(parentKind ?? '')))) {
-        throw new AppError('VALIDATION_ERROR', '大纲父子层级不符合梗概→卷→阶段→章结构。', { recoverable: true })
+        || (input.nodeType === 'chapter' && parentKind !== 'volume'))) {
+        throw new AppError('VALIDATION_ERROR', '大纲父子层级不符合梗概→卷→章结构。', { recoverable: true })
       }
       const contentHash = hashText(input.content)
       const planning = normalizeOutlinePlanning(current?.planning, input.planning)
@@ -4089,7 +4562,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         this.database.prepare(`
           INSERT INTO outline_nodes (id, project_id, parent_id, legacy_key, node_type, seq, title, content, content_hash, status, current_version_id, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NULL, ?, ?)
-        `).run(nodeId, projectId, parent ? String(parent.id) : null, input.legacyKey, storageOutlineNodeType(input.nodeType), input.seq, input.title, this.storeText(input.content), contentHash, timestamp, timestamp)
+        `).run(nodeId, projectId, parent ? String(parent.id) : null, input.legacyKey, input.nodeType, input.seq, input.title, this.storeText(input.content), contentHash, timestamp, timestamp)
         this.database.prepare(`
           INSERT INTO outline_node_metadata (
             outline_node_id, planning_kind, goal_text, entry_state_text, exit_state_text, conflict_text,
@@ -4108,7 +4581,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       }
       if (!versionId) throw this.integrityError('SQLite 大纲缺少当前版本。')
       this.database.prepare(`UPDATE outline_nodes SET parent_id = ?, node_type = ?, seq = ?, title = ?, content = ?, content_hash = ?, status = 'draft', current_version_id = ?, updated_at = ? WHERE id = ?`)
-        .run(parent ? String(parent.id) : null, storageOutlineNodeType(input.nodeType), input.seq, input.title, this.storeText(input.content), contentHash, versionId, timestamp, nodeId)
+        .run(parent ? String(parent.id) : null, input.nodeType, input.seq, input.title, this.storeText(input.content), contentHash, versionId, timestamp, nodeId)
       if (stored && input.planning) this.database.prepare(`
         UPDATE outline_node_metadata SET goal_text = ?, entry_state_text = ?, exit_state_text = ?, conflict_text = ?,
           turning_point_text = ?, hook_text = ?, metadata_json = ?, updated_at = ? WHERE outline_node_id = ?
@@ -4116,6 +4589,9 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         planning.goalText, planning.entryStateText, planning.exitStateText, planning.conflictText,
         planning.turningPointText, planning.hookText, planning.metadataJson, timestamp, nodeId
       )
+      if (stored && !fromAutosave) this.database.prepare(`UPDATE outline_autosave_checkpoints
+        SET status='conflict', conflict_current_version_id=?, updated_at=?
+        WHERE outline_node_id=? AND status='staged'`).run(versionId, timestamp, nodeId)
       const mirror = this.prepareOutlineMirror(projectId, nodeId, input.legacyKey, versionId, input.content, contentHash, timestamp)
       result = { outline: this.formalOutlineRecord(input.legacyKey)!, mirror, insertedVersion: changed || importedExternal }
     }
@@ -4518,12 +4994,10 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       `).run(this.id(), projectId, chapterId, checkpointId, input.clientOperationId, payloadHash, timestamp)
       const checkpoint = this.autosaveCheckpointRecord(checkpointId)
       if (!checkpoint) throw this.integrityError('自动保存检查点暂存后无法读取。')
-      if (this.textAuthority() === 'files-v1' && !conflict) {
-        // Current text is durable immediately; the stable body version remains
-        // the history baseline until the idle window is finalized.
-        this.prepareChapterMirror(projectId, chapterId, input.legacyChapterId, currentBodyVersionId,
-          input.title, input.content, contentHash, timestamp)
-      }
+      // Staging deliberately leaves the visible manuscript untouched: the
+      // author-facing file and its commit journal are written once, when the
+      // merge window is finalized. Typing therefore costs one immutable draft
+      // object write per stage instead of two durable whole-file rewrites.
       result = { checkpoint, merged, idempotent: false }
     })
     return result
@@ -4543,13 +5017,21 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       }
       const projectId = String(this.projectRow()!.id)
       const chapterRow = this.row(this.database.prepare(`
-        SELECT chapters.id, chapters.current_body_version_id
+        SELECT chapters.id, chapters.current_body_version_id, chapters.status
         FROM chapters WHERE chapters.project_id = ? AND chapters.legacy_chapter_id = ?
       `).get(projectId, checkpoint.legacyChapterId))
       if (!chapterRow?.current_body_version_id) throw this.integrityError('自动保存检查点对应章节缺少当前正文版本。')
       const chapterId = String(chapterRow.id)
       const currentBodyVersionId = String(chapterRow.current_body_version_id)
       const timestamp = this.now().toISOString()
+      if (String(chapterRow.status) === 'archived') {
+        // Never resurrect an archived chapter from a draft that predates it.
+        this.database.prepare(`
+          UPDATE autosave_checkpoints SET status = 'conflict', conflict_current_body_version_id = ?, updated_at = ? WHERE id = ?
+        `).run(currentBodyVersionId, timestamp, checkpointId)
+        result = { checkpoint: this.autosaveCheckpointRecord(checkpointId)!, chapter: null, mirror: null, insertedVersion: false }
+        return
+      }
       if (currentBodyVersionId !== checkpoint.baseBodyVersionId) {
         this.database.prepare(`
           UPDATE autosave_checkpoints SET status = 'conflict', conflict_current_body_version_id = ?, updated_at = ? WHERE id = ?
@@ -4559,15 +5041,20 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       }
       const current = this.formalChapterRecord(checkpoint.legacyChapterId, true)
       if (!current) throw this.integrityError('自动保存检查点对应正文无法读取。')
+      // Staged autosaves no longer rewrite the visible file, so the only thing
+      // that can invalidate this finalize is an external edit of that file.
+      // Compare it against the base version's text, not against a newer draft.
       const newerCheckpoint = this.textAuthority() === 'files-v1' ? this.database.prepare(`
-        SELECT content_hash, title FROM autosave_checkpoints WHERE chapter_id = ? AND id <> ?
+        SELECT id FROM autosave_checkpoints WHERE chapter_id = ? AND id <> ?
           AND status = 'staged' AND base_body_version_id = ? AND window_started_at >= ?
         ORDER BY last_staged_at DESC LIMIT 1
       `).get(chapterId, checkpointId, checkpoint.baseBodyVersionId, checkpoint.windowEndsAt) : undefined
       if (newerCheckpoint) {
         const file = this.currentChapterFile(checkpoint.legacyChapterId)
-        if (file.external || file.hash !== newerCheckpoint.content_hash || file.title !== newerCheckpoint.title) {
-          throw new AppError('CONFLICT', '后续自动保存稿件已变化，未用较早检查点覆盖它。', { recoverable: true })
+        const baseHash = this.scalar(this.database.prepare('SELECT content_hash FROM body_versions WHERE id = ?')
+          .get(checkpoint.baseBodyVersionId), 'content_hash')
+        if (file.external || String(file.hash) !== String(baseHash)) {
+          throw new AppError('CONFLICT', '正式正文文件已被外部修改，未用自动保存草稿覆盖它。', { recoverable: true })
         }
       }
       let versionId = currentBodyVersionId
@@ -5211,9 +5698,13 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       const projectId = String(this.projectRow()!.id)
       const activeCount = this.activeChapterIds().length
       const preferredPosition = Math.max(1, Math.min(archived.position, activeCount + 1))
+      // Archived rows keep their seq, so activeCount + 1 can collide with another
+      // archived chapter under the (project_id, seq) unique index. Park the row
+      // above every seq in the project first; resequenceProject fixes the order below.
       this.database.prepare(`
-        UPDATE chapters SET seq = ? WHERE project_id = ? AND legacy_chapter_id = ? AND status = 'archived'
-      `).run(activeCount + 1, projectId, legacyChapterId)
+        UPDATE chapters SET seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM chapters WHERE project_id = ?)
+        WHERE project_id = ? AND legacy_chapter_id = ? AND status = 'archived'
+      `).run(projectId, projectId, legacyChapterId)
       const restored = this.writeFormalChapterInTransaction({
         legacyChapterId,
         title: archived.title,
@@ -5242,6 +5733,91 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
   readableMirrorPlans(filter?: WorkspaceMirrorPlanFilter): WorkspaceMirrorPlan[] {
     this.assertFormal()
     return this.filteredMirrorPlans(filter, false)
+  }
+
+  expectedVolumeMirrorPlans(): import('../../core/ports/workspace-database').WorkspaceExpectedVolumeMirrorEntry[] {
+    this.assertFormal()
+    const projectId = String(this.projectRow()!.id)
+    const entries: import('../../core/ports/workspace-database').WorkspaceExpectedVolumeMirrorEntry[] = []
+    for (const row of this.chapterReadRows()) {
+      const legacyChapterId = Number(row.legacy_chapter_id)
+      const docId = String(row.document_id)
+      const current = this.chapterRecord(row, true)
+      const mirrorRow = this.row(this.database.prepare(
+        "SELECT observed_hash FROM mirror_entries WHERE project_id = ? AND source_type = 'chapter_markdown' AND source_id = ?"
+      ).get(projectId, docId))
+      const volume = this.resolveVolumeDescriptorForChapter(projectId, legacyChapterId)
+      entries.push({
+        kind: 'body',
+        sourceId: docId,
+        identityKey: `chapter-${legacyChapterId}`,
+        title: current.title,
+        currentRelativePath: current.mirrorRelativePath,
+        targetRelativePath: chapterProseMirrorPath(legacyChapterId, current.title, volume),
+        contentHash: current.contentHash,
+        observedHash: mirrorRow?.observed_hash ? String(mirrorRow.observed_hash) : null,
+        mirrorStatus: current.mirrorStatus,
+        content: current.content
+      })
+    }
+    if (this.formalOutlineReady()) {
+      for (const row of this.outlineReadRows()) {
+        const nodeId = String(row.id)
+        const current = this.outlineRecord(row, true)
+        const mirrorRow = this.row(this.database.prepare(
+          "SELECT observed_hash FROM mirror_entries WHERE project_id = ? AND source_type = 'outline_markdown' AND source_id = ?"
+        ).get(projectId, nodeId))
+        const targetRelativePath = this.computeTargetOutlineMirrorPath(projectId, nodeId, current.legacyKey, current.title)
+        entries.push({
+          kind: 'outline',
+          sourceId: nodeId,
+          identityKey: current.legacyKey,
+          title: current.title,
+          currentRelativePath: current.mirrorRelativePath,
+          targetRelativePath,
+          contentHash: current.contentHash,
+          observedHash: mirrorRow?.observed_hash ? String(mirrorRow.observed_hash) : null,
+          mirrorStatus: current.mirrorStatus,
+          content: current.content
+        })
+      }
+    }
+    return entries
+  }
+
+  applyVolumeMirrorLayoutRelocation(entries: import('../../core/ports/workspace-database').WorkspaceVolumeMirrorRelocationInput[]): void {
+    this.assertFormal()
+    if (!entries.length) return
+    const projectId = String(this.projectRow()!.id)
+    const timestamp = this.now().toISOString()
+    const isFileAuthority = this.textAuthority() === 'files-v1'
+    this.transaction(() => {
+      for (const entry of entries) {
+        const sourceType = entry.kind === 'body' ? 'chapter_markdown' : 'outline_markdown'
+        const current = this.row(this.database.prepare(
+          'SELECT relative_path, content_hash FROM mirror_entries WHERE project_id = ? AND source_type = ? AND source_id = ?'
+        ).get(projectId, sourceType, entry.sourceId))
+        if (!current || String(current.relative_path) !== entry.fromRelativePath || String(current.content_hash) !== entry.contentHash) {
+          throw new AppError('CONFLICT', '镜像目录迁移期间作品内容已发生变化，已中止并回滚。', { recoverable: true })
+        }
+        this.database.prepare(`
+          UPDATE mirror_entries
+          SET relative_path = ?, observed_hash = ?, status = 'synced',
+              previous_relative_path = NULL, previous_observed_hash = NULL, last_error_code = NULL, updated_at = ?
+          WHERE project_id = ? AND source_type = ? AND source_id = ?
+        `).run(entry.toRelativePath, entry.contentHash, timestamp, projectId, sourceType, entry.sourceId)
+        if (isFileAuthority) {
+          const headChanged = this.database.prepare(`
+            UPDATE manuscript_file_heads
+            SET relative_path = ?
+            WHERE document_id = ? AND kind = ? AND relative_path = ? AND content_hash = ?
+          `).run(entry.toRelativePath, entry.sourceId, entry.kind, entry.fromRelativePath, entry.contentHash)
+          if (Number(headChanged.changes) !== 1) {
+            throw new AppError('CONFLICT', '文件权威头记录在迁移期间已变化，已中止并回滚。', { recoverable: true })
+          }
+        }
+      }
+    }, 'write')
   }
 
   private filteredMirrorPlans(filter: WorkspaceMirrorPlanFilter | undefined, pendingOnly: boolean): WorkspaceMirrorPlan[] {
@@ -6046,56 +6622,6 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return this.rows(this.database.prepare('SELECT * FROM model_configs WHERE project_id = ? ORDER BY is_default DESC, display_name COLLATE NOCASE, id').all(projectId)).map((row) => this.modelConfigRecord(row))
   }
 
-  replaceCharacterAliases(input: WorkspaceCharacterAliasInput): WorkspaceCharacterAliasWriteResult {
-    this.assertFormal()
-    assertBoundedText(input.canonicalName, '人物本名', 160)
-    if (!Array.isArray(input.aliases) || input.aliases.length > 100) throw new AppError('VALIDATION_ERROR', '人物别名数量无效。', { recoverable: true })
-    const canonicalName = input.canonicalName.trim()
-    const normalizedName = normalizeCharacterName(canonicalName)
-    if (!normalizedName) throw new AppError('VALIDATION_ERROR', '人物本名无效。', { recoverable: true })
-    const aliases = [...new Map(input.aliases.map((alias) => {
-      assertBoundedText(alias, '人物别名', 160)
-      const name = alias.trim()
-      const normalized = normalizeCharacterName(name)
-      if (!normalized) throw new AppError('VALIDATION_ERROR', '人物别名无效。', { recoverable: true })
-      return [normalized, name] as const
-    })).entries()]
-      .filter(([normalized]) => normalized !== normalizedName)
-    const projectId = String(this.projectRow()?.id ?? '')
-    const timestamp = this.now().toISOString()
-    const existing = this.row(this.database.prepare(`
-      SELECT id FROM entities WHERE project_id = ? AND entity_type = 'character' AND normalized_name = ?
-    `).get(projectId, normalizedName))
-    const characterId = existing ? String(existing.id) : this.id()
-    let mirror!: WorkspaceMirrorPlan
-    this.transaction(() => {
-      this.database.prepare(`
-        INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, profile_json, status, created_at, updated_at)
-        VALUES (?, ?, 'character', ?, ?, '{}', 'approved', ?, ?)
-        ON CONFLICT(project_id, entity_type, normalized_name) DO UPDATE SET canonical_name = excluded.canonical_name, updated_at = excluded.updated_at
-      `).run(characterId, projectId, canonicalName, normalizedName, timestamp, timestamp)
-      this.database.prepare('DELETE FROM character_aliases WHERE character_id = ?').run(characterId)
-      const insert = this.database.prepare(`
-        INSERT INTO character_aliases (id, project_id, character_id, alias, normalized_alias, valid_from_chapter_id, valid_to_chapter_id, created_at)
-        VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)
-      `)
-      for (const [normalizedAlias, alias] of aliases) insert.run(this.id(), projectId, characterId, alias, normalizedAlias, timestamp)
-      mirror = this.prepareCharacterAliasesMirror(projectId, timestamp)
-    }, 'write')
-    return { aliases: this.listCharacterAliases().filter((alias) => alias.characterId === characterId), mirror }
-  }
-
-  listCharacterAliases(): WorkspaceCharacterAliasRecord[] {
-    this.assertFormal()
-    const projectId = String(this.projectRow()?.id ?? '')
-    return this.rows(this.database.prepare(`
-      SELECT aliases.*, entities.canonical_name FROM character_aliases aliases
-      JOIN entities ON entities.id = aliases.character_id
-      WHERE aliases.project_id = ? AND entities.status <> 'archived'
-      ORDER BY entities.canonical_name COLLATE NOCASE, aliases.alias COLLATE NOCASE, aliases.id
-    `).all(projectId)).map((row) => this.characterAliasRecord(row))
-  }
-
   worldbookChapterOrder(): Array<{ id: number; position: number }> {
     this.assertFormal()
     return this.database.prepare("SELECT legacy_chapter_id, seq FROM chapters WHERE project_id = ? AND status <> 'archived' ORDER BY seq").all(String(this.projectRow()!.id))
@@ -6107,10 +6633,22 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     if (!['character', 'location', 'item', 'organization', 'world_rule'].includes(input.entityType)) {
       throw new AppError('VALIDATION_ERROR', '资料对象类型无效。', { recoverable: true })
     }
-    assertBoundedText(input.canonicalName, '资料对象名称', 160)
-    const canonicalName = input.canonicalName.trim()
-    const normalizedName = normalizeCharacterName(canonicalName)
-    if (!normalizedName) throw new AppError('VALIDATION_ERROR', '资料对象名称无效。', { recoverable: true })
+    const nameStatus = input.nameStatus ?? 'named'
+    if (!['unnamed', 'named'].includes(nameStatus)) {
+      throw new AppError('VALIDATION_ERROR', '资料对象命名状态无效。', { recoverable: true })
+    }
+    let canonicalName = ''
+    let normalizedName = ''
+    if (nameStatus === 'named') {
+      assertBoundedText(input.canonicalName, '资料对象名称', 160)
+      canonicalName = input.canonicalName.trim()
+      normalizedName = normalizeCharacterName(canonicalName)
+      if (!normalizedName) throw new AppError('VALIDATION_ERROR', '资料对象名称无效。', { recoverable: true })
+    }
+    const kind = (input.kind ?? '').trim()
+    if (kind.length > 60) throw new AppError('VALIDATION_ERROR', '资料对象类别过长。', { recoverable: true })
+    const attributesJson = input.attributesJson ?? '{}'
+    assertJsonText(attributesJson, 200_000, '资料对象属性')
     const profileJson = input.profileJson ?? '{}'
     assertJsonText(profileJson, 500_000, '资料对象档案')
     try { readWorldbookProfile(JSON.parse(profileJson)) }
@@ -6121,31 +6659,101 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     if (input.id) assertBoundedIdentifier(input.id, '资料对象 ID')
     const projectId = String(this.projectRow()?.id ?? '')
     const timestamp = this.now().toISOString()
-    const matching = this.row(this.database.prepare(`
-      SELECT * FROM entities WHERE project_id = ? AND entity_type = ? AND normalized_name = ?
-    `).get(projectId, input.entityType, normalizedName))
+    const matching = normalizedName
+      ? this.row(this.database.prepare(`
+        SELECT * FROM entities WHERE project_id = ? AND entity_type = ? AND normalized_name = ?
+      `).get(projectId, input.entityType, normalizedName))
+      : undefined
     if (input.id && matching && String(matching.id) !== input.id) {
       throw new AppError('VALIDATION_ERROR', '资料对象 ID 与同名对象不一致。', { recoverable: true })
     }
     const id = matching ? String(matching.id) : input.id ?? this.id()
+    // 待命名对象用占位键占住唯一约束，命名后归一化为真实名称。
+    const storedNormalizedName = normalizedName || `draft:${id}`
     let mirror!: WorkspaceMirrorPlan
     this.transaction(() => {
       if (input.id && !matching) {
         const idOwner = this.row(this.database.prepare('SELECT project_id FROM entities WHERE id = ?').get(input.id))
         if (idOwner && String(idOwner.project_id) !== projectId) throw new AppError('VALIDATION_ERROR', '资料对象不属于当前作品。', { recoverable: true })
       }
-      const existingId = this.row(this.database.prepare('SELECT id FROM entities WHERE id = ? AND project_id = ?').get(id, projectId))
-      if (existingId) this.database.prepare('UPDATE entities SET entity_type = ?, canonical_name = ?, normalized_name = ?, profile_json = ?, status = ?, updated_at = ? WHERE id = ? AND project_id = ?')
-        .run(input.entityType, canonicalName, normalizedName, profileJson, status, timestamp, id, projectId)
+      const previous = this.row(this.database.prepare('SELECT entity_type, normalized_name FROM entities WHERE id = ? AND project_id = ?').get(id, projectId))
+      if (status === 'archived') {
+        const inRelations = this.database.prepare('SELECT 1 FROM entity_relations WHERE project_id = ? AND (subject_entity_id = ? OR object_entity_id = ?) LIMIT 1').get(projectId, id, id)
+        const inLedger = this.database.prepare('SELECT 1 FROM resource_ledger WHERE project_id = ? AND resource_entity_id = ? LIMIT 1').get(projectId, id)
+        if (this.entityRefsForEntity(id).length || inRelations || inLedger) {
+          throw new AppError('CONFLICT', '对象仍被事件、章纲、关系或账目引用，不能归档；请先解除引用。', { recoverable: true })
+        }
+      }
+      const existingId = previous
+      if (existingId) this.database.prepare('UPDATE entities SET entity_type = ?, canonical_name = ?, normalized_name = ?, name_status = ?, kind = ?, attributes_json = ?, profile_json = ?, status = ?, updated_at = ? WHERE id = ? AND project_id = ?')
+        .run(input.entityType, canonicalName, storedNormalizedName, nameStatus, kind, attributesJson, profileJson, status, timestamp, id, projectId)
       else this.database.prepare(`
-        INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, profile_json, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, name_status, kind, attributes_json, profile_json, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(project_id, entity_type, normalized_name) DO UPDATE SET canonical_name = excluded.canonical_name,
+          name_status = excluded.name_status, kind = excluded.kind, attributes_json = excluded.attributes_json,
           profile_json = excluded.profile_json, status = excluded.status, updated_at = excluded.updated_at
-      `).run(id, projectId, input.entityType, canonicalName, normalizedName, profileJson, status, timestamp, timestamp)
+      `).run(id, projectId, input.entityType, canonicalName, storedNormalizedName, nameStatus, kind, attributesJson, profileJson, status, timestamp, timestamp)
+      if (previous && String(previous.normalized_name) !== storedNormalizedName
+        && this.propagateEntityRename(projectId, id, input.entityType, canonicalName, timestamp)) {
+        // 事件可读副本按新名字重新登记：读取端看到 pending 待发布，而不是不一致。
+        this.prepareJsonMirror(projectId, 'canonical_events_json', projectId, EVENT_MIRROR_RELATIVE_PATH,
+          unifiedEventMirrorContent(this.eventReadFacade(WORKSPACE_DATABASE_SCHEMA_VERSION, () => {})), timestamp)
+      }
       mirror = this.prepareStoryEntitiesMirror(projectId, timestamp)
     }, 'write')
     return { entity: this.entityRecord(this.row(this.database.prepare('SELECT * FROM entities WHERE id = ? AND project_id = ?').get(id, projectId))!), mirror }
+  }
+
+  /** 改名后按身份形态处理：纯 ID 事件只重算投影与签名，历史姓名载荷才追加新版本。
+   * 返回是否改动了正式事件的可读内容（调用方据此重新发布事件副本）。 */
+  private propagateEntityRename(projectId: string, entityId: string, entityType: string, name: string, timestamp: string): boolean {
+    if (entityType !== 'character' && entityType !== 'location') return false
+    const refs = this.rows(this.database.prepare("SELECT owner_id, ordinal, slot FROM entity_refs WHERE project_id = ? AND entity_id = ? AND owner_type = 'event'").all(projectId, entityId))
+    const grouped = new Map<string, number[]>()
+    for (const ref of refs) {
+      if (String(ref.slot) !== entityType) continue
+      const eventId = String(ref.owner_id)
+      grouped.set(eventId, [...(grouped.get(eventId) ?? []), Number(ref.ordinal)])
+    }
+    let touched = false
+    for (const [eventId, ordinals] of grouped) {
+      const row = this.row(this.database.prepare('SELECT * FROM canonical_events WHERE project_id = ? AND id = ?').get(projectId, eventId))
+      if (!row) throw this.integrityError('被资料对象引用的正式事件已缺失。')
+      const versions = this.eventVersions(projectId)
+      // 只有还没有版本历史时才固化基线；已有历史时投影与解析后的名称可能短暂不一致，
+      // 这里不能再用投影反向校验内容，否则改名会被自己的旧投影挡住。
+      if (!versions.list(eventId).length) versions.baseline(this.canonicalEventRecord(row), String(row.created_at))
+      const history = versions.list(eventId)
+      const latest = history.at(-1)!
+      const approved = history.filter((version) => version.status === 'approved').at(-1)
+      if (!approved) throw this.integrityError('被资料对象引用的事件缺少正式版本。')
+      if (approved.content.subjectIds) {
+        // 身份是稳定 ID：改名只影响解析出的显示名与签名，不可变历史与来源快照保持原样。
+        try {
+          this.updateCanonicalEventProjection(projectId, eventId, approved, timestamp, true)
+        } catch (error) {
+          if (String((error as Error).message).includes('UNIQUE constraint failed')) {
+            throw new AppError('CONFLICT', `“${name}”改名后事件签名与已有事件重复，请先调整事件内容。`, { recoverable: true })
+          }
+          throw error
+        }
+        touched = true
+        continue
+      }
+      const content = { ...approved.content,
+        characters: [...approved.content.characters],
+        location: approved.content.location }
+      if (entityType === 'character') for (const ordinal of ordinals) content.characters[ordinal] = name
+      else content.location = name
+      const version = versions.append(eventId, latest.id, {
+        content, status: 'approved', phase: approved.phase, granularity: approved.granularity,
+        creator: 'author', sources: approved.sources
+      }, timestamp)
+      this.updateCanonicalEventProjection(projectId, eventId, version, timestamp)
+      touched = true
+    }
+    return touched
   }
 
   listEntities(entityType?: WorkspaceEntityType): WorkspaceEntityRecord[] {
@@ -6160,6 +6768,162 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return this.rows(entityType ? statement.all(projectId, entityType) : statement.all(projectId)).map((row) => this.entityRecord(row))
   }
 
+  deleteEntity(entityId: string): WorkspaceMirrorPlan {
+    this.assertFormal()
+    assertBoundedIdentifier(entityId, '资料对象 ID')
+    const projectId = String(this.projectRow()?.id ?? '')
+    const entity = this.row(this.database.prepare('SELECT canonical_name FROM entities WHERE id = ? AND project_id = ?').get(entityId, projectId))
+    if (!entity) throw new AppError('NOT_FOUND', '要删除的资料对象不存在。', { recoverable: true })
+    const name = String(entity.canonical_name) || '未命名对象'
+    const scalarCount = (sql: string, ...params: string[]) => Number(this.scalar(this.database.prepare(sql).get(...params), 'n'))
+    const references = scalarCount('SELECT count(*) AS n FROM entity_refs WHERE project_id = ? AND entity_id = ?', projectId, entityId)
+    const relations = scalarCount('SELECT count(*) AS n FROM entity_relations WHERE project_id = ? AND (subject_entity_id = ? OR object_entity_id = ?)', projectId, entityId, entityId)
+    const ledger = scalarCount('SELECT count(*) AS n FROM resource_ledger WHERE project_id = ? AND resource_entity_id = ?', projectId, entityId)
+    if (references || relations || ledger) {
+      throw new AppError('CONFLICT', `“${name}”仍被 ${references} 处引用、${relations} 条关系、${ledger} 条账目使用；先解除引用才能删除。`, { recoverable: true })
+    }
+    let mirror!: WorkspaceMirrorPlan
+    this.transaction(() => {
+      this.database.prepare('DELETE FROM entities WHERE id = ? AND project_id = ?').run(entityId, projectId)
+      mirror = this.prepareStoryEntitiesMirror(projectId, this.now().toISOString())
+    }, 'write')
+    return mirror
+  }
+  replaceEntityRefs(ownerType: WorkspaceEntityRefOwnerType, ownerId: string, refs: WorkspaceEntityRefInput[]): WorkspaceEntityRefRecord[] {
+    this.assertFormal()
+    assertEntityRefOwner(ownerType, ownerId)
+    if (!Array.isArray(refs) || refs.length > 200) throw new AppError('VALIDATION_ERROR', '资料引用数量无效。', { recoverable: true })
+    const projectId = String(this.projectRow()?.id ?? '')
+    const timestamp = this.now().toISOString()
+    const normalized = refs.map((ref, ordinal) => {
+      assertBoundedIdentifier(ref.entityId, '引用对象 ID')
+      if (!entityRefSlots.includes(ref.slot)) throw new AppError('VALIDATION_ERROR', '引用槽位无效。', { recoverable: true })
+      return { slot: ref.slot, entityId: ref.entityId, ordinal }
+    })
+    this.transaction(() => {
+      for (const ref of normalized) {
+        const owned = this.row(this.database.prepare('SELECT id FROM entities WHERE id = ? AND project_id = ?').get(ref.entityId, projectId))
+        if (!owned) throw new AppError('VALIDATION_ERROR', '引用的资料对象不属于当前作品。', { recoverable: true })
+      }
+      this.database.prepare('DELETE FROM entity_refs WHERE project_id = ? AND owner_type = ? AND owner_id = ?').run(projectId, ownerType, ownerId)
+      const insert = this.database.prepare(`
+        INSERT INTO entity_refs (id, project_id, owner_type, owner_id, slot, entity_id, ordinal, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const ref of normalized) insert.run(this.id(), projectId, ownerType, ownerId, ref.slot, ref.entityId, ref.ordinal, timestamp, timestamp)
+    }, 'write')
+    return this.listEntityRefs(ownerType, ownerId)
+  }
+
+  listEntityRefs(ownerType: WorkspaceEntityRefOwnerType, ownerId: string): WorkspaceEntityRefRecord[] {
+    this.assertFormal()
+    assertEntityRefOwner(ownerType, ownerId)
+    const projectId = String(this.projectRow()?.id ?? '')
+    return this.rows(this.database.prepare(`
+      SELECT * FROM entity_refs WHERE project_id = ? AND owner_type = ? AND owner_id = ?
+      ORDER BY slot, ordinal, id
+    `).all(projectId, ownerType, ownerId)).map((row) => this.entityRefRecord(row))
+  }
+
+  entityRefsForEntity(entityId: string): WorkspaceEntityRefRecord[] {
+    this.assertFormal()
+    assertBoundedIdentifier(entityId, '引用对象 ID')
+    const projectId = String(this.projectRow()?.id ?? '')
+    return this.rows(this.database.prepare(`
+      SELECT * FROM entity_refs WHERE project_id = ? AND entity_id = ? ORDER BY owner_type, owner_id, slot, ordinal
+    `).all(projectId, entityId)).map((row) => this.entityRefRecord(row))
+  }
+
+  /** 批量读取：单个归属者一次查询，保持既有排序，不写入任何状态。 */
+  listEntityRefsForOwners(ownerType: WorkspaceEntityRefOwnerType, ownerIds: string[]): WorkspaceEntityRefRecord[] {
+    this.assertFormal()
+    if (!Array.isArray(ownerIds) || ownerIds.length > 500) throw new AppError('VALIDATION_ERROR', '资料引用归属数量无效。', { recoverable: true })
+    return [...new Set(ownerIds)].flatMap((ownerId) => this.listEntityRefs(ownerType, ownerId))
+  }
+
+  /**
+   * 章纲的四槽位引用以 `outline_nodes.id` 为归属者：作者与自动化只给章节序，
+   * 节点 ID 由 `chapter-N` 解析，引用因此不会挂到「章节号」这种会漂移的身份上。
+   * 名称不在引用里存副本，读取时按 `entities.canonical_name` 现解析。
+   */
+  chapterOutlineEntityRefs(legacyChapterId: number): WorkspaceChapterOutlineEntityRefRecord[] {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    return this.readChapterOutlineEntityRefs(projectId, this.chapterOutlineNodeId(projectId, legacyChapterId))
+  }
+
+  /** 整体替换：传空数组即解除本章全部引用，删除门禁随之放行（PRD R11 / AC7）。 */
+  replaceChapterOutlineEntityRefs(legacyChapterId: number, refs: WorkspaceEntityRefInput[]): WorkspaceChapterOutlineEntityRefRecord[] {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    this.assertChapterOutlineRefSelection(projectId, refs)
+    const nodeId = this.chapterOutlineNodeId(projectId, legacyChapterId)
+    if (!nodeId) throw new AppError('CONFLICT', '本章章纲还没有正式节点；先保存章纲，再引用人物、地点、物品或组织。', { recoverable: true })
+    this.replaceEntityRefs('chapter_outline', nodeId, refs)
+    return this.readChapterOutlineEntityRefs(projectId, nodeId)
+  }
+
+  /**
+   * 确认章纲即把引用落到当前章纲节点：逐条重新校验「属于本作品、类型与槽位一致」，
+   * 任一对象在确认前被改动都会在这里失败，而不是留下半套引用。
+   */
+  materializeChapterOutlineEntityRefs(legacyChapterId: number): number {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    const nodeId = this.chapterOutlineNodeId(projectId, legacyChapterId)
+    if (!nodeId) return 0
+    const refs = this.readChapterOutlineEntityRefs(projectId, nodeId)
+      .map((ref) => ({ slot: ref.slot, entityId: ref.entityId }))
+    if (!refs.length) return 0
+    this.assertChapterOutlineRefSelection(projectId, refs)
+    this.replaceEntityRefs('chapter_outline', nodeId, refs)
+    return refs.length
+  }
+
+  private chapterOutlineNodeId(projectId: string, legacyChapterId: number): string | null {
+    if (!Number.isSafeInteger(legacyChapterId) || legacyChapterId < 1) {
+      throw new AppError('VALIDATION_ERROR', '章纲章节号无效。', { recoverable: true })
+    }
+    const row = this.row(this.database.prepare('SELECT id FROM outline_nodes WHERE project_id = ? AND legacy_key = ?')
+      .get(projectId, `chapter-${legacyChapterId}`))
+    return row ? String(row.id) : null
+  }
+
+  private readChapterOutlineEntityRefs(projectId: string, nodeId: string | null): WorkspaceChapterOutlineEntityRefRecord[] {
+    if (!nodeId) return []
+    return this.rows(this.database.prepare(`
+      SELECT refs.*, entities.entity_type AS entity_type, entities.canonical_name AS entity_name,
+        entities.name_status AS entity_name_status
+      FROM entity_refs refs
+      JOIN entities ON entities.id = refs.entity_id AND entities.project_id = refs.project_id
+      WHERE refs.project_id = ? AND refs.owner_type = 'chapter_outline' AND refs.owner_id = ?
+      ORDER BY refs.slot, refs.ordinal, refs.id
+    `).all(projectId, nodeId)).map((row) => ({
+      ...this.entityRefRecord(row),
+      entityType: String(row.entity_type) as WorkspaceEntityType,
+      entityName: String(row.entity_name ?? ''),
+      entityNameStatus: String(row.entity_name_status) === 'unnamed' ? 'unnamed' : 'named'
+    }))
+  }
+
+  /** 槽位即类型：对象必须属于本作品、类型与槽位一致，且同一对象不得重复占两个槽位。 */
+  private assertChapterOutlineRefSelection(projectId: string, refs: WorkspaceEntityRefInput[]): void {
+    if (!Array.isArray(refs) || refs.length > 200) {
+      throw new AppError('VALIDATION_ERROR', '章纲引用数量无效。', { recoverable: true })
+    }
+    const seen = new Set<string>()
+    for (const ref of refs) {
+      if (!ref || !entityRefSlots.includes(ref.slot)) throw new AppError('VALIDATION_ERROR', '章纲引用槽位无效。', { recoverable: true })
+      assertBoundedIdentifier(ref.entityId, '引用对象 ID')
+      if (seen.has(ref.entityId)) throw new AppError('VALIDATION_ERROR', '同一个资料对象不能在同一份章纲引用里重复出现。', { recoverable: true })
+      seen.add(ref.entityId)
+      const row = this.row(this.database.prepare('SELECT entity_type FROM entities WHERE id = ? AND project_id = ?').get(ref.entityId, projectId))
+      if (!row) throw new AppError('VALIDATION_ERROR', '引用的资料对象不属于当前作品。', { recoverable: true })
+      if (String(row.entity_type) !== ref.slot) {
+        throw new AppError('VALIDATION_ERROR', '引用的资料对象类型与槽位不一致，请重新选择。', { recoverable: true })
+      }
+    }
+  }
   upsertEntityRelation(input: WorkspaceEntityRelationInput): WorkspaceEntityRelationWriteResult {
     this.assertFormal()
     assertBoundedIdentifier(input.subjectEntityId, '关系主体 ID')
@@ -6225,34 +6989,51 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         if (!Array.isArray(proposal.options) || !proposal.options[source.optionIndex]) throw new AppError('VALIDATION_ERROR', '来源候选不存在。', { recoverable: true })
       }
     }
-    const status = input.status ?? (existing ? String(existing.status) as WorkspaceIdeaStatus : 'candidate')
-    if (!['candidate', 'approved', 'archived'].includes(status)) throw new AppError('VALIDATION_ERROR', '灵感状态无效。', { recoverable: true })
+    const rawTarget = input.targetType === undefined ? (existing ? existing.target_type : null) : input.targetType
+    const targetType = rawTarget === null || rawTarget === undefined || rawTarget === ''
+      ? null
+      : String(rawTarget) as WorkspaceIdeaTargetType
+    if (targetType !== null && !workspaceIdeaTargetTypes.includes(targetType)) {
+      throw new AppError('VALIDATION_ERROR', '灵感类别无效。', { recoverable: true })
+    }
     const id = existing ? String(existing.id) : this.id()
     let mirror!: WorkspaceMirrorPlan
     this.transaction(() => {
       if (existing) {
         this.database.prepare(`
-          UPDATE ideas SET title = ?, content = ?, status = ?, updated_at = ? WHERE id = ? AND project_id = ?
-        `).run(title, content, status, timestamp, id, projectId)
+          UPDATE ideas SET title = ?, content = ?, target_type = ?, updated_at = ? WHERE id = ? AND project_id = ?
+        `).run(title, content, targetType, timestamp, id, projectId)
       } else {
         this.database.prepare(`
-          INSERT INTO ideas (id, project_id, title, content, status, promoted_to_type, promoted_to_id, created_at, updated_at, source_task_run_id, source_option_index)
-          VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
-        `).run(id, projectId, title, content, status, timestamp, timestamp, source?.taskId ?? null, source?.optionIndex ?? null)
+          INSERT INTO ideas (id, project_id, title, content, status, target_type, promoted_to_type, promoted_to_id, created_at, updated_at, source_task_run_id, source_option_index)
+          VALUES (?, ?, ?, ?, 'candidate', ?, NULL, NULL, ?, ?, ?, ?)
+        `).run(id, projectId, title, content, targetType, timestamp, timestamp, source?.taskId ?? null, source?.optionIndex ?? null)
       }
       mirror = this.prepareIdeasMirror(projectId, timestamp)
     }, 'write')
     return { idea: this.ideaRecord(this.row(this.database.prepare('SELECT * FROM ideas WHERE id = ? AND project_id = ?').get(id, projectId))!), mirror }
   }
 
-  listIdeas(status?: WorkspaceIdeaStatus): WorkspaceIdeaRecord[] {
+  listIdeas(): WorkspaceIdeaRecord[] {
     this.assertFormal()
-    if (status && !['candidate', 'approved', 'archived'].includes(status)) throw new AppError('VALIDATION_ERROR', '灵感筛选状态无效。', { recoverable: true })
     const projectId = String(this.projectRow()?.id ?? '')
-    const statement = status
-      ? this.database.prepare('SELECT * FROM ideas WHERE project_id = ? AND status = ? ORDER BY updated_at DESC, id')
-      : this.database.prepare("SELECT * FROM ideas WHERE project_id = ? ORDER BY status = 'archived', updated_at DESC, id")
-    return this.rows(status ? statement.all(projectId, status) : statement.all(projectId)).map((row) => this.ideaRecord(row))
+    return this.rows(this.database.prepare("SELECT * FROM ideas WHERE project_id = ? AND status <> 'archived' ORDER BY updated_at DESC, id").all(projectId)).map((row) => this.ideaRecord(row))
+  }
+
+  deleteIdea(ideaId: string): WorkspaceMirrorPlan {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    const current = this.row(this.database.prepare('SELECT id FROM ideas WHERE id = ? AND project_id = ?').get(ideaId, projectId))
+    if (!current) throw new AppError('NOT_FOUND', '这条灵感不存在或已经删除。', { recoverable: true })
+    const timestamp = this.now().toISOString()
+    let mirror!: WorkspaceMirrorPlan
+    this.transaction(() => {
+      const references = Number(this.scalar(this.database.prepare('SELECT COUNT(*) AS count FROM canonical_event_evidence_refs WHERE idea_id = ?').get(ideaId), 'count'))
+      if (references > 0) throw new AppError('CONFLICT', '这条灵感仍被正式事件引用，不能删除。', { recoverable: true })
+      this.database.prepare('DELETE FROM ideas WHERE id = ? AND project_id = ?').run(ideaId, projectId)
+      mirror = this.prepareIdeasMirror(projectId, timestamp)
+    }, 'write')
+    return mirror
   }
 
   ideasMirror(): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null {
@@ -6385,6 +7166,28 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return { source: this.materialSourceRecord(this.row(this.database.prepare('SELECT * FROM material_sources WHERE project_id = ? AND id = ?').get(projectId, source.id))!), mirror }
   }
 
+  /** 删除一张资料卡；被正式事件当作证据的资料禁止删除，避免拆掉事实账本。 */
+  deleteMaterialSource(sourceId: string): WorkspaceMirrorPlan {
+    this.assertFormal()
+    if (!this.formalMaterialSourcesReady()) throw new AppError('FEATURE_UNAVAILABLE', '本书素材资料尚未迁入 SQLite。', { recoverable: true })
+    const projectId = String(this.projectRow()!.id)
+    const row = this.row(this.database.prepare('SELECT id FROM material_sources WHERE project_id = ? AND id = ?').get(projectId, sourceId))
+    if (!row) throw new AppError('NOT_FOUND', '这条资料不存在或已经移除，请重新选择。', { recoverable: true })
+    const cited = this.row(this.database.prepare(`
+      SELECT events.id AS id FROM canonical_event_evidence_refs refs
+      JOIN canonical_events events ON events.id = refs.event_id
+      WHERE refs.source_id = ? AND events.project_id = ? LIMIT 1
+    `).get(sourceId, projectId))
+    if (cited) throw new AppError('CONFLICT', '这条资料已经被正式事件当作证据引用，不能删除；请先核对那条事件。', { recoverable: true })
+    const timestamp = this.now().toISOString()
+    let mirror!: WorkspaceMirrorPlan
+    this.transaction(() => {
+      this.database.prepare('DELETE FROM material_sources WHERE project_id = ? AND id = ?').run(projectId, sourceId)
+      mirror = this.prepareMaterialSourcesMirror(projectId, timestamp)
+    }, 'write')
+    return mirror
+  }
+
   materialSourcesMirror(): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null {
     this.assertFormal()
     const projectId = String(this.projectRow()?.id ?? '')
@@ -6457,6 +7260,60 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       throw error
     }
     return { event: this.canonicalEventRecord(this.row(this.database.prepare('SELECT * FROM canonical_events WHERE project_id = ? AND id = ?').get(projectId, event.id))!), mirror }
+  }
+
+  updateCanonicalEventCandidate(id: string, input: { time: string; characters: string[]; location: string; event: string; result?: string; evidenceSourceIds?: string[] }): WorkspaceCanonicalEventWriteResult {
+    this.assertFormal()
+    this.assertLegacyEventWrite()
+    if (!this.formalCanonicalEventsReady()) throw new AppError('FEATURE_UNAVAILABLE', '本书正式事件尚未迁入 SQLite。', { recoverable: true })
+    const projectId = String(this.projectRow()!.id)
+    const current = this.row(this.database.prepare('SELECT * FROM canonical_events WHERE id = ? AND project_id = ?').get(id, projectId))
+    if (!current) throw new AppError('NOT_FOUND', '事件候选不存在或已经移除。', { recoverable: true })
+    if (String(current.status) !== 'candidate') throw new AppError('CONFLICT', '已确认的事件不能在候选阶段修改，请在纪事中走正式版本。', { recoverable: true })
+    const record = this.canonicalEventRecord(current)
+    const next: WorkspaceCanonicalEventRecord = {
+      ...record,
+      time: input.time.trim(),
+      characters: input.characters.map((item) => item.trim()).filter(Boolean),
+      location: input.location.trim(),
+      event: input.event.trim(),
+      ...(input.result?.trim() ? { result: input.result.trim() } : { result: undefined })
+    }
+    if (input.evidenceSourceIds?.length) {
+      const known = new Set(next.evidenceRefs.map((item) => item.sourceId))
+      const read = this.database.prepare('SELECT excerpt, user_notes FROM material_sources WHERE id = ? AND project_id = ?')
+      for (const raw of input.evidenceSourceIds) {
+        const sourceId = String(raw ?? '').trim()
+        if (!sourceId || known.has(sourceId)) continue
+        const row = this.row(read.get(sourceId, projectId))
+        if (!row) throw new AppError('NOT_FOUND', '引用的资料卡不存在，请重新选择。', { recoverable: true })
+        known.add(sourceId)
+        next.evidenceRefs.push({ sourceId, excerpt: String(row.excerpt || row.user_notes || '').slice(0, 2_000) })
+      }
+    }
+    assertCanonicalEvents([next])
+    const timestamp = this.now().toISOString()
+    let mirror!: WorkspaceMirrorPlan
+    try {
+      this.transaction(() => {
+        this.database.prepare(`UPDATE canonical_events SET time_ref = ?, location_text = ?, event_text = ?, result_text = ?,
+          event_signature = ?, slot_signature = ? WHERE project_id = ? AND id = ?`)
+          .run(next.time, next.location, next.event, next.result ?? null, storyEventSignature(next), canonicalEventSlotSignature(next), projectId, id)
+        this.database.prepare('DELETE FROM canonical_event_characters WHERE event_id = ?').run(id)
+        const character = this.database.prepare('INSERT INTO canonical_event_characters (event_id, ordinal, name, normalized_name) VALUES (?, ?, ?, ?)')
+        next.characters.forEach((name, ordinal) => character.run(id, ordinal, name, normalizeStoryText(name)))
+        this.database.prepare('DELETE FROM canonical_event_evidence_refs WHERE event_id = ?').run(id)
+        const evidence = this.database.prepare('INSERT INTO canonical_event_evidence_refs (event_id, ordinal, source_id, excerpt) VALUES (?, ?, ?, ?)')
+        next.evidenceRefs.forEach((item, ordinal) => evidence.run(id, ordinal, item.sourceId, item.excerpt))
+        mirror = this.prepareCanonicalEventsMirror(projectId, timestamp)
+      }, 'write')
+    } catch (error) {
+      if (String((error as Error).message).includes('UNIQUE constraint failed')) {
+        throw new AppError('CONFLICT', '相同事件候选已经存在，请核对后使用已有记录。', { recoverable: true })
+      }
+      throw error
+    }
+    return { event: this.canonicalEventRecord(this.row(this.database.prepare('SELECT * FROM canonical_events WHERE project_id = ? AND id = ?').get(projectId, id))!), mirror }
   }
 
   approveCanonicalEvent(id: string): WorkspaceCanonicalEventWriteResult {
@@ -6649,31 +7506,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     const content = String(row.content_json)
     const contentHash = String(row.content_hash)
     assertOutlinePlanningStateDocument(content, contentHash)
-    this.assertChapterEventOutputOrigins(content)
     return { content, contentHash, revision: Number(row.revision), updatedAt: String(row.updated_at) }
-  }
-
-  private assertChapterEventOutputOrigins(content: string): void {
-    const outputs = JSON.parse(content).chapterEventOutputs as ChapterEventOutput[] | undefined
-    if (!outputs?.length) return
-    const invalid = this.database.prepare(`SELECT 1 FROM json_each(?) receipt
-      WHERE NOT EXISTS (
-        SELECT 1 FROM canonical_event_versions v
-        JOIN canonical_event_version_seals seal ON seal.version_id=v.id
-        JOIN canonical_event_version_sources source ON source.version_id=v.id
-        JOIN outline_versions ov ON ov.id=source.source_revision
-        JOIN outline_nodes node ON node.id=ov.outline_node_id
-        WHERE v.id=json_extract(receipt.value,'$.eventVersionId') AND v.event_id=json_extract(receipt.value,'$.eventId')
-          AND v.project_id=? AND node.project_id=v.project_id AND node.legacy_key='chapter-'||json_extract(receipt.value,'$.chapterId')
-          AND json_extract(v.payload_json,'$.status')='approved' AND json_extract(v.payload_json,'$.granularity')='chapter-detail'
-          AND source.source_kind='chapter-outline' AND source.source_id=node.id AND source.relation='derived-from'
-          AND (json_extract(receipt.value,'$.replacesVersionId') IS NULL OR EXISTS (
-            SELECT 1 FROM canonical_event_version_sources replaced
-            WHERE replaced.version_id=v.id AND replaced.relation='supersedes' AND replaced.source_kind='event'
-              AND replaced.source_id=v.event_id AND replaced.source_revision=json_extract(receipt.value,'$.replacesVersionId')
-          ))
-      ) LIMIT 1`).get(JSON.stringify(outputs.flatMap(o => chapterEventOutputItems(o).map(e => ({ chapterId: o.chapterId, ...e })))), String(this.projectRow()!.id))
-    if (invalid) throw this.integrityError('章纲输出事件的来源记录不一致，已停止读取。')
   }
 
   replaceOutlinePlanningState(expectedContentHash: string, content: string, contentHash: string): WorkspaceOutlinePlanningStateWriteResult {
@@ -6683,12 +7516,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     const projectId = String(this.projectRow()!.id)
     const current = this.outlinePlanningState()
     if (current.contentHash !== expectedContentHash) throw new AppError('CONFLICT', '谋篇工作流已被其他操作更新，请重新读取后再试。', { recoverable: true })
-    assertSkeletonHistoryAppend(JSON.parse(current.content).formalSkeleton ?? [], JSON.parse(content).formalSkeleton ?? [])
-    assertChapterEventOutputsAppend(JSON.parse(current.content).chapterEventOutputs ?? [], JSON.parse(content).chapterEventOutputs ?? [])
     assertUpstreamReviewAppend(JSON.parse(current.content).upstreamReviewDecisions ?? [], JSON.parse(content).upstreamReviewDecisions ?? [])
-    if (JSON.stringify(JSON.parse(current.content).chapterEventOutputs ?? []) !== JSON.stringify(JSON.parse(content).chapterEventOutputs ?? [])) {
-      throw this.integrityError('章纲输出事件只能通过联合采用追加。')
-    }
     if (current.contentHash === contentHash) return { document: current, mirror: null }
     const timestamp = this.now().toISOString()
     let mirror!: WorkspaceMirrorPlan
@@ -6867,74 +7695,284 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return { relativePath: String(row.relative_path), contentHash: String(row.content_hash), status: String(row.status) as WorkspaceMirrorStatus }
   }
 
-  promoteIdeaToWorldRule(ideaId: string, expectedUpdatedAt: string): WorkspaceIdeaPromotionResult {
+  chapterLedgerPlan(legacyChapterId: number): WorkspaceChapterLedgerPlanRecord[] {
     this.assertFormal()
-    assertBoundedIdentifier(ideaId, '灵感 ID')
-    assertBoundedText(expectedUpdatedAt, '灵感版本', 80)
     const projectId = String(this.projectRow()?.id ?? '')
-    const current = this.row(this.database.prepare('SELECT * FROM ideas WHERE id = ? AND project_id = ?').get(ideaId, projectId))
-    if (!current) throw new AppError('NOT_FOUND', '要提升的灵感不存在。', { recoverable: true })
-    if (String(current.updated_at) !== expectedUpdatedAt) throw new AppError('CONFLICT', '灵感在提升前已经变化，请重新打开后确认。', { recoverable: true })
-    if (current.promoted_to_id) {
-      if (current.promoted_to_type !== 'world_rule') throw new AppError('CONFLICT', '这条灵感已提升为梗概，不能再次提升为世界设定。', { recoverable: true })
-      const entity = this.row(this.database.prepare('SELECT * FROM entities WHERE id = ? AND project_id = ?').get(String(current.promoted_to_id), projectId))
-      if (!entity) throw this.integrityError('灵感记录指向的正式设定不存在。')
-      return { idea: this.ideaRecord(current), entity: this.entityRecord(entity), mirrors: [] }
-    }
-    const normalizedName = normalizeCharacterName(String(current.title))
-    const duplicate = this.row(this.database.prepare("SELECT id FROM entities WHERE project_id = ? AND entity_type = 'world_rule' AND normalized_name = ?").get(projectId, normalizedName))
-    if (duplicate) throw new AppError('CONFLICT', '已经存在同名世界设定，请先调整灵感标题，避免覆盖正式内容。', { recoverable: true })
-    const timestamp = this.now().toISOString()
-    const entityId = this.id()
-    const profileJson = JSON.stringify({ statement: String(current.content), sourceType: 'idea', sourceIdeaId: ideaId })
-    let mirrors: WorkspaceMirrorPlan[] = []
-    this.transaction(() => {
-      this.database.prepare(`
-        INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, profile_json, status, created_at, updated_at)
-        VALUES (?, ?, 'world_rule', ?, ?, ?, 'approved', ?, ?)
-      `).run(entityId, projectId, String(current.title), normalizedName, profileJson, timestamp, timestamp)
-      this.database.prepare(`
-        UPDATE ideas SET status = 'approved', promoted_to_type = 'world_rule', promoted_to_id = ?, updated_at = ?
-        WHERE id = ? AND project_id = ?
-      `).run(entityId, timestamp, ideaId, projectId)
-      mirrors = [this.prepareIdeasMirror(projectId, timestamp), this.prepareStoryEntitiesMirror(projectId, timestamp)]
-    }, 'write')
-    return {
-      idea: this.ideaRecord(this.row(this.database.prepare('SELECT * FROM ideas WHERE id = ?').get(ideaId))!),
-      entity: this.entityRecord(this.row(this.database.prepare('SELECT * FROM entities WHERE id = ?').get(entityId))!),
-      mirrors
-    }
+    const chapter = this.chapterRowByLegacyId(projectId, legacyChapterId)
+    if (!chapter) return []
+    return this.rows(this.database.prepare(`
+      SELECT plans.*, entities.canonical_name AS resource_name FROM chapter_ledger_plans plans
+      JOIN entities ON entities.id = plans.resource_entity_id
+      WHERE plans.project_id = ? AND plans.chapter_id = ?
+      ORDER BY plans.ordinal, plans.id
+    `).all(projectId, chapter)).map((row) => this.chapterLedgerPlanRecord(row))
   }
 
-  promoteIdeaToSummary(ideaId: string, expectedUpdatedAt: string): { idea: WorkspaceIdeaRecord; outline: WorkspaceOutlineRecord; mirrors: WorkspaceMirrorPlan[] } {
+  replaceChapterLedgerPlan(legacyChapterId: number, entries: WorkspaceChapterLedgerPlanInput[]): WorkspaceChapterLedgerPlanRecord[] {
     this.assertFormal()
-    assertBoundedIdentifier(ideaId, '灵感 ID')
-    assertBoundedText(expectedUpdatedAt, '灵感版本', 80)
-    return this.manuscriptTransaction({ name: 'promoteIdeaToSummary', args: [ideaId, expectedUpdatedAt] }, () => {
-      const projectId = String(this.projectRow()!.id)
-      const current = this.listIdeas().find((idea) => idea.id === ideaId)
-      if (!current) throw new AppError('NOT_FOUND', '要提升的灵感不存在。', { recoverable: true })
-      if (current.updatedAt !== expectedUpdatedAt || current.status === 'archived') throw new AppError('CONFLICT', '灵感已改变或已归档，请重新打开后确认。', { recoverable: true })
-      if (current.promotedToId) {
-        if (current.promotedToType !== 'summary') throw new AppError('CONFLICT', '这条灵感已经提升为世界设定。', { recoverable: true })
-        const outline = this.formalOutlines().find((item) => item.legacyKey === 'total')
-        if (!outline) throw this.integrityError('灵感指向的正式梗概不存在。')
-        return { idea: current, outline, mirrors: [] }
+    if (!Array.isArray(entries) || entries.length > 200) throw new AppError('VALIDATION_ERROR', '章纲资源定额数量无效。', { recoverable: true })
+    const projectId = String(this.projectRow()?.id ?? '')
+    const chapter = this.chapterRowByLegacyId(projectId, legacyChapterId)
+    if (!chapter) throw new AppError('NOT_FOUND', '要写账目的章节不存在。', { recoverable: true })
+    const normalized = entries.map((entry, ordinal) => {
+      assertBoundedIdentifier(entry.resourceEntityId, '资源资料 ID')
+      if (!Number.isSafeInteger(entry.delta) || entry.delta === 0) {
+        throw new AppError('VALIDATION_ERROR', '章纲资源变化必须是非零整数。', { recoverable: true })
       }
-      if (this.row(this.database.prepare("SELECT id FROM outline_nodes WHERE project_id = ? AND legacy_key = 'total'").get(projectId))) {
-        throw new AppError('CONFLICT', '本书已有总纲/梗概，未覆盖。请在谋篇中编辑已有内容。', { recoverable: true })
-      }
-      const result = this.writeFormalOutlineInTransaction({
-        legacyKey: 'total', nodeType: 'summary', seq: 1, title: current.title, content: current.content,
-        planning: { metadataJson: JSON.stringify({ sourceType: 'idea', sourceIdeaId: current.id, sourceUpdatedAt: current.updatedAt }) }
-      })
-      const node = this.row(this.database.prepare("SELECT id FROM outline_nodes WHERE project_id = ? AND legacy_key = 'total'").get(projectId))!
-      const timestamp = this.now().toISOString()
-      this.database.prepare("UPDATE ideas SET status = 'approved', promoted_to_type = 'summary', promoted_to_id = ?, updated_at = ? WHERE id = ? AND project_id = ?")
-        .run(String(node.id), timestamp, ideaId, projectId)
-      return { idea: this.listIdeas().find((idea) => idea.id === ideaId)!, outline: result.outline,
-        mirrors: [result.mirror, this.prepareIdeasMirror(projectId, timestamp)] }
+      const resource = this.row(this.database.prepare("SELECT canonical_name FROM entities WHERE id = ? AND project_id = ? AND entity_type = 'item'").get(entry.resourceEntityId, projectId))
+      if (!resource) throw new AppError('VALIDATION_ERROR', '章纲只能引用当前作品的物品资料。', { recoverable: true })
+      const note = (entry.note ?? '').trim()
+      assertBoundedText(note, '章纲记账说明', 2_000)
+      return { resourceEntityId: entry.resourceEntityId, delta: entry.delta, note, ordinal }
     })
+    if (new Set(normalized.map((item) => item.resourceEntityId)).size !== normalized.length) {
+      throw new AppError('VALIDATION_ERROR', '同一章纲里同一物品只能出现一次；先合并正负再保存。', { recoverable: true })
+    }
+    const timestamp = this.now().toISOString()
+    this.transaction(() => {
+      this.database.prepare('DELETE FROM chapter_ledger_plans WHERE project_id = ? AND chapter_id = ?').run(projectId, chapter)
+      const insert = this.database.prepare(`
+        INSERT INTO chapter_ledger_plans (id, project_id, chapter_id, resource_entity_id, delta, note, ordinal, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const entry of normalized) insert.run(this.id(), projectId, chapter, entry.resourceEntityId, entry.delta, entry.note, entry.ordinal, timestamp, timestamp)
+    }, 'write')
+    return this.chapterLedgerPlan(legacyChapterId)
+  }
+
+  /** 章纲确认即记账：按计划覆盖该章账目，并重算全部余额派生列。 */
+  materializeChapterLedger(legacyChapterId: number): WorkspaceMirrorPlan | null {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    const chapter = this.chapterRowByLegacyId(projectId, legacyChapterId)
+    if (!chapter) return null
+    const plans = this.rows(this.database.prepare('SELECT * FROM chapter_ledger_plans WHERE project_id = ? AND chapter_id = ? ORDER BY ordinal, id').all(projectId, chapter))
+    const timestamp = this.now().toISOString()
+    let mirror!: WorkspaceMirrorPlan
+    this.transaction(() => {
+      this.database.prepare("DELETE FROM resource_ledger WHERE project_id = ? AND chapter_id = ? AND source = 'chapter_outline'").run(projectId, chapter)
+      if (plans.length) {
+        const insert = this.database.prepare(`
+          INSERT INTO resource_ledger (id, project_id, resource_entity_id, event_id, delta, resulting_quantity, fact_id, note, operation_key, created_at, chapter_id, source)
+          VALUES (?, ?, ?, NULL, ?, 0, NULL, ?, ?, ?, ?, 'chapter_outline')
+        `)
+        for (const plan of plans) {
+          insert.run(this.id(), projectId, String(plan.resource_entity_id), Number(plan.delta), String(plan.note), `chapter-ledger:${chapter}:${String(plan.resource_entity_id)}`, timestamp, chapter)
+        }
+      }
+      this.recomputeLedgerQuantities(projectId)
+      mirror = this.prepareResourceLedgerMirror(projectId, timestamp)
+    }, 'write')
+    return mirror
+  }
+
+  private chapterRowByLegacyId(projectId: string, legacyChapterId: number): string | null {
+    const row = this.row(this.database.prepare('SELECT id FROM chapters WHERE project_id = ? AND legacy_chapter_id = ?').get(projectId, legacyChapterId))
+    return row ? String(row.id) : null
+  }
+
+  private recomputeLedgerQuantities(projectId: string): void {
+    this.database.prepare(`
+      WITH ordered AS (
+        SELECT ledger.id AS id,
+          SUM(ledger.delta) OVER (
+            PARTITION BY ledger.resource_entity_id
+            ORDER BY COALESCE((SELECT seq FROM chapters WHERE chapters.id = ledger.chapter_id), 0), ledger.created_at, ledger.id
+          ) AS running
+        FROM resource_ledger ledger WHERE ledger.project_id = ?
+      )
+      UPDATE resource_ledger SET resulting_quantity = (SELECT running FROM ordered WHERE ordered.id = resource_ledger.id)
+      WHERE project_id = ?
+    `).run(projectId, projectId)
+  }
+
+  private chapterLedgerPlanRecord(row: Record<string, unknown>): WorkspaceChapterLedgerPlanRecord {
+    return {
+      id: String(row.id),
+      chapterId: String(row.chapter_id),
+      resourceEntityId: String(row.resource_entity_id),
+      resourceName: String(row.resource_name ?? ''),
+      delta: Number(row.delta),
+      note: String(row.note),
+      ordinal: Number(row.ordinal)
+    }
+  }
+  /** 该章已经落账的章纲账目：重新确认时用来区分「旧定额」与「新定额」。 */
+  chapterMaterializedLedger(legacyChapterId: number): Array<{ resourceEntityId: string; resourceName: string; delta: number }> {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    const chapter = this.chapterRowByLegacyId(projectId, legacyChapterId)
+    if (!chapter) return []
+    return this.rows(this.database.prepare(`
+      SELECT ledger.resource_entity_id AS resource_entity_id, entities.canonical_name AS resource_name, ledger.delta AS delta
+      FROM resource_ledger ledger
+      JOIN entities ON entities.id = ledger.resource_entity_id
+      WHERE ledger.project_id = ? AND ledger.chapter_id = ? AND ledger.source = 'chapter_outline'
+      ORDER BY ledger.created_at, ledger.id
+    `).all(projectId, chapter)).map((row) => ({
+      resourceEntityId: String(row.resource_entity_id),
+      resourceName: String(row.resource_name ?? ''),
+      delta: Number(row.delta)
+    }))
+  }
+
+  /**
+   * 登记一次「章纲定额变更导致的正文修订」。
+   *
+   * 同一章出现新的定额时，旧的待处理项保留为 `superseded`（历史不丢），
+   * 同一 (章、定额指纹、基线正文版本) 只保留一条记录，因此重复确认不会重复修订。
+   */
+  recordChapterLedgerRevision(input: WorkspaceChapterLedgerRevisionInput): WorkspaceChapterLedgerRevisionRecord {
+    this.assertFormal()
+    assertBoundedIdentifier(input.id, '修订记录 ID')
+    assertBoundedIdentifier(input.baseBodyVersionId, '修订基线正文版本 ID')
+    if (!isSha256(input.planFingerprint)) throw new AppError('VALIDATION_ERROR', '章纲定额指纹无效。', { recoverable: true })
+    if (input.outlineFingerprint !== undefined && input.outlineFingerprint !== null && !isSha256(input.outlineFingerprint)) {
+      throw new AppError('VALIDATION_ERROR', '章纲版本指纹无效。', { recoverable: true })
+    }
+    if (input.outlineHash !== undefined && input.outlineHash !== null) assertBoundedText(input.outlineHash, '章纲内容哈希', 200)
+    const reason = (input.reason ?? '').trim()
+    assertBoundedText(reason, '修订说明', 4_000)
+    const conflictsJson = JSON.stringify(input.conflicts)
+    assertJsonText(conflictsJson, 200_000, '修订冲突清单')
+    const projectId = String(this.projectRow()?.id ?? '')
+    const chapter = this.chapterRowByLegacyId(projectId, input.legacyChapterId)
+    if (!chapter) throw new AppError('NOT_FOUND', '要修订的章节不存在。', { recoverable: true })
+    const base = this.row(this.database.prepare('SELECT id FROM body_versions WHERE id = ? AND chapter_id = ?').get(input.baseBodyVersionId, chapter))
+    if (!base) throw new AppError('NOT_FOUND', '修订基线正文版本不属于该章节。', { recoverable: true })
+    const timestamp = this.now().toISOString()
+    this.transaction(() => {
+      this.database.prepare(`
+        UPDATE chapter_ledger_revisions SET status = 'superseded', updated_at = ?
+        WHERE project_id = ? AND chapter_id = ? AND status = 'pending' AND plan_fingerprint <> ?
+      `).run(timestamp, projectId, chapter, input.planFingerprint)
+      this.database.prepare(`
+        INSERT INTO chapter_ledger_revisions
+          (id, project_id, chapter_id, status, plan_fingerprint, outline_fingerprint, outline_hash,
+           base_body_version_id, resulting_body_version_id, source_task_run_id, source_artifact_id,
+           reason, conflicts_json, created_at, updated_at)
+        VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)
+        ON CONFLICT(project_id, chapter_id, plan_fingerprint, base_body_version_id) DO UPDATE SET
+          outline_fingerprint = excluded.outline_fingerprint,
+          outline_hash = excluded.outline_hash,
+          reason = excluded.reason,
+          conflicts_json = excluded.conflicts_json,
+          updated_at = excluded.updated_at
+        WHERE chapter_ledger_revisions.status = 'pending'
+      `).run(
+        input.id, projectId, chapter, input.planFingerprint, input.outlineFingerprint ?? null, input.outlineHash ?? null,
+        input.baseBodyVersionId, reason, conflictsJson, timestamp, timestamp
+      )
+    }, 'write')
+    const record = this.rows(this.database.prepare(`
+      SELECT revisions.*, chapters.legacy_chapter_id AS legacy_chapter_id FROM chapter_ledger_revisions revisions
+      JOIN chapters ON chapters.id = revisions.chapter_id
+      WHERE revisions.project_id = ? AND revisions.chapter_id = ? AND revisions.plan_fingerprint = ? AND revisions.base_body_version_id = ?
+    `).all(projectId, chapter, input.planFingerprint, input.baseBodyVersionId))[0]
+    if (!record) throw this.integrityError('章纲修订记录没有写入。')
+    return this.chapterLedgerRevisionRecord(record)
+  }
+
+  /**
+   * 结算一条修订记录：应用后必须留下新正文版本与 AI 任务/候选引用，降级时只记录原因。
+   * 正文本身仍走既有 append-only 事务，这里不写 body_versions。
+   */
+  resolveChapterLedgerRevision(input: WorkspaceChapterLedgerRevisionResolution): WorkspaceChapterLedgerRevisionRecord {
+    this.assertFormal()
+    assertBoundedIdentifier(input.id, '修订记录 ID')
+    const projectId = String(this.projectRow()?.id ?? '')
+    const existing = this.row(this.database.prepare('SELECT * FROM chapter_ledger_revisions WHERE id = ? AND project_id = ?').get(input.id, projectId))
+    if (!existing) throw new AppError('NOT_FOUND', '要结算的章纲修订记录不存在。', { recoverable: true })
+    const currentStatus = String(existing.status)
+    const reason = (input.reason ?? String(existing.reason)).trim()
+    assertBoundedText(reason, '修订说明', 4_000)
+    const timestamp = this.now().toISOString()
+    if (input.status === 'applied') {
+      if (!input.resultingBodyVersionId || !input.sourceTaskRunId || !input.sourceArtifactId) {
+        throw new AppError('VALIDATION_ERROR', '应用修订必须同时记录正文版本与 AI 任务/候选。', { recoverable: true })
+      }
+      assertBoundedIdentifier(input.resultingBodyVersionId, '修订后正文版本 ID')
+      assertBoundedIdentifier(input.sourceTaskRunId, 'AI 任务 ID')
+      assertBoundedIdentifier(input.sourceArtifactId, 'AI 候选 ID')
+      const result = this.row(this.database.prepare('SELECT id, content_hash FROM body_versions WHERE id = ? AND chapter_id = ?').get(input.resultingBodyVersionId, String(existing.chapter_id)))
+      if (!result) throw new AppError('VALIDATION_ERROR', '修订后的正文版本不属于该章节。', { recoverable: true })
+      if (currentStatus === 'applied') {
+        if (String(existing.resulting_body_version_id) !== input.resultingBodyVersionId
+          || String(existing.source_task_run_id) !== input.sourceTaskRunId
+          || String(existing.source_artifact_id) !== input.sourceArtifactId) {
+          throw new AppError('CONFLICT', '这条章纲修订已经以另一份结果结算。', { recoverable: true })
+        }
+        return this.chapterLedgerRevisionRecord(this.row(this.database.prepare(`
+          SELECT revisions.*, chapters.legacy_chapter_id AS legacy_chapter_id FROM chapter_ledger_revisions revisions
+          JOIN chapters ON chapters.id = revisions.chapter_id WHERE revisions.id = ?
+        `).get(input.id))!)
+      }
+      if (currentStatus !== 'pending') throw new AppError('CONFLICT', '只有待处理的章纲修订可以结算。', { recoverable: true })
+      this.transaction(() => {
+        this.database.prepare(`
+          UPDATE chapter_ledger_revisions SET status = 'applied', resulting_body_version_id = ?, source_task_run_id = ?,
+            source_artifact_id = ?, reason = ?, updated_at = ? WHERE id = ? AND project_id = ?
+        `).run(input.resultingBodyVersionId!, input.sourceTaskRunId!, input.sourceArtifactId!, reason, timestamp, input.id, projectId)
+      }, 'write')
+    } else {
+      if (currentStatus !== 'pending') {
+        if (currentStatus === input.status && reason === String(existing.reason)) {
+          return this.chapterLedgerRevisionRecord(this.row(this.database.prepare(`
+            SELECT revisions.*, chapters.legacy_chapter_id AS legacy_chapter_id FROM chapter_ledger_revisions revisions
+            JOIN chapters ON chapters.id = revisions.chapter_id WHERE revisions.id = ?
+          `).get(input.id))!)
+        }
+        throw new AppError('CONFLICT', '只有待处理的章纲修订可以改状态。', { recoverable: true })
+      }
+      this.transaction(() => {
+        this.database.prepare('UPDATE chapter_ledger_revisions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND project_id = ?')
+          .run(input.status, reason, timestamp, input.id, projectId)
+      }, 'write')
+    }
+    return this.chapterLedgerRevisionRecord(this.row(this.database.prepare(`
+      SELECT revisions.*, chapters.legacy_chapter_id AS legacy_chapter_id FROM chapter_ledger_revisions revisions
+      JOIN chapters ON chapters.id = revisions.chapter_id WHERE revisions.id = ?
+    `).get(input.id))!)
+  }
+
+  chapterLedgerRevisions(filter: { status?: WorkspaceChapterLedgerRevisionStatus; legacyChapterId?: number } = {}): WorkspaceChapterLedgerRevisionRecord[] {
+    this.assertFormal()
+    const projectId = String(this.projectRow()?.id ?? '')
+    return this.rows(this.database.prepare(`
+      SELECT revisions.*, chapters.legacy_chapter_id AS legacy_chapter_id FROM chapter_ledger_revisions revisions
+      JOIN chapters ON chapters.id = revisions.chapter_id
+      WHERE revisions.project_id = ?
+        AND (? IS NULL OR revisions.status = ?)
+        AND (? IS NULL OR chapters.legacy_chapter_id = ?)
+      ORDER BY chapters.seq, revisions.created_at DESC, revisions.id
+    `).all(projectId, filter.status ?? null, filter.status ?? null, filter.legacyChapterId ?? null, filter.legacyChapterId ?? null))
+      .map((row) => this.chapterLedgerRevisionRecord(row))
+  }
+
+  private chapterLedgerRevisionRecord(row: Record<string, unknown>): WorkspaceChapterLedgerRevisionRecord {
+    let conflicts: unknown = []
+    try { conflicts = JSON.parse(String(row.conflicts_json)) } catch { throw this.integrityError('章纲修订记录包含无法解析的冲突清单。') }
+    if (!Array.isArray(conflicts)) throw this.integrityError('章纲修订记录的冲突清单不是列表。')
+    const status = String(row.status) as WorkspaceChapterLedgerRevisionStatus
+    if (!['pending', 'applied', 'superseded'].includes(status)) throw this.integrityError('章纲修订记录包含未知状态。')
+    const legacyChapterId = Number(row.legacy_chapter_id)
+    if (!Number.isSafeInteger(legacyChapterId) || legacyChapterId < 1) throw this.integrityError('章纲修订记录缺少所属章节。')
+    return {
+      id: String(row.id),
+      legacyChapterId,
+      status,
+      planFingerprint: String(row.plan_fingerprint),
+      outlineFingerprint: row.outline_fingerprint === null || row.outline_fingerprint === undefined ? null : String(row.outline_fingerprint),
+      outlineHash: row.outline_hash === null || row.outline_hash === undefined ? null : String(row.outline_hash),
+      baseBodyVersionId: String(row.base_body_version_id),
+      resultingBodyVersionId: row.resulting_body_version_id === null || row.resulting_body_version_id === undefined ? null : String(row.resulting_body_version_id),
+      sourceTaskRunId: row.source_task_run_id === null || row.source_task_run_id === undefined ? null : String(row.source_task_run_id),
+      sourceArtifactId: row.source_artifact_id === null || row.source_artifact_id === undefined ? null : String(row.source_artifact_id),
+      reason: String(row.reason ?? ''),
+      conflicts: conflicts as WorkspaceChapterLedgerRevisionRecord['conflicts'],
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at)
+    }
   }
 
   resourceLedger(resourceEntityId?: string): WorkspaceResourceLedgerView {
@@ -6965,6 +8003,309 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       ORDER BY ledger.created_at DESC, ledger.id DESC
     `).all(projectId, resourceEntityId ?? null, resourceEntityId ?? null)).map((row) => this.resourceLedgerRecord(row))
     return { balances: balanceRows, entries: entryRows }
+  }
+
+  /**
+   * 「截至第 N 章」综合面板的唯一只读投影。
+   *
+   * 时点语义：对象只有在书里第一次出现（事件引用、章纲定额、人物事实快照）不晚于截至章节时才出现；
+   * 人物状态取该时点最后一条快照；物品余额只累计该时点之前的账目。
+   * 可见性：世界书 description 是 public；authorNotes 与关系备注是 author，只在界面显示。
+   */
+  chapterPanelSnapshot(throughPosition: number | null): WorkspaceChapterPanelSnapshotView {
+    this.assertFormal()
+    if (throughPosition !== null && (!Number.isSafeInteger(throughPosition) || throughPosition < 1)) {
+      throw new AppError('VALIDATION_ERROR', '面板截至章节无效。', { recoverable: true })
+    }
+    const projectId = String(this.projectRow()?.id ?? '')
+    const positionByLegacyId = new Map<number, number>()
+    for (const row of this.rows(this.database.prepare(
+      "SELECT legacy_chapter_id, seq FROM chapters WHERE project_id = ? AND status <> 'archived'"
+    ).all(projectId))) {
+      positionByLegacyId.set(Number(row.legacy_chapter_id), Number(row.seq))
+    }
+    /** 只保留截至章节（含）之前的记录；null 表示全书范围。 */
+    const inRange = (position: number | null): boolean =>
+      position !== null && (throughPosition === null || position <= throughPosition)
+    const firstPosition = new Map<string, number>()
+    const lastPosition = new Map<string, number>()
+    const notePosition = (entityId: string, position: number | null): void => {
+      if (position === null) return
+      const first = firstPosition.get(entityId)
+      firstPosition.set(entityId, first === undefined ? position : Math.min(first, position))
+      const last = lastPosition.get(entityId)
+      lastPosition.set(entityId, last === undefined ? position : Math.max(last, position))
+    }
+
+    const positionByOutlineNode = new Map<string, number>()
+    for (const row of this.rows(this.database.prepare('SELECT id, legacy_key FROM outline_nodes WHERE project_id = ?').all(projectId))) {
+      const match = /^chapter-([1-9]\d*)$/.exec(String(row.legacy_key ?? ''))
+      if (!match) continue
+      const position = positionByLegacyId.get(Number(match[1]))
+      if (position !== undefined) positionByOutlineNode.set(String(row.id), position)
+    }
+    const positionByEvent = new Map<string, number>()
+    try {
+      if (this.formalOutlinePlanningStateReady()) {
+        const content = JSON.parse(this.outlinePlanningState().content) as { eventChapterPlacements?: unknown }
+        const placements = Array.isArray(content.eventChapterPlacements) ? content.eventChapterPlacements : []
+        for (const raw of placements) {
+          if (!raw || typeof raw !== 'object') continue
+          const placement = raw as { chapterId?: unknown; eventId?: unknown }
+          const eventId = String(placement.eventId ?? '').trim()
+          const position = positionByLegacyId.get(Number(placement.chapterId))
+          if (!eventId || position === undefined) continue
+          const previous = positionByEvent.get(eventId)
+          positionByEvent.set(eventId, previous === undefined ? position : Math.min(previous, position))
+        }
+      }
+    } catch { /* 规划文档缺失或未就绪时按「事件还没有定位章节」处理，不猜章节。 */ }
+
+    const refsByEvent = new Map<string, Array<{ slot: string; entityId: string }>>()
+    const refFirstPosition = new Map<string, number>()
+    for (const row of this.rows(this.database.prepare(
+      'SELECT owner_type, owner_id, slot, entity_id FROM entity_refs WHERE project_id = ?'
+    ).all(projectId))) {
+      const ownerType = String(row.owner_type)
+      const ownerId = String(row.owner_id)
+      const entityId = String(row.entity_id)
+      const slot = String(row.slot)
+      if (ownerType === 'event') {
+        refsByEvent.set(ownerId, [...(refsByEvent.get(ownerId) ?? []), { slot, entityId }])
+      }
+      const position = ownerType === 'event'
+        ? positionByEvent.get(ownerId) ?? null
+        : positionByOutlineNode.get(ownerId) ?? null
+      if (position === null) continue
+      const previous = refFirstPosition.get(entityId)
+      refFirstPosition.set(entityId, previous === undefined ? position : Math.min(previous, position))
+    }
+    for (const [entityId, position] of refFirstPosition) notePosition(entityId, position)
+
+    const planRows = this.rows(this.database.prepare(`
+      SELECT plans.chapter_id AS chapter_id, plans.resource_entity_id AS resource_entity_id, plans.delta AS delta,
+        chapters.legacy_chapter_id AS legacy_chapter_id
+      FROM chapter_ledger_plans plans
+      JOIN chapters ON chapters.id = plans.chapter_id
+      WHERE plans.project_id = ? AND chapters.status <> 'archived'
+      ORDER BY chapters.seq, plans.ordinal, plans.id
+    `).all(projectId))
+    const ledgerRows = this.rows(this.database.prepare(`
+      SELECT ledger.id AS id, ledger.chapter_id AS chapter_id, ledger.resource_entity_id AS resource_entity_id,
+        ledger.delta AS delta, ledger.note AS note, ledger.source AS source,
+        chapters.legacy_chapter_id AS legacy_chapter_id, chapters.seq AS seq
+      FROM resource_ledger ledger
+      LEFT JOIN chapters ON chapters.id = ledger.chapter_id
+      WHERE ledger.project_id = ? AND (ledger.chapter_id IS NULL OR chapters.status <> 'archived')
+      ORDER BY COALESCE(chapters.seq, 0), ledger.created_at, ledger.id
+    `).all(projectId))
+    for (const row of planRows) {
+      notePosition(String(row.resource_entity_id), positionByLegacyId.get(Number(row.legacy_chapter_id)) ?? null)
+    }
+    for (const row of ledgerRows) {
+      if (row.chapter_id === null || row.chapter_id === undefined) {
+        // 手工入口只允许登记开书期初余额，因此这类物品视为开书即有。
+        notePosition(String(row.resource_entity_id), 1)
+        continue
+      }
+      notePosition(String(row.resource_entity_id), positionByLegacyId.get(Number(row.legacy_chapter_id)) ?? null)
+    }
+
+    const snapshots = this.characterSnapshotHistory()
+    const latestSnapshot = new Map<string, WorkspaceCharacterSnapshotRecord>()
+    for (const snapshot of snapshots) {
+      const position = snapshot.throughChapterPosition
+      if (!Number.isSafeInteger(position) || position < 1) continue
+      notePosition(snapshot.characterId, position)
+      if (inRange(position)) latestSnapshot.set(snapshot.characterId, snapshot)
+    }
+
+    const entities = this.listEntities().filter((entity) => entity.status === 'approved')
+    const entityById = new Map(entities.map((entity) => [entity.id, entity]))
+    const visibleEntity = (entityId: string): boolean => {
+      if (throughPosition === null) return true
+      const first = firstPosition.get(entityId)
+      return first !== undefined && first <= throughPosition
+    }
+    const visibleIds = new Set(entities.filter((entity) => visibleEntity(entity.id)).map((entity) => entity.id))
+    const undatedCount = entities.filter((entity) => !firstPosition.has(entity.id)).length
+    const nameOf = (entityId: string): string => (entityById.get(entityId)?.canonicalName ?? '').trim() || '未命名对象'
+    const attributesOf = (json: string): Record<string, unknown> => {
+      try {
+        const parsed = JSON.parse(json) as unknown
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+      } catch { return {} }
+    }
+    const worldbookOf = (entity: WorkspaceEntityRecord) => {
+      try {
+        const book = readWorldbookProfile(JSON.parse(entity.profileJson))
+        return { description: book?.description ?? '', authorNotes: book?.authorNotes ?? '' }
+      } catch {
+        return { description: '', authorNotes: '' }
+      }
+    }
+    const entityRow = (entity: WorkspaceEntityRecord): WorkspaceChapterPanelEntityRecordView => {
+      const book = worldbookOf(entity)
+      return {
+        entityId: entity.id,
+        name: entity.canonicalName.trim() || '未命名对象',
+        nameStatus: entity.nameStatus,
+        kind: entity.kind,
+        firstPosition: firstPosition.get(entity.id) ?? null,
+        lastChangePosition: lastPosition.get(entity.id) ?? null,
+        description: book.description,
+        authorNotes: book.authorNotes
+      }
+    }
+
+    const abilityKinds = ['功法', '异能', '技能', '血脉']
+    const changesByResource = new Map<string, WorkspaceChapterPanelItemChange[]>()
+    const balanceByResource = new Map<string, number>()
+    for (const row of ledgerRows) {
+      const resourceId = String(row.resource_entity_id)
+      const position = row.chapter_id === null || row.chapter_id === undefined
+        ? null
+        : positionByLegacyId.get(Number(row.legacy_chapter_id)) ?? null
+      // 只有无章节的手工期初可视为开书即有；无法定位的章节账目不可当成期初。
+      if (row.chapter_id !== null && row.chapter_id !== undefined && (position === null || !inRange(position))) continue
+      const balance = (balanceByResource.get(resourceId) ?? 0) + Number(row.delta)
+      balanceByResource.set(resourceId, balance)
+      const source = String(row.source) === 'chapter_outline' ? 'chapter_outline' : 'manual'
+      changesByResource.set(resourceId, [...(changesByResource.get(resourceId) ?? []), {
+        chapterId: row.chapter_id === null || row.chapter_id === undefined ? null : Number(row.legacy_chapter_id),
+        chapterPosition: position,
+        delta: Number(row.delta),
+        balance,
+        note: String(row.note ?? ''),
+        source
+      }])
+    }
+    const materialized = new Set(ledgerRows.map((row) => `${String(row.chapter_id)}:${String(row.resource_entity_id)}`))
+    const plannedByResource = new Map<string, number>()
+    for (const row of planRows) {
+      const resourceId = String(row.resource_entity_id)
+      const position = positionByLegacyId.get(Number(row.legacy_chapter_id)) ?? null
+      if (!inRange(position)) continue
+      if (materialized.has(`${String(row.chapter_id)}:${resourceId}`)) continue
+      plannedByResource.set(resourceId, (plannedByResource.get(resourceId) ?? 0) + Number(row.delta))
+    }
+    const items: WorkspaceChapterPanelItemView[] = []
+    for (const entity of entities) {
+      if (entity.entityType !== 'item' || !visibleEntity(entity.id)) continue
+      const attributes = attributesOf(entity.attributesJson)
+      items.push({
+        entityId: entity.id,
+        name: entity.canonicalName.trim() || '未命名物品',
+        kind: entity.kind,
+        classification: abilityKinds.includes(entity.kind) ? 'ability' : 'item',
+        unit: typeof attributes.unit === 'string' ? attributes.unit.trim().slice(0, 20) : '',
+        stackable: attributes.stackable === true,
+        firstPosition: firstPosition.get(entity.id) ?? null,
+        balance: balanceByResource.get(entity.id) ?? 0,
+        plannedDelta: plannedByResource.get(entity.id) ?? 0,
+        changes: changesByResource.get(entity.id) ?? []
+      })
+    }
+
+    /** 人物在同章事件里被一并引用的能力对象，只取截至章节之前的引用。 */
+    const abilitiesByCharacter = new Map<string, string[]>()
+    for (const [eventId, refs] of refsByEvent) {
+      const position = positionByEvent.get(eventId)
+      if (position === undefined || !inRange(position)) continue
+      const abilityIds = refs
+        .filter((ref) => ref.slot === 'item')
+        .map((ref) => ref.entityId)
+        .filter((id) => {
+          const entity = entityById.get(id)
+          return entity !== undefined && entity.entityType === 'item'
+            && abilityKinds.includes(entity.kind) && visibleEntity(id)
+        })
+      if (!abilityIds.length) continue
+      for (const ref of refs) {
+        if (ref.slot !== 'character' || !visibleIds.has(ref.entityId)) continue
+        const current = abilitiesByCharacter.get(ref.entityId) ?? []
+        abilitiesByCharacter.set(ref.entityId, [...new Set([...current, ...abilityIds])])
+      }
+    }
+
+    const relations: WorkspaceChapterPanelRelation[] = this.listEntityRelations()
+      .filter((relation) => {
+        if (!visibleIds.has(relation.subjectEntityId) || !visibleIds.has(relation.objectEntityId)) return false
+        if (throughPosition === null) return true
+        // 关系本身无章节字段：只有截至章节的正文派生快照明确提及关系和对方，才能按时点展示。
+        const subjectEvidence = latestSnapshot.get(relation.subjectEntityId)?.relationships ?? []
+        const objectEvidence = latestSnapshot.get(relation.objectEntityId)?.relationships ?? []
+        const matches = (evidence: string[], otherName: string) => evidence.some((value) => value.includes(relation.predicate) && value.includes(otherName))
+        return matches(subjectEvidence, nameOf(relation.objectEntityId)) || matches(objectEvidence, nameOf(relation.subjectEntityId))
+      })
+      .map((relation) => ({
+        subjectEntityId: relation.subjectEntityId,
+        subjectName: nameOf(relation.subjectEntityId),
+        predicate: relation.predicate,
+        objectEntityId: relation.objectEntityId,
+        objectName: nameOf(relation.objectEntityId),
+        notes: relation.notes
+      }))
+
+    const characterRow = (
+      characterId: string,
+      entity: WorkspaceEntityRecord | null,
+      snapshot: WorkspaceCharacterSnapshotRecord | undefined
+    ): WorkspaceChapterPanelCharacter => {
+      const fields: WorkspaceChapterPanelField[] = []
+      if (snapshot?.location) fields.push({ label: '地点', value: snapshot.location, visibility: 'public' })
+      if (snapshot?.relationships?.length) fields.push({ label: '关系状态', value: snapshot.relationships.join('；'), visibility: 'public' })
+      if (snapshot?.knowledge?.length) fields.push({ label: '已知', value: snapshot.knowledge.join('；'), visibility: 'public' })
+      if (snapshot?.injury) fields.push({ label: '伤势', value: snapshot.injury, visibility: 'public' })
+      if (snapshot?.goal) fields.push({ label: '目标', value: snapshot.goal, visibility: 'public' })
+      if (snapshot?.vitality) fields.push({ label: '生死', value: snapshot.vitality === 'dead' ? '已死' : '存活', visibility: 'public' })
+      const abilities: WorkspaceChapterPanelField[] = []
+      if (snapshot?.power) abilities.push({ label: '实力/能力', value: snapshot.power, visibility: 'public' })
+      for (const abilityId of abilitiesByCharacter.get(characterId) ?? []) {
+        const ability = entityById.get(abilityId)
+        if (!ability) continue
+        abilities.push({ label: '能力', value: ability.canonicalName.trim() || '未命名能力', visibility: 'public' })
+      }
+      const possessions: WorkspaceChapterPanelField[] = snapshot?.possession
+        ? [{ label: '持有物', value: snapshot.possession, visibility: 'public' }]
+        : []
+      return {
+        characterId,
+        entityId: entity?.id ?? null,
+        name: (snapshot?.name ?? entity?.canonicalName ?? '').trim() || '未命名人物',
+        nameStatus: entity?.nameStatus ?? 'named',
+        chapterId: snapshot?.throughChapterId ?? null,
+        chapterPosition: snapshot?.throughChapterPosition ?? null,
+        present: snapshot?.present ?? false,
+        fields,
+        abilities,
+        possessions,
+        relations: relations.filter((relation) => relation.subjectEntityId === characterId || relation.objectEntityId === characterId)
+      }
+    }
+
+    const characters: WorkspaceChapterPanelCharacter[] = []
+    const described = new Set<string>()
+    for (const entity of entities) {
+      if (entity.entityType !== 'character' || !visibleEntity(entity.id)) continue
+      characters.push(characterRow(entity.id, entity, latestSnapshot.get(entity.id)))
+      described.add(entity.id)
+    }
+    for (const [characterId, snapshot] of latestSnapshot) {
+      if (described.has(characterId)) continue
+      characters.push(characterRow(characterId, entityById.get(characterId) ?? null, snapshot))
+    }
+
+    return {
+      version: 1,
+      cutoffPosition: throughPosition,
+      characters,
+      locations: entities.filter((entity) => entity.entityType === 'location' && visibleEntity(entity.id)).map(entityRow),
+      items,
+      organizations: entities.filter((entity) => entity.entityType === 'organization' && visibleEntity(entity.id)).map(entityRow),
+      relations,
+      undatedCount
+    }
   }
 
   appendResourceLedger(input: WorkspaceResourceLedgerInput): WorkspaceResourceLedgerWriteResult {
@@ -7002,6 +8343,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       const balance = this.resourceLedger(input.resourceEntityId).balances[0]
       return { entry: record, balance, mirror: null, idempotent: true }
     }
+    if (eventId || factId || input.delta < 0) {
+      throw new AppError('VALIDATION_ERROR', '手工入口只允许登记正数期初余额；事件变化由已确认章纲记账。', { recoverable: true })
+    }
+    if (this.database.prepare('SELECT 1 FROM resource_ledger WHERE project_id = ? AND resource_entity_id = ? LIMIT 1').get(projectId, input.resourceEntityId)) {
+      throw new AppError('CONFLICT', '该物品已有账目，不能再次登记期初余额；后续变化请在章纲中确认。', { recoverable: true })
+    }
     const previousQuantity = Number(this.database.prepare(`
       SELECT COALESCE(SUM(delta), 0) AS quantity FROM resource_ledger
       WHERE project_id = ? AND resource_entity_id = ?
@@ -7012,6 +8359,9 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     const timestamp = this.now().toISOString()
     let mirror!: WorkspaceMirrorPlan
     this.transaction(() => {
+      if (this.database.prepare('SELECT 1 FROM resource_ledger WHERE project_id = ? AND resource_entity_id = ? LIMIT 1').get(projectId, input.resourceEntityId)) {
+        throw new AppError('CONFLICT', '该物品已有期初余额，不能重复登记。', { recoverable: true })
+      }
       this.database.prepare(`
         INSERT INTO resource_ledger (id, project_id, resource_entity_id, event_id, delta, resulting_quantity, fact_id, note, operation_key, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -7511,6 +8861,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     this.assertOpen()
     const project = this.projectRow()
     if (!project) throw this.integrityError('作品数据库缺少项目记录。')
+    const projectId = String(project.id)
     const chapters = this.rows(this.database.prepare(`
       SELECT
         c.id, c.legacy_chapter_id, c.seq, c.title, c.status, c.current_body_version_id,
@@ -7522,7 +8873,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       LEFT JOIN mirror_entries m ON m.project_id = c.project_id AND m.source_type = 'chapter_markdown' AND m.source_id = c.id
       WHERE c.project_id = ?
       ORDER BY c.seq
-    `).all(String(project.id))).map((row) => ({
+    `).all(projectId)).map((row) => ({
       id: String(row.id),
       legacyChapterId: Number(row.legacy_chapter_id),
       position: Number(row.seq),
@@ -7535,10 +8886,21 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       mirrorStatus: String(row.mirror_status || ''),
       mirrorRelativePath: String(row.mirror_relative_path || '')
     }))
+    const outlineCount = Number(this.scalar(this.database.prepare(`
+      SELECT COUNT(*) AS value FROM outline_nodes WHERE project_id = ? AND status <> 'archived'
+    `).get(projectId), 'value'))
+    const completedShadowImport = this.row(this.database.prepare(`
+      SELECT source_fingerprint FROM shadow_imports
+      WHERE project_id = ? AND status = 'completed'
+      ORDER BY ended_at DESC
+      LIMIT 1
+    `).get(projectId))
     return {
       schemaVersion: Number(this.scalar(this.database.prepare('PRAGMA user_version').get(), 'user_version')),
       foreignKeys: Number(this.scalar(this.database.prepare('PRAGMA foreign_keys').get(), 'foreign_keys')) === 1,
       journalMode: String(this.scalar(this.database.prepare('PRAGMA journal_mode').get(), 'journal_mode')),
+      outlineCount,
+      completedShadowImportFingerprint: completedShadowImport ? String(completedShadowImport.source_fingerprint) : null,
       project: {
         id: String(project.id),
         name: String(project.name),
@@ -7703,24 +9065,14 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     }
   }
 
-  private characterAliasRecord(row: Record<string, unknown>): WorkspaceCharacterAliasRecord {
-    return {
-      characterId: String(row.character_id),
-      canonicalName: String(row.canonical_name),
-      alias: String(row.alias),
-      normalizedAlias: String(row.normalized_alias),
-      validFromChapterId: row.valid_from_chapter_id === null || row.valid_from_chapter_id === undefined ? null : Number(row.valid_from_chapter_id),
-      validToChapterId: row.valid_to_chapter_id === null || row.valid_to_chapter_id === undefined ? null : Number(row.valid_to_chapter_id),
-      createdAt: String(row.created_at)
-    }
-  }
-
   private entityRecord(row: Record<string, unknown>): WorkspaceEntityRecord {
     const entityType = String(row.entity_type) as WorkspaceEntityType
     const status = String(row.status) as WorkspaceEntityRecord['status']
+    const nameStatus = String(row.name_status ?? 'named') as WorkspaceEntityRecord['nameStatus']
     if (!['character', 'location', 'item', 'organization', 'world_rule'].includes(entityType)
-      || !['candidate', 'approved', 'archived'].includes(status)) {
-      throw this.integrityError('资料对象包含不支持的类型或状态。')
+      || !['candidate', 'approved', 'archived'].includes(status)
+      || !['unnamed', 'named'].includes(nameStatus)) {
+      throw this.integrityError('资料对象包含不支持的类型、状态或命名状态。')
     }
     return {
       id: String(row.id),
@@ -7729,6 +9081,27 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       normalizedName: String(row.normalized_name),
       profileJson: String(row.profile_json),
       status,
+      nameStatus,
+      kind: String(row.kind ?? ''),
+      attributesJson: String(row.attributes_json ?? '{}'),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at)
+    }
+  }
+
+  private entityRefRecord(row: Record<string, unknown>): WorkspaceEntityRefRecord {
+    const ownerType = String(row.owner_type) as WorkspaceEntityRefOwnerType
+    const slot = String(row.slot) as WorkspaceEntityRefSlot
+    if (!entityRefOwnerTypes.includes(ownerType) || !entityRefSlots.includes(slot)) {
+      throw this.integrityError('资料引用包含不支持的归属或槽位。')
+    }
+    return {
+      id: String(row.id),
+      ownerType,
+      ownerId: String(row.owner_id),
+      slot,
+      entityId: String(row.entity_id),
+      ordinal: Number(row.ordinal),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at)
     }
@@ -7747,19 +9120,15 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
   }
 
   private ideaRecord(row: Record<string, unknown>): WorkspaceIdeaRecord {
-    const status = String(row.status) as WorkspaceIdeaStatus
-    const promotedToType = row.promoted_to_type === null || row.promoted_to_type === undefined ? null : String(row.promoted_to_type)
-    if (!['candidate', 'approved', 'archived'].includes(status) || (promotedToType !== null && !['world_rule', 'summary'].includes(promotedToType))) {
-      throw this.integrityError('灵感记录包含不支持的状态或提升类型。')
-    }
+    const rawTarget = row.target_type === null || row.target_type === undefined ? null : String(row.target_type)
+    const targetType = rawTarget === null || rawTarget === '' ? null : rawTarget as WorkspaceIdeaTargetType
+    if (targetType !== null && !workspaceIdeaTargetTypes.includes(targetType)) throw this.integrityError('灵感记录包含不支持的类别。')
     return {
       ...(row.source_task_run_id ? { generationSource: { taskId: String(row.source_task_run_id), optionIndex: Number(row.source_option_index) } } : {}),
       id: String(row.id),
       title: String(row.title),
       content: String(row.content),
-      status,
-      promotedToType: promotedToType as WorkspaceIdeaRecord['promotedToType'],
-      promotedToId: row.promoted_to_id === null || row.promoted_to_id === undefined ? null : String(row.promoted_to_id),
+      targetType,
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at)
     }
@@ -7846,6 +9215,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     event.characters.forEach((name, ordinal) => character.run(event.id, ordinal, name, normalizeStoryText(name)))
     const evidence = this.database.prepare('INSERT INTO canonical_event_evidence_refs (event_id, ordinal, source_id, excerpt) VALUES (?, ?, ?, ?)')
     event.evidenceRefs.forEach((item, ordinal) => evidence.run(event.id, ordinal, item.sourceId, item.excerpt))
+    if (event.status === 'approved') this.syncEventEntityRefs(projectId, event.id, event, event.createdAt)
   }
 
   private eventVersions(projectId: string): CanonicalEventVersions {
@@ -7873,6 +9243,45 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     this.database.prepare('DELETE FROM canonical_event_evidence_refs WHERE event_id = ?').run(eventId)
     const evidence = this.database.prepare('INSERT INTO canonical_event_evidence_refs (event_id, ordinal, source_id, excerpt) VALUES (?, ?, ?, ?)')
     content.evidenceRefs.forEach((item, ordinal) => evidence.run(eventId, ordinal, item.sourceId, item.excerpt))
+    if (version.status === 'approved') this.syncEventEntityRefs(projectId, eventId, content, timestamp)
+  }
+
+  /** 事件的本书对象身份以 entity_refs 为准；事件文本保留为可读快照。 */
+  private syncEventEntityRefs(projectId: string, eventId: string,
+    content: { characters?: string[]; location?: string; subjectIds?: StoryEventSubjectIds }, timestamp: string): void {
+    const resolve = (name: string, entityType: 'character' | 'location'): string => {
+      const trimmed = name.trim()
+      const normalized = normalizeStoryText(trimmed)
+      const existing = this.row(this.database.prepare('SELECT id FROM entities WHERE project_id = ? AND entity_type = ? AND normalized_name = ?').get(projectId, entityType, normalized))
+      if (existing) return String(existing.id)
+      // 事件里首次出现的名字成为候选档案，是否确认由作者在档案馆决定。
+      const id = this.id()
+      this.database.prepare(`
+        INSERT INTO entities (id, project_id, entity_type, canonical_name, normalized_name, name_status, kind, attributes_json, profile_json, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'named', '', '{}', '{}', 'candidate', ?, ?)
+      `).run(id, projectId, entityType, trimmed, normalized, timestamp, timestamp)
+      return id
+    }
+    let refs: Array<{ slot: 'character' | 'location' | 'item' | 'organization'; entityId: string }>
+    if (content.subjectIds) {
+      // 纯 ID 载荷：引用只按稳定 ID 建立，不再按名字猜测身份。
+      refs = eventSubjectRefs(content)
+      for (const ref of refs) {
+        if (!this.row(this.database.prepare('SELECT id FROM entities WHERE id = ? AND project_id = ?').get(ref.entityId, projectId))) {
+          throw this.integrityError('事件引用的资料对象已不存在于当前作品。')
+        }
+      }
+    } else {
+      refs = []
+      for (const name of content.characters ?? []) if (name.trim()) refs.push({ slot: 'character', entityId: resolve(name, 'character') })
+      if ((content.location ?? '').trim()) refs.push({ slot: 'location', entityId: resolve(content.location!, 'location') })
+    }
+    this.database.prepare("DELETE FROM entity_refs WHERE project_id = ? AND owner_type = 'event' AND owner_id = ?").run(projectId, eventId)
+    const insert = this.database.prepare(`
+      INSERT INTO entity_refs (id, project_id, owner_type, owner_id, slot, entity_id, ordinal, created_at, updated_at)
+      VALUES (?, ?, 'event', ?, ?, ?, ?, ?, ?)
+    `)
+    refs.forEach((ref, ordinal) => insert.run(this.id(), projectId, eventId, ref.slot, ref.entityId, ordinal, timestamp, timestamp))
   }
 
   private assertLegacyEventWrite(): void {
@@ -8176,7 +9585,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       WHERE nodes.project_id = ? AND nodes.status <> 'archived'
         ${filter ? 'AND metadata.planning_kind = ?' : ''}
         ${filter?.seq !== undefined ? 'AND nodes.seq = ?' : ''}
-      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 WHEN 'stage' THEN 2 ELSE 3 END, nodes.seq
+      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 ELSE 2 END, nodes.seq
     `).all(String(project.id), ...(filter ? [filter.nodeType] : []), ...(filter?.seq !== undefined ? [filter.seq] : [])))
   }
 
@@ -8203,7 +9612,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
   private outlineRecord(row: Record<string, unknown>, currentFiles: boolean | 'unchanged-source' = false, fileText?: boolean, providedCurrent?: ReturnType<SqliteWorkspaceDatabase['currentFile']>): WorkspaceOutlineRecord {
     const nodeType = String(row.planning_kind) as WorkspaceOutlineRecord['nodeType']
     const mirrorStatus = String(row.mirror_status) as WorkspaceMirrorStatus
-    if (!['summary', 'volume', 'stage', 'chapter'].includes(nodeType) || !['pending', 'synced', 'conflict', 'failed'].includes(mirrorStatus)) throw this.integrityError('大纲记录状态无效。')
+    if (!['summary', 'volume', 'chapter'].includes(nodeType) || !['pending', 'synced', 'conflict', 'failed'].includes(mirrorStatus)) throw this.integrityError('大纲记录状态无效。')
     // Joint-adoption parents are read-only sources, including during replay. Only the
     // target outline uses its journaled pre-write baseline after file replacement.
     const current = currentFiles && (fileText ?? this.textAuthority() === 'files-v1') && (!this.fileCommand || currentFiles === 'unchanged-source') ? providedCurrent ?? this.currentFile(String(row.id), 'outline') : null
@@ -8474,11 +9883,17 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     const fileMode = this.textAuthority() === 'files-v1'
+    // The immutable object was already verified by ManuscriptTextObjects.write,
+    // so chunk references are inserted directly. Re-reading and re-hashing the
+    // whole manuscript once per chunk made long chapters cost O(n^2) I/O.
     const object = fileMode ? new ManuscriptTextObjects(this.projectRoot).write(content) : null
+    const insertReference = fileMode ? this.database.prepare(`INSERT OR IGNORE INTO manuscript_text_objects (content_hash, relative_path, range_start, range_end, autosave_temporary)
+      VALUES (?, ?, ?, ?, 0)`) : null
     for (const [ordinal, chunk] of chunks.entries()) {
-      if (object) this.referenceText({ hash: hashText(chunk.content), relativePath: object.relativePath, rangeStart: chunk.start, rangeEnd: chunk.end })
+      const chunkHash = hashText(chunk.content)
+      if (object && insertReference) insertReference.run(chunkHash, object.relativePath, chunk.start, chunk.end)
       insert.run(this.id(), projectId, chapterId, bodyVersionId, ordinal,
-        fileMode ? '' : chunk.content, hashText(chunk.content), estimateDocumentTokens(chunk.content), timestamp)
+        fileMode ? '' : chunk.content, chunkHash, estimateDocumentTokens(chunk.content), timestamp)
     }
   }
 
@@ -8615,10 +10030,14 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     contentHash: string,
     timestamp: string
   ): WorkspaceMirrorPlan {
-    const relativePath = `正文/第${legacyChapterId}章-${safeMirrorTitle(title)}.md`
     const stored = this.row(this.database.prepare(`
       SELECT * FROM mirror_entries WHERE project_id = ? AND source_type = 'chapter_markdown' AND source_id = ?
     `).get(projectId, chapterId))
+    const keepLegacyFlat = Boolean(stored?.relative_path && /^正文\/[^/]+\.md$/.test(String(stored.relative_path)))
+    const volume = keepLegacyFlat ? null : this.resolveVolumeDescriptorForChapter(projectId, legacyChapterId)
+    const relativePath = keepLegacyFlat
+      ? `正文/第${legacyChapterId}章-${safeMirrorTitle(title)}.md`
+      : chapterProseMirrorPath(legacyChapterId, title, volume)
     const previous = stored ? this.previousMirrorState(stored) : { relativePath: null, observedHash: null }
     if (stored) {
       this.database.prepare(`
@@ -8671,11 +10090,86 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     }
   }
 
+  private resolveVolumeDescriptorByNumber(projectId: string, volumeNo: number, fallbackTitle?: string | null): VolumeDescriptor | null {
+    if (!Number.isSafeInteger(volumeNo) || volumeNo < 1) return null
+    const row = this.row(this.database.prepare(
+      "SELECT title FROM outline_nodes WHERE project_id = ? AND legacy_key = ? AND status <> 'archived'"
+    ).get(projectId, `volume-${volumeNo}`))
+    return { volume: volumeNo, title: row?.title ? String(row.title) : (fallbackTitle ?? null) }
+  }
+
+  private resolveVolumeDescriptorForChapter(projectId: string, legacyChapterId: number): VolumeDescriptor | null {
+    const planningRow = this.row(this.database.prepare(
+      'SELECT content_json FROM outline_planning_state_documents WHERE project_id = ?'
+    ).get(projectId))
+    if (planningRow?.content_json) {
+      try {
+        const parsed = JSON.parse(String(planningRow.content_json)) as {
+          unplacedChapterIds?: unknown[]
+          chapterPlacements?: Array<{ chapterId?: unknown; volume?: unknown }>
+          volumes?: Array<{ volume?: unknown; title?: unknown }>
+        }
+        if (Array.isArray(parsed.unplacedChapterIds) && parsed.unplacedChapterIds.some(id => Number(id) === legacyChapterId)) {
+          return null
+        }
+        const placement = Array.isArray(parsed.chapterPlacements)
+          ? parsed.chapterPlacements.find(item => Number(item?.chapterId) === legacyChapterId)
+          : undefined
+        if (placement && Number.isSafeInteger(Number(placement.volume)) && Number(placement.volume) >= 1) {
+          const volNo = Number(placement.volume)
+          const stateTitle = Array.isArray(parsed.volumes)
+            ? parsed.volumes.find(v => Number(v?.volume) === volNo)?.title
+            : undefined
+          return this.resolveVolumeDescriptorByNumber(projectId, volNo, typeof stateTitle === 'string' ? stateTitle : null)
+        }
+      } catch {
+        // Ignore malformed transient planning JSON and fall back to formal outline hierarchy.
+      }
+    }
+    const outlineRow = this.row(this.database.prepare(`
+      SELECT parent.legacy_key AS parent_key, parent.title AS parent_title
+      FROM outline_nodes child
+      JOIN outline_nodes parent ON parent.id = child.parent_id
+      WHERE child.project_id = ? AND child.legacy_key = ? AND child.status <> 'archived' AND parent.status <> 'archived'
+    `).get(projectId, `chapter-${legacyChapterId}`))
+    if (outlineRow?.parent_key && /^volume-([1-9]\d*)$/.test(String(outlineRow.parent_key))) {
+      return {
+        volume: Number(String(outlineRow.parent_key).slice(7)),
+        title: outlineRow.parent_title ? String(outlineRow.parent_title) : null
+      }
+    }
+    return null
+  }
+
+  private computeTargetOutlineMirrorPath(projectId: string, nodeId: string, legacyKey: string, explicitTitle?: string): string {
+    if (legacyKey === 'total') return totalOutlineMirrorPath()
+    const nodeRow = explicitTitle !== undefined
+      ? { title: explicitTitle }
+      : this.row(this.database.prepare('SELECT title FROM outline_nodes WHERE id = ?').get(nodeId))
+    const nodeTitle = nodeRow?.title ? String(nodeRow.title) : null
+    if (legacyKey.startsWith('volume-')) {
+      return volumeOutlineMirrorPath(Number(legacyKey.slice(7)), nodeTitle)
+    }
+    const chapterNo = Number(legacyKey.slice(8))
+    const parentRow = this.row(this.database.prepare(`
+      SELECT parent.legacy_key AS parent_key, parent.title AS parent_title
+      FROM outline_nodes child
+      JOIN outline_nodes parent ON parent.id = child.parent_id
+      WHERE child.id = ? AND parent.status <> 'archived'
+    `).get(nodeId))
+    const volume = parentRow?.parent_key && /^volume-([1-9]\d*)$/.test(String(parentRow.parent_key))
+      ? { volume: Number(String(parentRow.parent_key).slice(7)), title: parentRow.parent_title ? String(parentRow.parent_title) : null }
+      : this.resolveVolumeDescriptorForChapter(projectId, chapterNo)
+    return chapterOutlineMirrorPath(chapterNo, nodeTitle, volume)
+  }
+
   private prepareOutlineMirror(projectId: string, nodeId: string, legacyKey: string, versionId: string, content: string, contentHash: string, timestamp: string): WorkspaceMirrorPlan {
-    const relativePath = legacyKey === 'total' ? '大纲/总纲.md' : legacyKey.startsWith('volume-')
-      ? `大纲/第${legacyKey.slice(7)}卷-大纲.md` : legacyKey.startsWith('stage-')
-        ? `大纲/阶段纲/第${legacyKey.slice(6)}阶段-大纲.md` : `大纲/章纲/第${legacyKey.slice(8)}章.md`
     const stored = this.row(this.database.prepare(`SELECT * FROM mirror_entries WHERE project_id = ? AND source_type = 'outline_markdown' AND source_id = ?`).get(projectId, nodeId))
+    const keepLegacyFlat = Boolean(stored?.relative_path && String(stored.relative_path).startsWith('大纲/'))
+    const relativePath = keepLegacyFlat
+      ? (legacyKey === 'total' ? '大纲/总纲.md' : legacyKey.startsWith('volume-')
+          ? `大纲/第${legacyKey.slice(7)}卷-大纲.md` : `大纲/章纲/第${legacyKey.slice(8)}章.md`)
+      : this.computeTargetOutlineMirrorPath(projectId, nodeId, legacyKey)
     const previous = stored ? this.previousMirrorState(stored) : { relativePath: null, observedHash: null }
     if (stored) this.database.prepare(`UPDATE mirror_entries SET source_version_id = ?, relative_path = ?, content_hash = ?, status = 'pending', last_error_code = NULL, previous_relative_path = ?, previous_observed_hash = ?, updated_at = ? WHERE id = ?`)
       .run(versionId, relativePath, contentHash, previous.relativePath, previous.observedHash, timestamp, String(stored.id))
@@ -8701,17 +10195,6 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       chapterId,
       `.webnovel/planning/chapter-cards/chapter-${legacyChapterId}.json`,
       this.chapterPlanningContentByChapterId(chapterId),
-      timestamp
-    )
-  }
-
-  private prepareCharacterAliasesMirror(projectId: string, timestamp: string): WorkspaceMirrorPlan {
-    return this.prepareJsonMirror(
-      projectId,
-      'character_aliases_json',
-      projectId,
-      '.webnovel/story-state/character-aliases.json',
-      this.characterAliasesContent(),
       timestamp
     )
   }
@@ -8882,7 +10365,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
 
   private prepareJsonMirror(
     projectId: string,
-    sourceType: 'project_config_json' | 'foundation_json' | 'prompt_profile_json' | 'chapter_card_json' | 'character_aliases_json' | 'character_state_json' | 'outline_planning_state_json' | 'ai_settings_json' | 'workspace_config_json' | 'story_entities_json' | 'ideas_json' | 'idea_generation_json' | 'outline_expansion_json' | 'resource_ledger_json' | 'foreshadow_ledger_json' | 'material_sources_json' | 'canonical_events_json',
+    sourceType: 'project_config_json' | 'foundation_json' | 'prompt_profile_json' | 'chapter_card_json' | 'character_state_json' | 'outline_planning_state_json' | 'ai_settings_json' | 'workspace_config_json' | 'story_entities_json' | 'ideas_json' | 'idea_generation_json' | 'outline_expansion_json' | 'resource_ledger_json' | 'foreshadow_ledger_json' | 'material_sources_json' | 'canonical_events_json',
     sourceId: string,
     relativePath: string,
     content: string,
@@ -9015,19 +10498,6 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     }, null, 2)}\n`
   }
 
-  private characterAliasesContent(): string {
-    const byCharacter = new Map<string, { canonicalName: string; aliases: string[] }>()
-    for (const item of this.listCharacterAliases()) {
-      const record = byCharacter.get(item.characterId) ?? { canonicalName: item.canonicalName, aliases: [] }
-      record.aliases.push(item.alias)
-      byCharacter.set(item.characterId, record)
-    }
-    return `${JSON.stringify({
-      version: 1,
-      characters: [...byCharacter.values()].map((item) => ({ canonicalName: item.canonicalName, aliases: item.aliases }))
-    }, null, 2)}\n`
-  }
-
   private storyEntitiesContent(): string {
     return `${JSON.stringify({
       version: 1,
@@ -9035,6 +10505,9 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         id: entity.id,
         type: entity.entityType,
         name: entity.canonicalName,
+        nameStatus: entity.nameStatus,
+        kind: entity.kind,
+        attributes: JSON.parse(entity.attributesJson),
         profile: JSON.parse(entity.profileJson),
         status: entity.status,
         createdAt: entity.createdAt,
@@ -9053,11 +10526,14 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
   }
 
   private ideasContent(): string {
+    const ideas = this.listIdeas().map(({ generationSource, id, title, content, targetType, createdAt, updatedAt }) => ({
+      ...(generationSource ? { generationSource } : {}), id, title, content, targetType, createdAt, updatedAt
+    }))
     return `${JSON.stringify({
       version: 1,
       authority: 'sqlite-ideas',
-      notice: '灵感提升会复制到正式设定，原便签仍保留；此文件是可读镜像。',
-      ideas: this.listIdeas()
+      notice: '灵感是当前作品的参考资料；此文件是可读镜像。',
+      ideas
     }, null, 2)}\n`
   }
 
@@ -9152,7 +10628,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
 
   private mirrorPlanFromRow(row: Record<string, unknown>, projectId: string): WorkspaceMirrorPlan {
     const sourceType = String(row.source_type) as WorkspaceMirrorPlan['sourceType']
-    if (!['chapter_markdown', 'chapter_order_json', 'outline_markdown', 'outline_planning_state_json', 'ai_settings_json', 'workspace_config_json', 'project_config_json', 'foundation_json', 'prompt_profile_json', 'chapter_card_json', 'character_aliases_json', 'character_state_json', 'story_entities_json', 'ideas_json', 'idea_generation_json' , 'outline_expansion_json', 'resource_ledger_json', 'foreshadow_ledger_json', 'material_sources_json', 'canonical_events_json'].includes(sourceType)) throw this.integrityError('存在不支持的可读镜像类型。')
+    if (!['chapter_markdown', 'chapter_order_json', 'outline_markdown', 'outline_planning_state_json', 'ai_settings_json', 'workspace_config_json', 'project_config_json', 'foundation_json', 'prompt_profile_json', 'chapter_card_json', 'character_state_json', 'story_entities_json', 'ideas_json', 'idea_generation_json' , 'outline_expansion_json', 'resource_ledger_json', 'foreshadow_ledger_json', 'material_sources_json', 'canonical_events_json'].includes(sourceType)) throw this.integrityError('存在不支持的可读镜像类型。')
     const action = sourceType === 'chapter_markdown' && row.chapter_status === 'archived' ? 'delete' : 'write'
     const content = action === 'delete' ? '' : sourceType === 'chapter_order_json' ? this.chapterOrderContent()
       : sourceType === 'outline_markdown' ? this.readStoredText(row.outline_content, row.outline_content_hash)
@@ -9163,7 +10639,6 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
           : sourceType === 'foundation_json' ? this.foundationConfigContent()
             : sourceType === 'prompt_profile_json' ? this.promptProfileContent()
           : sourceType === 'chapter_card_json' ? this.chapterPlanningContentByChapterId(String(row.source_id))
-            : sourceType === 'character_aliases_json' ? this.characterAliasesContent()
               : sourceType === 'character_state_json' ? this.characterStateMirrorContent()
               : sourceType === 'story_entities_json' ? this.storyEntitiesContent()
                 : sourceType === 'ideas_json' ? this.ideasContent()
@@ -9215,6 +10690,11 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     if (this.storageMode() !== 'sqlite') throw new AppError('CONFLICT', '作品尚未切换为 SQLite 正式数据。', { recoverable: true })
   }
 
+  private hasColumn(table: string, column: string): boolean {
+    return this.rows(this.database.prepare(`SELECT name FROM pragma_table_info(?)`).all(table))
+      .some((row) => String(row.name) === column)
+  }
+
   private migrate(): void {
     let version = Number(this.scalar(this.database.prepare('PRAGMA user_version').get(), 'user_version'))
     if (version > WORKSPACE_DATABASE_SCHEMA_VERSION) {
@@ -9229,7 +10709,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     for (const migration of migrations) {
       if (migration.version <= version) continue
       const rebuildTasks = migration.version === 36
-      const rebuildConfig = migration.version === 37
+      const rebuildConfig = migration.version === 37 || migration.version === 58
       const rebuildEvents = migration.version === 39
       // SQLite's generalized ALTER TABLE procedure requires this outside BEGIN.
       // This connection is unpublished until migrate + integrity checks finish.
@@ -9243,14 +10723,22 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
           if (migration.version === 45) this.validateReadSchema(44)
           if (migration.version === 46) this.validateReadSchema(45)
           if (migration.version === 47) this.validateReadSchema(46)
+          if (migration.version === 61) this.validateReadSchema(60)
           if (rebuildTasks) this.rebuildTaskRuns()
-          else if (rebuildConfig) this.rebuildWorkspaceConfigDocuments()
+          else if (rebuildConfig) this.rebuildWorkspaceConfigDocuments(migration.version)
           else if (rebuildEvents) this.rebuildCanonicalEventIdentities()
           else if (migration.version === 42 && hasIntermediateManuscriptSchema41(this.database)) {
             // The exact intermediate build already has all 42 tables/guards.
             // validateReadSchema above checked every definition; retain receipt
             // 41 verbatim and advance only the project schema stamp.
             this.database.exec(manuscriptTextGuardsMigrationSql.slice(0, manuscriptTextGuardsMigrationSql.indexOf('ALTER TABLE')))
+          } else if (migration.version === 56 && this.hasColumn('entities', 'name_status')) {
+            // 从当前 schema 回退出来的库（备份恢复与回归夹具）已有归档字段；
+            // 重复 ALTER 会报 duplicate column，这里只补引用表与版本戳。
+            this.database.exec(entityRefsTableSql)
+          } else if (migration.version === 57 && this.hasColumn('resource_ledger', 'chapter_id')) {
+            // 从当前 schema 回退的库已有章节账目列，只补计划表与版本戳。
+            this.database.exec(chapterLedgerTableSql)
           } else this.database.exec(migration.sql)
           this.database.prepare(`
             INSERT INTO schema_migrations (version, name, applied_at, checksum) VALUES (?, ?, ?, ?)
@@ -9265,9 +10753,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     this.validateSchema()
   }
 
-  private rebuildWorkspaceConfigDocuments(): void {
-    rebuildSqliteTable(this.database, { table: 'workspace_config_documents', copySql: worldMapConfigMigrationSql,
-      guardsSql: worldMapConfigGuardsSql, integrityMessage: '地图配置迁移未通过关联完整性检查，旧数据已保留。' })
+  private rebuildWorkspaceConfigDocuments(version: number): void {
+    // v37 只把 world_map 加进 kind 白名单；v58 再加 automation。
+    const copySql = version === 58 ? automationConfigCopySql : worldMapConfigMigrationSql
+    const guardsSql = version === 58 ? automationConfigGuardsSql : worldMapConfigGuardsSql
+    rebuildSqliteTable(this.database, { table: 'workspace_config_documents', copySql,
+      guardsSql, integrityMessage: '作品配置迁移未通过关联完整性检查，旧数据已保留。' })
   }
 
   private rebuildTaskRuns(): void {
@@ -9320,11 +10811,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         const stored = storedMigrations.find((entry) => Number(entry.version) === migration.version)
         return stored?.name !== migration.name || !workspaceMigrationChecksumMatches(migration, stored.checksum)
       })
-      || requiredTables.some((table) => !tables.includes(table))
+      || requiredTables.some((table) => (expectedVersion >= 56 || table !== 'entity_refs') && (expectedVersion >= 57 || table !== 'chapter_ledger_plans') && (expectedVersion >= 59 || table !== 'chapter_ledger_revisions') && (expectedVersion >= 53 || !['outline_autosave_operations', 'outline_autosave_checkpoints'].includes(table)) && !tables.includes(table))
       || canonicalEventVersionTables.some((table) => !tables.includes(table))
       || canonicalEventVersionTriggers.some((trigger) => !triggers.includes(trigger))
       || requiredViews.some((view) => !views.includes(view))
       || requiredAdditionalTriggers.some((trigger) => !triggers.includes(trigger))
+      || (expectedVersion >= 53 && outlineAutosaveTriggers.some(trigger => !triggers.includes(trigger)))
       || requiredTriggers.some((trigger) => !triggers.includes(trigger === 'projects_schema_version_v37_after_insert' ? `projects_schema_version_v${expectedVersion}_after_insert` : trigger))) {
       throw new AppError('DATABASE_MIGRATION_FAILED', '作品数据库结构不完整或迁移记录不匹配；原稿没有改动。', {
         recoverable: false,
@@ -9391,7 +10883,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       LEFT JOIN mirror_entries m ON m.project_id = n.project_id
         AND m.source_type = 'outline_markdown' AND m.source_id = n.id
       WHERE n.project_id = ? AND n.status <> 'archived'
-      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 WHEN 'stage' THEN 2 ELSE 3 END, n.seq
+      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 ELSE 2 END, n.seq
     `).all(String(project.id)))
     const expectedOutlines = snapshot.outlines ?? []
     if (Number(project.outline_storage_ready) !== 1 || outlineRows.length !== expectedOutlines.length) {
@@ -9451,7 +10943,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       FROM outline_nodes nodes
       JOIN outline_node_metadata metadata ON metadata.outline_node_id = nodes.id
       WHERE nodes.status <> 'archived'
-      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 WHEN 'stage' THEN 2 ELSE 3 END, nodes.seq
+      ORDER BY CASE metadata.planning_kind WHEN 'summary' THEN 0 WHEN 'volume' THEN 1 ELSE 2 END, nodes.seq
     `).all())
     const promptRows = this.rows(this.database.prepare(`
       SELECT task_type, template_hash, enabled, version, system_template, input_schema_json, output_schema_json FROM prompt_templates
@@ -9486,10 +10978,11 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       rangeStart: row.range_start === null ? null : Number(row.range_start), rangeEnd: row.range_end === null ? null : Number(row.range_end) })
   }
 
+  /** Records an immutable text reference. ManuscriptTextObjects.write already
+   * verified the object by reading it back, so no second whole-file read here. */
   private referenceText(reference: TextObjectReference, autosaveTemporary = false): void {
     this.database.prepare(`INSERT OR IGNORE INTO manuscript_text_objects (content_hash, relative_path, range_start, range_end, autosave_temporary)
       VALUES (?, ?, ?, ?, ?)`).run(reference.hash, reference.relativePath, reference.rangeStart, reference.rangeEnd, autosaveTemporary ? 1 : 0)
-    this.readStoredText('', reference.hash)
   }
 
   private storeText(content: string, autosaveTemporary = false): string {
@@ -9560,12 +11053,27 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
     return { title: String(head.title), content, hash: intent.previousHash, relativePath: String(head.relative_path), external: intent.previousHash !== head.content_hash }
   }
 
+  /** Staged autosaves hold the author's newest text without touching the current
+   * file, so "unconfirmed text exists" must be read from the checkpoints too. */
+  private stagedAutosaveCheckpointId(legacyChapterId: number): string | null {
+    const project = this.projectRow()
+    if (!project) return null
+    const row = this.row(this.database.prepare(`
+      SELECT checkpoints.id FROM autosave_checkpoints checkpoints
+      JOIN chapters ON chapters.id = checkpoints.chapter_id
+      WHERE chapters.project_id = ? AND chapters.legacy_chapter_id = ? AND checkpoints.status = 'staged'
+      ORDER BY checkpoints.last_staged_at DESC LIMIT 1
+    `).get(String(project.id), legacyChapterId))
+    return row ? String(row.id) : null
+  }
+
   private assertCurrentFileVersion(legacyChapterId: number): void {
     if (this.textAuthority() !== 'files-v1') return
     const indexed = this.formalChapterRecord(legacyChapterId)
     if (!indexed) throw new AppError('NOT_FOUND', '正文不存在。', { recoverable: true })
     const current = this.currentChapterFile(legacyChapterId)
-    if (current.hash !== indexed.contentHash || current.title !== indexed.title) {
+    if (current.hash !== indexed.contentHash || current.title !== indexed.title
+      || this.stagedAutosaveCheckpointId(legacyChapterId)) {
       throw new AppError('CONFLICT', '当前稿件尚未固定为历史版本，请先保存当前稿，再执行需要版本来源的操作。', { recoverable: true })
     }
   }
@@ -9580,7 +11088,12 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
       WHERE target.legacy_chapter_id = ? AND target.status <> 'archived' AND c.status <> 'archived'
         AND c.seq < target.seq AND c.confirmed_body_version_id IS NULL ORDER BY c.seq`).all(legacyChapterId)
     for (const row of chapters) {
-      const id = Number(row.legacy_chapter_id), indexed = this.formalChapterRecord(id)!, current = this.currentChapterFile(id)
+      const id = Number(row.legacy_chapter_id)
+      // A staged autosave keeps the newest text out of the visible file, so it
+      // must be promoted to a version before this retrieval can claim a base.
+      const staged = this.stagedAutosaveCheckpointId(id)
+      if (staged) this.finalizeAutosaveCheckpoint(staged)
+      const indexed = this.formalChapterRecord(id)!, current = this.currentChapterFile(id)
       if (indexed.contentHash === current.hash && indexed.title === current.title) continue
       this.writeFormalChapter({ legacyChapterId: id, title: current.title, content: current.content,
         reason: 'manual', expectedRevision: chapterRevision(id, current.title, current.content) })
@@ -9620,7 +11133,7 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
         switch (command.name) {
           case 'writeFormalChapter': this.writeFormalChapter(...command.args); break
           case 'writeFormalOutline': this.writeFormalOutline(...command.args); break
-          case 'adoptChapterEvent': this.adoptChapterEvent(...command.args); break
+          case 'createFormalVolumeOutline': this.createFormalVolumeOutline(...command.args); break
           case 'appendFormalOutlineChildren': this.appendFormalOutlineChildren(...command.args); break
           case 'applyWritingAgentArtifact': this.applyWritingAgentArtifact(...command.args); break
           case 'saveReviewedDraft': this.saveReviewedDraft(...command.args); break
@@ -9628,10 +11141,10 @@ export class SqliteWorkspaceDatabase implements WorkspaceDatabasePort {
           case 'startChapterFromOutline': this.startChapterFromOutline(...command.args); break
           case 'stageAutosaveCheckpoint': this.stageAutosaveCheckpoint(...command.args); break
           case 'finalizeAutosaveCheckpoint': this.finalizeAutosaveCheckpoint(...command.args); break
+          case 'finalizeOutlineAutosaveCheckpoint': this.finalizeOutlineAutosaveCheckpoint(...command.args); break
           case 'updateChapterPlanning': this.updateChapterPlanning(...command.args); break
           case 'archiveFormalChapter': this.archiveFormalChapter(...command.args); break
           case 'restoreArchivedFormalChapter': this.restoreArchivedFormalChapter(...command.args); break
-          case 'promoteIdeaToSummary': this.promoteIdeaToSummary(...command.args); break
         }
       } finally { this.replayingFileCommit = null }
     }
@@ -9845,9 +11358,6 @@ function findingSeverityMatchesLayer(
   return severity === 'suggestion'
 }
 
-function storageOutlineNodeType(nodeType: WorkspaceOutlineRecord['nodeType']): 'summary' | 'volume' | 'chapter' {
-  return nodeType === 'stage' ? 'volume' : nodeType
-}
 
 function normalizeOutlinePlanning(
   current: WorkspaceOutlineRecord['planning'] | undefined,
@@ -9975,16 +11485,18 @@ function sameCanonicalEventSlot(left: WorkspaceCanonicalEventRecord, right: Work
 }
 
 function normalizeFoundationConfig(input: Record<string, unknown>): WorkspaceFoundationConfig {
-  const sourceNotes = typeof input.sourceNotes === 'string' ? input.sourceNotes.trim() : ''
-  const worldView = typeof input.worldView === 'string' ? input.worldView.trim() : ''
-  assertBoundedText(sourceNotes, '作者札记', 100_000)
+  const worldView = typeof input.worldView === 'string' ? input.worldView : ''
   assertBoundedText(worldView, '世界观', 100_000)
   return {
     creationPath: input.creationPath === 'research' ? 'research' : 'materials',
-    sourceNotes,
     worldView,
     useRealms: input.useRealms === true,
-    useSystem: input.useSystem === true
+    useSystem: input.useSystem === true,
+    characters: Array.isArray(input.characters) ? input.characters.slice(0, 200).map((item: any) => ({
+      id: typeof item?.id === 'string' ? item.id.slice(0, 100) : '',
+      name: typeof item?.name === 'string' ? item.name.trim().slice(0, 120) : '',
+      introduction: typeof item?.introduction === 'string' ? item.introduction.trim().slice(0, 2_000) : ''
+    })).filter((item: { id: string; name: string }) => item.id && item.name) : []
   }
 }
 
@@ -10030,6 +11542,14 @@ function assertNoResourceQuantityFields(profileJson: string): void {
   if (conflicting) {
     throw new AppError('VALIDATION_ERROR', `物品档案中的“${conflicting}”会形成第二套数量来源；请删除该字段，并在资源账本中记录初始数量。`, { recoverable: true })
   }
+}
+
+const entityRefSlots: readonly WorkspaceEntityRefSlot[] = ['character', 'location', 'item', 'organization']
+const entityRefOwnerTypes: readonly WorkspaceEntityRefOwnerType[] = ['event', 'chapter_outline']
+
+function assertEntityRefOwner(ownerType: WorkspaceEntityRefOwnerType, ownerId: string): void {
+  if (!entityRefOwnerTypes.includes(ownerType)) throw new AppError('VALIDATION_ERROR', '资料引用归属无效。', { recoverable: true })
+  assertBoundedIdentifier(ownerId, '引用归属 ID')
 }
 
 function assertJsonValueText(value: string, maxLength: number, label: string): void {
@@ -10141,8 +11661,6 @@ function assertOutlinePlanningStateDocument(content: string, contentHash: string
       decodeChapterStoryConstraints(r.constraints)
     }
   }
-  if (item?.formalSkeleton !== undefined) assertSkeletonHistory(item.formalSkeleton)
-  if (item?.chapterEventOutputs !== undefined) assertChapterEventOutputs(item.chapterEventOutputs)
   const arrays = ['assignments', 'volumes', 'chapterPlacements', 'manuscriptStarts', 'eventChapterPlacements', 'chapters', 'chapterConfirmations', 'outlineReviewAcknowledgements', 'planningConfirmations']
   if (!item || Array.isArray(item) || item.version !== 1 || !item.total || typeof item.total !== 'object' || Array.isArray(item.total)
     || arrays.some((field) => !Array.isArray(item[field]))) {
@@ -10156,7 +11674,7 @@ function assertAiSettingsDocument(content: string, contentHash: string): BookMod
   }
   return parseBookModelSettings(content)
 }
-const workspaceConfigKinds = ['timeline', 'realms', 'power_system', 'cheat_system', 'system_ui', 'world_map'] as const
+const workspaceConfigKinds = ['timeline', 'realms', 'power_system', 'cheat_system', 'system_ui', 'world_map', 'automation'] as const
 
 function assertWorkspaceConfigKind(kind: string): asserts kind is WorkspaceConfigDocumentKind {
   if (!workspaceConfigKinds.includes(kind as WorkspaceConfigDocumentKind)) {
@@ -10165,11 +11683,11 @@ function assertWorkspaceConfigKind(kind: string): asserts kind is WorkspaceConfi
 }
 
 function workspaceConfigLabel(kind: WorkspaceConfigDocumentKind): string {
-  return ({ timeline: '纪事时间线', realms: '境界体系', power_system: '力量体系', cheat_system: '金手指设定', system_ui: '系统界面模板', world_map: '小说地图' } as const)[kind]
+  return ({ timeline: '纪事时间线', realms: '境界体系', power_system: '力量体系', cheat_system: '金手指设定', system_ui: '系统界面模板', world_map: '小说地图', automation: '自动化档' } as const)[kind]
 }
 
 function workspaceConfigRelativePath(kind: WorkspaceConfigDocumentKind): string {
-  return `.webnovel/config/${({ timeline: 'timeline.json', realms: 'levels.json', power_system: 'power-system.json', cheat_system: 'cheat-system.json', system_ui: 'system-ui.json', world_map: 'world-map.json' } as const)[kind]}`
+  return `.webnovel/config/${({ timeline: 'timeline.json', realms: 'levels.json', power_system: 'power-system.json', cheat_system: 'cheat-system.json', system_ui: 'system-ui.json', world_map: 'world-map.json', automation: 'automation.json' } as const)[kind]}`
 }
 
 function assertWorkspaceConfigDocument(kind: WorkspaceConfigDocumentKind, content: string, contentHash: string): void {
@@ -10185,6 +11703,7 @@ function assertWorkspaceConfigDocument(kind: WorkspaceConfigDocumentKind, conten
     throw new AppError('VALIDATION_ERROR', `${workspaceConfigLabel(kind)}结构无效。`, { recoverable: true })
   }
   if (kind === 'world_map') { decodeWorldMapDocument(parsed); return }
+  if (kind === 'automation') { decodeAutomationSettings(parsed); return }
   const item = parsed as Record<string, unknown>
   const valid = kind === 'timeline' ? Array.isArray(item.events)
     : kind === 'realms' ? Array.isArray(item.levels)

@@ -183,7 +183,7 @@ function verifyMigratedReferences(db: DatabaseSync, root: string, preview: Legac
     if (!stored || stored.relative_path !== head.relativePath || stored.kind !== head.kind || stored.content_hash !== head.hash
       || current.readCurrent(head.relativePath)?.hash !== head.hash) throw conflict('迁移后的当前文件校验失败。')
   }
-  for (const table of ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'document_chunks'] as const) {
+  for (const table of ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'outline_autosave_checkpoints', 'document_chunks'] as const) {
     const expected = preview.references.filter(item => item.table === table)
     const rows = db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()
     if (rows.length !== expected.length) throw conflict('迁移后的历史条数不一致。')

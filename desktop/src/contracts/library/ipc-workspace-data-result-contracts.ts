@@ -1,14 +1,17 @@
 import type { IpcValueDecoder } from '../core/ipc-result-contracts'
 import { workflowIpcValueDecoders } from '../core/ipc-result-contracts'
+import { decodeAutomationRunResult, decodeAutomationSettings } from '../planning/automation'
+import { deletedResult } from '../worldbuilding/ipc-research-result-contracts'
 
 const summary = nullable(chapterSummary)
-const aliases = listOf(characterAlias, 10_000)
 const entities = listOf(storyEntity, 10_000)
 const ideas = listOf(idea, 10_000)
 const ideaTasks = listOf(ideaGenerationTask, 50)
 const expansionTasks = listOf(outlineExpansionTask, 50)
 const relations = listOf(storyEntityRelation, 50_000)
 const characterStateChannels = ['workspace:get-character-state', 'workspace:dismiss-character-conflict']
+const chapterLedgerPlans = listOf(chapterLedgerPlan, 200)
+const chapterOutlineRefs = listOf(chapterOutlineRef, 200)
 
 export const workspaceDataIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>> = {
   'workspace:list-task-center': listOf(taskCenterItem, 100),
@@ -18,12 +21,19 @@ export const workspaceDataIpcValueDecoders: Readonly<Record<string, IpcValueDeco
   'workspace:decide-consistency-finding': undefinedOnly,
   'workspace:save-chapter-summary': chapterSummary,
   'workspace:get-chapter-summary': summary,
-  'workspace:list-character-aliases': aliases,
-  'workspace:replace-character-aliases': aliases,
   'workspace:list-story-entities': entities,
   'workspace:save-story-entity': storyEntity,
+  'workspace:delete-story-entity': undefinedOnly,
+  'workspace:get-chapter-ledger-plan': chapterLedgerPlans,
+  'workspace:replace-chapter-ledger-plan': chapterLedgerPlans,
+  'workspace:get-chapter-outline-refs': chapterOutlineRefs,
+  'workspace:replace-chapter-outline-refs': chapterOutlineRefs,
+  'workspace:get-automation-settings': (value) => decodeAutomationSettings(value),
+  'workspace:save-automation-settings': (value) => decodeAutomationSettings(value),
+  'workspace:run-chapter-automation': (value) => decodeAutomationRunResult(value),
   'workspace:list-ideas': ideas,
   'workspace:save-idea': idea,
+  'workspace:delete-idea': deletedResult,
   'workspace:start-idea-generation': ideaGenerationTask,
   'workspace:retry-idea-generation': ideaGenerationTask,
   'workspace:list-idea-generations': ideaTasks,
@@ -36,8 +46,6 @@ export const workspaceDataIpcValueDecoders: Readonly<Record<string, IpcValueDeco
   'workspace:cancel-outline-expansion': outlineExpansionTask,
   'workspace:preview-outline-expansion-adoption': outlineExpansionPreview,
   'workspace:adopt-outline-expansion': outlineExpansionAdoption,
-  'workspace:promote-idea-world-rule': promotedWorldRule,
-  'workspace:promote-idea-summary': promotedSummary,
   'workspace:list-story-entity-relations': relations,
   'workspace:save-story-entity-relation': storyEntityRelation,
   'workspace:get-resource-ledger': resourceLedger,
@@ -45,6 +53,7 @@ export const workspaceDataIpcValueDecoders: Readonly<Record<string, IpcValueDeco
   'workspace:get-foreshadow-ledger': foreshadowLedger,
   'workspace:record-foreshadow-action': foreshadowWrite,
   'workspace:get-character-lines': characterLines,
+  'workspace:get-chapter-panel': chapterPanelSnapshot,
   ...Object.fromEntries(characterStateChannels.map((channel) => [channel, characterState]))
 }
 
@@ -52,7 +61,7 @@ function taskCenterItem(value: unknown, path: string): unknown {
   const result = object(value, path)
   uuid(result.id, `${path}.id`)
   identifier(result.workItemId, `${path}.workItemId`)
-  oneOf(result.taskType, ['writing_agent', 'idea_generation', 'outline_expansion', 'fact_extraction', 'other'], `${path}.taskType`)
+  oneOf(result.taskType, ['writing_agent', 'idea_generation', 'outline_expansion', 'fact_extraction', 'planning_total_outline', 'planning_volume_plan', 'other'], `${path}.taskType`)
   oneOf(result.status, ['queued', 'resuming', 'preparing', 'running', 'streaming', 'paused', 'succeeded', 'cancelled', 'failed', 'interrupted'], `${path}.status`)
   requiredText(result.label, `${path}.label`, 100)
   text(result.detail, `${path}.detail`, 240)
@@ -63,6 +72,14 @@ function taskCenterItem(value: unknown, path: string): unknown {
   date(result.createdAt, `${path}.createdAt`)
   date(result.updatedAt, `${path}.updatedAt`)
   if (result.errorMessage !== undefined) text(result.errorMessage, `${path}.errorMessage`, 500)
+  if (result.rawResult !== undefined) text(result.rawResult, `${path}.rawResult`, 3_000_000)
+  if (result.progress !== undefined) {
+    const progress = object(result.progress, `${path}.progress`)
+    integer(progress.completed, `${path}.progress.completed`, 0, Number.MAX_SAFE_INTEGER)
+    integer(progress.total, `${path}.progress.total`, 0, Number.MAX_SAFE_INTEGER)
+    if (Number(progress.completed) > Number(progress.total)) fail(`${path}.progress.completed`)
+    text(progress.message, `${path}.progress.message`, 100_000)
+  }
   const actions = boundedArray(result.actions, `${path}.actions`, 5).map((action, index) => oneOf(action, ['view', 'pause', 'resume', 'cancel', 'retry'], `${path}.actions[${index}]`))
   if (new Set(actions).size !== actions.length || !actions.includes('view')) fail(`${path}.actions`)
   return value
@@ -127,11 +144,15 @@ function workflowStatus(value: unknown, path: string): unknown {
   const steps = boundedArray(result.steps, `${path}.steps`, 100)
   const ids = steps.map((step, index) => workflowStep(step, `${path}.steps[${index}]`))
   if (new Set(ids).size !== ids.length || (current !== null && !ids.includes(current))) fail(`${path}.steps`)
+  const readyForOutline = bool(result.readyForOutline, `${path}.readyForOutline`)
   const readyForChapterOutline = bool(result.readyForChapterOutline, `${path}.readyForChapterOutline`)
   const readyForProse = bool(result.readyForProse, `${path}.readyForProse`)
+  const missingForOutline = stringArray(result.missingForOutline, `${path}.missingForOutline`, 100, 2_000)
   const missingForChapterOutline = stringArray(result.missingForChapterOutline, `${path}.missingForChapterOutline`, 100, 2_000)
   const missingForProse = stringArray(result.missingForProse, `${path}.missingForProse`, 100, 2_000)
-  if ((readyForChapterOutline && missingForChapterOutline.length) || (readyForProse && (!readyForChapterOutline || missingForProse.length))) fail(path)
+  if ((readyForOutline && missingForOutline.length)
+    || (readyForChapterOutline && (!readyForOutline || missingForChapterOutline.length))
+    || (readyForProse && (!readyForChapterOutline || missingForProse.length))) fail(path)
   return value
 }
 
@@ -214,20 +235,13 @@ function chapterSummary(value: unknown, path: string): unknown {
   return value
 }
 
-function characterAlias(value: unknown, path: string): unknown {
-  const result = object(value, path)
-  requiredText(result.characterId, `${path}.characterId`, 512)
-  requiredText(result.canonicalName, `${path}.canonicalName`, 160)
-  requiredText(result.alias, `${path}.alias`, 160)
-  return value
-}
-
 function storyEntity(value: unknown, path: string): unknown {
   const result = object(value, path)
   identifier(result.id, `${path}.id`)
   oneOf(result.entityType, ['character', 'location', 'item', 'organization', 'world_rule'], `${path}.entityType`)
   requiredText(result.canonicalName, `${path}.canonicalName`, 160)
   jsonText(result.profileJson, `${path}.profileJson`, 500_000)
+  if (result.nameStatus !== undefined) oneOf(result.nameStatus, ['unnamed', 'named'], `${path}.nameStatus`)
   oneOf(result.status, ['candidate', 'approved', 'archived'], `${path}.status`)
   date(result.createdAt, `${path}.createdAt`)
   date(result.updatedAt, `${path}.updatedAt`)
@@ -251,10 +265,6 @@ function idea(value: unknown, path: string): unknown {
   identifier(result.id, `${path}.id`)
   requiredText(result.title, `${path}.title`, 200)
   requiredText(result.content, `${path}.content`, 50_000)
-  oneOf(result.status, ['candidate', 'approved', 'archived'], `${path}.status`)
-  if (result.promotedToType !== null) oneOf(result.promotedToType, ['world_rule', 'summary'], `${path}.promotedToType`)
-  if (result.promotedToId !== null) identifier(result.promotedToId, `${path}.promotedToId`)
-  if ((result.promotedToType === null) !== (result.promotedToId === null)) fail(path)
   if (result.generationSource !== undefined) {
     const source = object(result.generationSource, `${path}.generationSource`)
     uuid(source.taskId, `${path}.generationSource.taskId`)
@@ -297,7 +307,7 @@ function planningOutline(value: unknown, path: string): unknown {
   const result = object(value, path)
   fingerprint(result.projectFingerprint, `${path}.projectFingerprint`)
   outlineKey(result.key, `${path}.key`)
-  oneOf(result.kind, ['summary', 'volume', 'stage', 'chapter'], `${path}.kind`)
+  oneOf(result.kind, ['summary', 'volume', 'chapter'], `${path}.kind`)
   requiredText(result.title, `${path}.title`, 200)
   text(result.content, `${path}.content`, 2_000_000)
   fingerprint(result.revision, `${path}.revision`)
@@ -334,7 +344,7 @@ function outlineExpansionProposal(value: unknown, path: string): { key: string; 
   const source = object(result.source, `${path}.source`)
   planningOutline(source, `${path}.source`)
   const sourceStale = bool(result.sourceStale, `${path}.sourceStale`)
-  oneOf(result.childType, ['volume', 'stage', 'chapter'], `${path}.childType`)
+  oneOf(result.childType, ['volume', 'chapter'], `${path}.childType`)
   const children = boundedArray(result.children, `${path}.children`, 12)
   if (!children.length) fail(`${path}.children`)
   children.forEach((child, index) => outlineExpansionChild(child, `${path}.children[${index}]`))
@@ -381,23 +391,6 @@ function outlineExpansionAdoption(value: unknown, path: string): unknown {
   const keys = uniqueKeys(result.keys, `${path}.keys`, 12)
   if (!keys.length) fail(`${path}.keys`)
   bool(result.mirrorPending, `${path}.mirrorPending`)
-  return value
-}
-
-function promotedWorldRule(value: unknown, path: string): unknown {
-  const result = object(value, path)
-  idea(result.idea, `${path}.idea`)
-  const entity = object(result.entity, `${path}.entity`)
-  storyEntity(entity, `${path}.entity`)
-  if (entity.entityType !== 'world_rule' || object(result.idea, `${path}.idea`).promotedToType !== 'world_rule'
-    || object(result.idea, `${path}.idea`).promotedToId !== entity.id) fail(path)
-  return value
-}
-
-function promotedSummary(value: unknown, path: string): unknown {
-  const item = object(object(value, path).idea, `${path}.idea`)
-  idea(item, `${path}.idea`)
-  if (item.promotedToType !== 'summary' || item.promotedToId === null) fail(`${path}.idea`)
   return value
 }
 
@@ -597,7 +590,7 @@ function taskStatus(value: unknown, path: string): string {
 
 function outlineKey(value: unknown, path: string): string {
   const result = requiredText(value, path, 80)
-  if (!/^(total|volume-[1-9]\d*|stage-[1-9]\d*|chapter-[1-9]\d*)$/.test(result)) fail(path)
+  if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(result)) fail(path)
   return result
 }
 
@@ -707,4 +700,109 @@ function literal(value: unknown, expected: unknown, path: string): void {
 
 function fail(path: string): never {
   throw new TypeError(`Invalid IPC response at ${path}`)
+}
+
+function chapterLedgerPlan(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  identifier(result.id, `${path}.id`)
+  identifier(result.chapterId, `${path}.chapterId`)
+  identifier(result.resourceEntityId, `${path}.resourceEntityId`)
+  requiredText(result.resourceName, `${path}.resourceName`, 200)
+  integer(result.delta, `${path}.delta`, -1_000_000_000, 1_000_000_000)
+  text(result.note, `${path}.note`, 2_000)
+  integer(result.ordinal, `${path}.ordinal`, 0, 100_000)
+  return value
+}
+
+/** 章纲引用：槽位即对象类型，名称只是当前正式名的显示值；两者不一致即视为坏载荷。 */
+function chapterOutlineRef(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  const slot = oneOf(result.slot, ['character', 'location', 'item', 'organization'], `${path}.slot`)
+  identifier(result.entityId, `${path}.entityId`)
+  if (oneOf(result.entityType, ['character', 'location', 'item', 'organization'], `${path}.entityType`) !== slot) fail(path)
+  text(result.name, `${path}.name`, 160)
+  oneOf(result.nameStatus, ['unnamed', 'named'], `${path}.nameStatus`)
+  integer(result.ordinal, `${path}.ordinal`, 0, 100_000)
+  return value
+}
+
+function chapterPanelSnapshot(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  literal(result.version, 1, `${path}.version`)
+  if (result.cutoffPosition !== null) positive(result.cutoffPosition, `${path}.cutoffPosition`)
+  const relation = (raw: unknown, relationPath: string): void => {
+    const row = object(raw, relationPath)
+    identifier(row.subjectEntityId, `${relationPath}.subjectEntityId`)
+    requiredText(row.subjectName, `${relationPath}.subjectName`, 200)
+    requiredText(row.predicate, `${relationPath}.predicate`, 160)
+    identifier(row.objectEntityId, `${relationPath}.objectEntityId`)
+    requiredText(row.objectName, `${relationPath}.objectName`, 200)
+    text(row.notes, `${relationPath}.notes`, 5_000)
+  }
+  const fieldList = (item: Record<string, unknown>, itemPath: string, key: string): void => {
+    boundedArray(item[key], `${itemPath}.${key}`, 500).forEach((raw, index) => {
+      const fieldPath = `${itemPath}.${key}[${index}]`
+      const field = object(raw, fieldPath)
+      requiredText(field.label, `${fieldPath}.label`, 40)
+      requiredText(field.value, `${fieldPath}.value`, 5_000)
+      oneOf(field.visibility, ['public', 'author'], `${fieldPath}.visibility`)
+    })
+  }
+  boundedArray(result.characters, `${path}.characters`, 10_000).forEach((raw, index) => {
+    const itemPath = `${path}.characters[${index}]`
+    const item = object(raw, itemPath)
+    identifier(item.characterId, `${itemPath}.characterId`)
+    if (item.entityId !== null) identifier(item.entityId, `${itemPath}.entityId`)
+    requiredText(item.name, `${itemPath}.name`, 160)
+    oneOf(item.nameStatus, ['unnamed', 'named'], `${itemPath}.nameStatus`)
+    if (item.chapterId !== null) positive(item.chapterId, `${itemPath}.chapterId`)
+    if (item.chapterPosition !== null) positive(item.chapterPosition, `${itemPath}.chapterPosition`)
+    bool(item.present, `${itemPath}.present`)
+    for (const key of ['fields', 'abilities', 'possessions']) fieldList(item, itemPath, key)
+    boundedArray(item.relations, `${itemPath}.relations`, 5_000)
+      .forEach((rawRelation, relationIndex) => relation(rawRelation, `${itemPath}.relations[${relationIndex}]`))
+  })
+  const entityList = (raw: unknown, listPath: string): void => {
+    boundedArray(raw, listPath, 10_000).forEach((entry, index) => {
+      const itemPath = `${listPath}[${index}]`
+      const row = object(entry, itemPath)
+      identifier(row.entityId, `${itemPath}.entityId`)
+      requiredText(row.name, `${itemPath}.name`, 160)
+      oneOf(row.nameStatus, ['unnamed', 'named'], `${itemPath}.nameStatus`)
+      text(row.kind, `${itemPath}.kind`, 60)
+      if (row.firstPosition !== null) positive(row.firstPosition, `${itemPath}.firstPosition`)
+      if (row.lastChangePosition !== null) positive(row.lastChangePosition, `${itemPath}.lastChangePosition`)
+      text(row.description, `${itemPath}.description`, 30_000)
+      text(row.authorNotes, `${itemPath}.authorNotes`, 30_000)
+    })
+  }
+  entityList(result.locations, `${path}.locations`)
+  entityList(result.organizations, `${path}.organizations`)
+  boundedArray(result.items, `${path}.items`, 10_000).forEach((entry, index) => {
+    const itemPath = `${path}.items[${index}]`
+    const row = object(entry, itemPath)
+    identifier(row.entityId, `${itemPath}.entityId`)
+    requiredText(row.name, `${itemPath}.name`, 160)
+    text(row.kind, `${itemPath}.kind`, 60)
+    oneOf(row.classification, ['item', 'ability'], `${itemPath}.classification`)
+    text(row.unit, `${itemPath}.unit`, 20)
+    bool(row.stackable, `${itemPath}.stackable`)
+    if (row.firstPosition !== null) positive(row.firstPosition, `${itemPath}.firstPosition`)
+    safeInteger(row.balance, `${itemPath}.balance`)
+    safeInteger(row.plannedDelta, `${itemPath}.plannedDelta`)
+    boundedArray(row.changes, `${itemPath}.changes`, 10_000).forEach((rawChange, changeIndex) => {
+      const changePath = `${itemPath}.changes[${changeIndex}]`
+      const change = object(rawChange, changePath)
+      if (change.chapterId !== null) positive(change.chapterId, `${changePath}.chapterId`)
+      if (change.chapterPosition !== null) positive(change.chapterPosition, `${changePath}.chapterPosition`)
+      safeInteger(change.delta, `${changePath}.delta`)
+      safeInteger(change.balance, `${changePath}.balance`)
+      text(change.note, `${changePath}.note`, 2_000)
+      oneOf(change.source, ['chapter_outline', 'manual'], `${changePath}.source`)
+    })
+  })
+  boundedArray(result.relations, `${path}.relations`, 50_000)
+    .forEach((rawRelation, index) => relation(rawRelation, `${path}.relations[${index}]`))
+  integer(result.undatedCount, `${path}.undatedCount`, 0, 1_000_000)
+  return value
 }

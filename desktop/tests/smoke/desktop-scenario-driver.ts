@@ -97,6 +97,10 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
         if (openingCapturePath) await writeFile(openingCapturePath, (await window.capturePage()).toPNG())
         await window.webContents.executeJavaScript("document.querySelector('.opening-screen > button')?.click()")
         await new Promise((resolve) => setTimeout(resolve, 650))
+        if (process.env.LANJIAN_SMOKE_CHAPTER_TRASH_REVIEW === '1') {
+          if (!bridgeReady) return app.exit(1)
+          return
+        }
         const capturePath = process.env.LANJIAN_CAPTURE_PATH
         if (capturePath) await writeFile(capturePath, (await window.capturePage()).toPNG())
         if (process.env.LANJIAN_SMOKE_PLANNED_COLD_PHASE === 'verify') {
@@ -214,12 +218,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             return app.exit(1)
           }
           console.info('[desktop smoke] storage stage: SQLite prepared')
-          if (process.env.LANJIAN_SMOKE_DESKTOP_PET_ONLY === '1' && capturePath) {
-            const { runDesktopPetWindowSmoke } = await import('./desktop-pet-window-smoke')
-            const result = await runDesktopPetWindowSmoke(window, capturePath)
-            console.info('[desktop smoke] desktop pet: ' + JSON.stringify(result))
-            return app.exit(result.ok ? 0 : 1)
-          }
           if (process.env.LANJIAN_SMOKE_OUTLINE_STORAGE_FEEDBACK_ONLY === '1' && capturePath) {
             const { runOutlineStorageFeedbackSmoke } = await import('./outline-storage-feedback-smoke')
             const result = await runOutlineStorageFeedbackSmoke(window, capturePath)
@@ -244,12 +242,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             if (!smokeSeedCharacterAtlas) return app.exit(1)
             const result = await runCharacterAtlasSmoke(window, capturePath, smokeSeedCharacterAtlas)
             console.info('[desktop smoke] character atlas: ' + JSON.stringify(result))
-            return app.exit(result.ok ? 0 : 1)
-          }
-          if (process.env.LANJIAN_SMOKE_APPROVED_REFERENCE_ONLY === '1' && capturePath) {
-            const { runApprovedReferenceUiSmoke } = await import('./approved-reference-ui-smoke')
-            const result = await runApprovedReferenceUiSmoke(window, capturePath)
-            console.info('[desktop smoke] approved reference: ' + JSON.stringify(result))
             return app.exit(result.ok ? 0 : 1)
           }
           if (process.env.LANJIAN_SMOKE_NATIVE_TASK_PAUSE_ONLY === '1' && capturePath) {
@@ -575,8 +567,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             const plannedDb = (await new SqliteWorkspaceDatabaseFactory().openExisting(plannedRoot))!
             try {
               const volume = plannedDb.formalOutlines().find(node => node.nodeType === 'volume')!
-              plannedDb.writeFormalOutline({ legacyKey: 'stage-900', parentLegacyKey: volume.legacyKey, nodeType: 'stage', seq: 900, title: '独立章纲测试阶段', content: '阶段目标。' })
-              plannedDb.writeFormalOutline({ legacyKey: 'chapter-900', parentLegacyKey: 'stage-900', nodeType: 'chapter', seq: 900, title: '尚无正文的章纲', content: '初始章纲。' })
+              plannedDb.writeFormalOutline({ legacyKey: 'chapter-900', parentLegacyKey: 'volume-1', nodeType: 'chapter', seq: 900, title: '尚无正文的章纲', content: '初始章纲。' })
             } finally { plannedDb.close() }
             const plannedResult = await window.webContents.executeJavaScript(`(async () => {
               const api = window.novelDesktop.outlines
@@ -586,7 +577,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               const saved = await api.updatePlannedChapter({ chapterId: 900, title: '独立章纲已编辑', content: '保存章纲，不生成空正文。', expectedRevision: opened.revision })
               let staleRejected = false
               try { await api.updatePlannedChapter({ chapterId: 900, title: '过期', content: '', expectedRevision: opened.revision }) } catch { staleRejected = true }
-              return { ok: entry && !entry.hasManuscript && !('content' in entry) && entry.stage === 900
+              return { ok: entry && !entry.hasManuscript && !('content' in entry)
                 && saved.title === '独立章纲已编辑' && saved.content === '保存章纲，不生成空正文。' && saved.mirrorStatus === 'synced'
                 && (await api.getPlannedChapter(900)).revision === saved.revision && staleRejected
                 && before === JSON.stringify(await window.novelDesktop.chapters.list()), step: 'standalone-outline-ipc' }
@@ -657,7 +648,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               document.querySelector('.outline-volume-outline')?.click()
               if (!await until(() => document.querySelector('[aria-label="当前卷纲正文"]'))) return { ok: false, step: 'open-volume' }
               let lastKey = ''
-              for (const kind of ['stage', 'chapter']) {
+              for (const kind of ['chapter']) {
                 document.querySelector('[data-testid="open-outline-expansion"]')?.click()
                 if (!await until(() => document.querySelector('[data-testid="outline-expansion-count"]'))) return { ok: false, step: kind + '-panel' }
                 const input = document.querySelector('[data-testid="outline-expansion-count"]')
@@ -676,10 +667,10 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
                 const task = (await window.novelDesktop.workspace.listOutlineExpansions()).find(item => item.proposal?.childType === kind && item.adoptedKeys?.length)
                 lastKey = task.adoptedKeys[0]
                 const id = Number(lastKey.split('-')[1])
-                const selector = kind === 'stage' ? '[data-testid="open-stage-' + id + '"]' : '[data-testid="open-planned-chapter-' + id + '"]'
+                const selector = kind === 'chapter' ? '[data-testid="open-planned-chapter-' + id + '"]' : '[data-testid="planning-volume-' + id + '"]'
                 if (!await until(() => document.querySelector(selector))) return { ok: false, step: kind + '-missing-tree' }
                 document.querySelector(selector).click()
-                if (!await until(() => document.querySelector(kind === 'stage' ? '[aria-label="当前阶段纲正文"]' : '[aria-label="独立章纲正文"]'))) return { ok: false, step: kind + '-missing-editor' }
+                if (!await until(() => document.querySelector(kind === 'chapter' ? '[aria-label="独立章纲正文"]' : '[aria-label="当前卷纲正文"]'))) return { ok: false, step: kind + '-missing-editor' }
               }
               const formal = await window.novelDesktop.outlines.getPlannedChapter(Number(lastKey.split('-')[1]))
               const rendered = Array.from(document.querySelectorAll('[aria-label="独立章纲正文"] .cm-line')).map(line => line.textContent).join(String.fromCharCode(10))
@@ -722,7 +713,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             if (capturePath) await writeFile(capturePath.replace('single-workbench.png', 'planned-chapter-started.png'), (await window.capturePage()).toPNG())
             const allocationDb = (await new SqliteWorkspaceDatabaseFactory().openExisting(process.env.LANJIAN_SMOKE_PROJECT_PATH!))!
             try {
-              const parent = allocationDb.formalOutlines().find(node => node.nodeType === 'stage')!
+              const parent = allocationDb.formalOutlines().find(node => node.nodeType === 'volume')!
               allocationDb.writeFormalOutline({ legacyKey: 'chapter-999', parentLegacyKey: parent.legacyKey, nodeType: 'chapter', seq: 999, title: '保留章纲身份', content: '只有章纲，不能被普通新建正文占用。' })
             } finally { allocationDb.close() }
             const allocation = await window.webContents.executeJavaScript(`(async () => {
@@ -1056,11 +1047,9 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             console.info(`[desktop smoke] idea promotion passed: ${JSON.stringify({ ideaScene, mirrorCount: ideasMirror.ideas.length })}`)
             const planningFromIdea = await window.webContents.executeJavaScript(`(async () => {
               const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-              const foundation = await window.novelDesktop.workspace.getFoundation()
-              if (foundation.sourceNotes.trim()) return { ok: false, step: 'notes-not-empty' }
               document.querySelector('[aria-label="设置"]')?.click()
-              for (let n = 0; n < 60 && !document.querySelector('[data-testid="settings-nav-connection"]'); n++) await wait(100)
-              document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+              for (let n = 0; n < 60 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]'); n++) await wait(100)
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]')?.click()
               await wait(150)
               const page = document.querySelector('[data-testid="settings-page-connection"]')
               const inputs = page?.querySelectorAll('input')
@@ -1235,62 +1224,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               console.info('[desktop smoke] shared editor native typing/undo/redo/save/search: passed')
               if (ideaCapturePath) await writeFile(ideaCapturePath.replace('idea-to-world-rule.png', 'shared-planning-editor.png'), (await window.capturePage()).toPNG())
             }
-            return app.exit(0)
-          }
-          if (process.env.LANJIAN_SMOKE_FOUNDATION_SQLITE_ONLY === '1') {
-            const expectedNotes = 'SQLite 正式作者札记：雨夜来信必须在旧城钟楼形成下一阶段转折。'
-            const foundationScene = await window.webContents.executeJavaScript(`(async () => {
-              try {
-                const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-                document.querySelector('[aria-label="素材"]')?.click()
-                for (let index = 0; index < 60 && !document.querySelector('[data-testid="foundation-notes-input"]'); index += 1) await wait(100)
-                const input = document.querySelector('[data-testid="foundation-notes-input"]')
-                const save = document.querySelector('[data-testid="save-foundation-notes"]')
-                if (!input || !save) return { ok: false, step: 'foundation-editor-missing', input: Boolean(input), save: Boolean(save) }
-                input.value = ${JSON.stringify('SQLite 正式作者札记：雨夜来信必须在旧城钟楼形成下一阶段转折。')}
-                input.dispatchEvent(new Event('input', { bubbles: true }))
-                save.click()
-                let foundation = null
-                for (let index = 0; index < 80; index += 1) {
-                  foundation = await window.novelDesktop.workspace.getFoundation()
-                  if (foundation.sourceNotes === ${JSON.stringify('SQLite 正式作者札记：雨夜来信必须在旧城钟楼形成下一阶段转折。')}) break
-                  await wait(100)
-                }
-                return {
-                  ok: foundation?.sourceNotes === ${JSON.stringify('SQLite 正式作者札记：雨夜来信必须在旧城钟楼形成下一阶段转折。')},
-                  step: 'foundation-ui-saved',
-                  foundation,
-                  visible: input.getBoundingClientRect().height > 120,
-                  status: document.body.textContent.includes('作者札记已保存')
-                }
-              } catch (error) {
-                return { ok: false, step: 'exception', error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : '' }
-              }
-            })()`)
-            const workItemRoot = process.env.LANJIAN_SMOKE_PROJECT_PATH || ''
-            const smokeFoundationService = new SqliteManuscriptService(new SqliteWorkspaceDatabaseFactory())
-            const foundationMirrorPath = join(workItemRoot, '.webnovel', 'config', 'foundation.json')
-            let mirrorBefore: Record<string, unknown> | null = null
-            for (let index = 0; index < 80; index += 1) {
-              mirrorBefore = await readFile(foundationMirrorPath, 'utf8').then((value) => JSON.parse(value) as Record<string, unknown>).catch(() => null)
-              if (mirrorBefore?.sourceNotes === expectedNotes) break
-              await new Promise((resolve) => setTimeout(resolve, 100))
-            }
-            const formalFoundation = await smokeFoundationService.foundationConfig(workItemRoot).catch(() => null)
-            if (!foundationScene.ok || formalFoundation?.sourceNotes !== expectedNotes || mirrorBefore?.sourceNotes !== expectedNotes) {
-              console.error(`[desktop smoke] SQLite foundation save failed: ${JSON.stringify({ foundationScene, formalFoundation, mirrorBefore })}`)
-              return app.exit(1)
-            }
-            await unlink(foundationMirrorPath)
-            const rebuilt = await smokeFoundationService.rebuildReadableMirrors(workItemRoot)
-            const mirrorAfter = await readFile(foundationMirrorPath, 'utf8').then((value) => JSON.parse(value)).catch(() => null)
-            if (rebuilt.recreated < 1 || mirrorAfter?.sourceNotes !== expectedNotes) {
-              console.error(`[desktop smoke] SQLite foundation mirror rebuild failed: ${JSON.stringify({ rebuilt, mirrorAfter })}`)
-              return app.exit(1)
-            }
-            const foundationCapturePath = process.env.LANJIAN_FOUNDATION_SQLITE_CAPTURE_PATH
-            if (foundationCapturePath) await writeFile(foundationCapturePath, (await window.capturePage()).toPNG())
-            console.info(`[desktop smoke] SQLite foundation authority passed: ${JSON.stringify({ foundationScene, formalFoundation, rebuilt })}`)
             return app.exit(0)
           }
           if (process.env.LANJIAN_SMOKE_COMPACT_IMPORT_RECOVERY_ONLY === '1') {
@@ -1554,8 +1487,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
                 for (let index = 0; index < 60 && !document.querySelector('[data-testid="manuscript-input"]'); index += 1) await wait(100)
                 const editor = document.querySelector('[data-testid="manuscript-input"]')
                 if (!editor) return { ok: false, step: 'editor-missing' }
-                const draft = '陈景安与 AI-2 在雨夜写作。'
-                const selectedText = '陈景安与 AI-2'
+                const draft = '林知夏与 AI-2 在雨夜写作。'
+                const selectedText = '林知夏与 AI-2'
                 editor.focus()
                 editor.setSelectionRange(0, 0)
                 editor.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText', data: draft }))
@@ -1667,8 +1600,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               try {
                 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
                 document.querySelector('[aria-label="设置"]')?.click()
-                for (let index = 0; index < 60 && !document.querySelector('[data-testid="settings-nav-project"]'); index += 1) await wait(100)
-                document.querySelector('[data-testid="settings-nav-project"]')?.click()
+                for (let index = 0; index < 60 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]'); index += 1) await wait(100)
+                document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
                 for (let index = 0; index < 60 && !document.querySelector('[data-testid="rebuild-readable-mirrors"]'); index += 1) await wait(100)
                 const action = document.querySelector('[data-testid="rebuild-readable-mirrors"]')
                 if (!action) return { ok: false, step: 'rebuild-action-missing' }
@@ -1720,8 +1653,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               try {
                 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
                 document.querySelector('[aria-label="设置"]')?.click()
-                for (let index = 0; index < 60 && !document.querySelector('[data-testid="settings-nav-project"]'); index += 1) await wait(100)
-                document.querySelector('[data-testid="settings-nav-project"]')?.click()
+                for (let index = 0; index < 60 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]'); index += 1) await wait(100)
+                document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
                 for (let index = 0; index < 60 && !document.querySelector('[data-testid="auto-backup-card"]'); index += 1) await wait(100)
                 const card = document.querySelector('[data-testid="auto-backup-card"]')
                 const enabled = document.querySelector('[data-testid="auto-backup-enabled"]')
@@ -1777,8 +1710,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               try {
                 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
                 document.querySelector('[aria-label="设置"]')?.click()
-                for (let index = 0; index < 60 && !document.querySelector('[data-testid="settings-nav-project"]'); index += 1) await wait(100)
-                document.querySelector('[data-testid="settings-nav-project"]')?.click()
+                for (let index = 0; index < 60 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]'); index += 1) await wait(100)
+                document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
                 for (let index = 0; index < 60 && !document.querySelector('[data-testid="manuscript-export-card"]'); index += 1) await wait(100)
                 const card = document.querySelector('[data-testid="manuscript-export-card"]')
                 const button = document.querySelector('[data-testid="export-manuscript"]')
@@ -1901,9 +1834,9 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           console.info('[desktop smoke] storage stage: outline verified')
           const sqliteFormalCapturePath = process.env.LANJIAN_SQLITE_FORMAL_CAPTURE_PATH
           if (sqliteFormalCapturePath) await writeFile(sqliteFormalCapturePath, (await window.capturePage()).toPNG())
-          const stageOutlineCapturePath = process.env.LANJIAN_STAGE_OUTLINE_CAPTURE_PATH
-          if (stageOutlineCapturePath && process.env.LANJIAN_SMOKE_STAGE_OUTLINE === '1') {
-            const stageOutlinePassed = await window.webContents.executeJavaScript(`(async () => {
+          const volumeOutlineCapturePath = process.env.LANJIAN_VOLUME_OUTLINE_CAPTURE_PATH
+          if (volumeOutlineCapturePath && process.env.LANJIAN_SMOKE_VOLUME_OUTLINE === '1') {
+            const volumeOutlinePassed = await window.webContents.executeJavaScript(`(async () => {
               const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
               const setValue = (element, value) => {
                 if (element.isContentEditable) { element.focus(); document.execCommand('selectAll'); document.execCommand('insertText', false, value); return }
@@ -1925,28 +1858,28 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               volumeSubmit.click()
               for (let index = 0; index < 30 && !document.querySelector('.volume-strip article'); index += 1) await wait(100)
               document.querySelector('.volume-strip article')?.click()
-              for (let index = 0; index < 30 && !document.querySelector('.outline-editor > .plain-text-editor .cm-content'); index += 1) await wait(100)
-              if (document.querySelector('[data-testid="create-outline-stage"]')) return { ok: false, step: 'obsolete-stage-create-entry' }
+              for (let index = 0; index < 30 && !document.querySelector('[data-testid="open-outline-expansion"]'); index += 1) await wait(100)
+              if (!document.querySelector('[data-testid="open-outline-expansion"]')) return { ok: false, step: 'volume-mode' }
               const volumeOutline = document.querySelector('.outline-editor > .plain-text-editor .cm-content')
               if (!volumeOutline) return { ok: false, step: 'volume-editor' }
               setValue(volumeOutline, '本卷目标：沈砚确认异世录音的来历，并决定重新登台。')
               const saveVolume = document.querySelector('[data-testid="save-outline-document"]')
               for (let index = 0; index < 30 && saveVolume?.disabled; index += 1) await wait(100)
               saveVolume?.click()
-              for (let index = 0; index < 40 && !(await window.novelDesktop.outlines.list()).volumes.some((item) => item.volume === 1); index += 1) await wait(100)
-              if (!(await window.novelDesktop.outlines.list()).volumes.some((item) => item.volume === 1)) return { ok: false, step: 'volume-formal-save' }
-              const created = await window.novelDesktop.outlines.createStage(1, '旧城追索')
-              const stageId = created.stage.stage
-              await window.novelDesktop.outlines.updateStage(stageId, '旧城追索', '沈砚验证旧录音来源，并在阶段末决定重新登台。')
-              const stage = (await window.novelDesktop.outlines.list()).stages?.find((item) => item.stage === stageId)
-              return { ok: Boolean(stage?.content.includes('阶段末决定重新登台') && stage.chapterIds.length === 0
-                && !document.querySelector('[data-testid="create-outline-stage"]')), step: 'legacy-stage-preserved', stage }
+              let listed = await window.novelDesktop.outlines.list()
+              for (let index = 0; index < 40 && !listed.volumes.some((item) => item.volume === 1); index += 1) {
+                await wait(100)
+                listed = await window.novelDesktop.outlines.list()
+              }
+              const saved = listed.volumes.find((item) => item.volume === 1)
+              const expansion = document.querySelector('[data-testid="open-outline-expansion"]')
+              return { ok: Boolean(saved && expansion), step: 'volume-outline', saved, expansion: expansion?.textContent || '' }
             })()`)
-            if (!stageOutlinePassed.ok) {
-              console.error(`[desktop smoke] stage outline workbench failed: ${JSON.stringify(stageOutlinePassed)}`)
+            if (!volumeOutlinePassed.ok) {
+              console.error(`[desktop smoke] volume outline workbench failed: ${JSON.stringify(volumeOutlinePassed)}`)
               return app.exit(1)
             }
-            await writeFile(stageOutlineCapturePath, (await window.capturePage()).toPNG())
+            await writeFile(volumeOutlineCapturePath, (await window.capturePage()).toPNG())
             return app.exit(0)
           }
           const focusedChapterCardScene = await runFocusedChapterCardSceneScenario({ window })
@@ -2404,8 +2337,9 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             await window.webContents.executeJavaScript(`(async () => {
               document.querySelector('[data-activity="settings"]')?.click()
               await new Promise((resolve) => setTimeout(resolve, 100))
-              document.querySelector('[data-testid="settings-nav-about"]')?.click()
-              await new Promise((resolve) => setTimeout(resolve, 120))
+              // 「高级」已是单页分类：点分类即进入，不再有第二步子项。
+              document.querySelector('[data-testid="settings-category-advanced"]')?.click()
+              await new Promise((resolve) => setTimeout(resolve, 200))
             })()`)
             await writeFile(aboutCapturePath, (await window.capturePage()).toPNG())
           }
@@ -2445,11 +2379,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             const characterView = document.querySelector('[data-testid="timeline-characters-view"]')
             if (!characterView || !document.querySelector('.timeline-workbench h2')?.textContent?.includes('人物档案')
               || characterView.querySelector('input, textarea')) return { ok: false, step: 'timeline-character-line-readonly' }
-            document.querySelector('[data-testid="timeline-mode-volumes"]')?.click()
-            await new Promise((resolve) => setTimeout(resolve, 100))
-            const volumeView = document.querySelector('[data-testid="timeline-volumes-view"]')
-            if (!volumeView || !document.querySelector('.timeline-workbench h2')?.textContent?.includes('卷线')
-              || volumeView.querySelector('input, textarea')) return { ok: false, step: 'timeline-volume-line-readonly' }
             document.querySelector('[data-testid="timeline-mode-events"]')?.click()
             await new Promise((resolve) => setTimeout(resolve, 60))
             const restoredSummary = Array.from(document.querySelectorAll('.timeline-node-summary')).find((item) => item.textContent?.includes('陌生来信抵达'))
@@ -2471,7 +2400,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             console.info('[desktop smoke] settings stage: testing unsaved interface and model routing')
             const modelProbe = await window.webContents.executeJavaScript(`(async () => {
               const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-              document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]')?.click()
               await wait(80)
               const connectionCard = document.querySelector('[data-testid="settings-page-connection"] .ai-connection-card')
               const connectionInputs = connectionCard?.querySelectorAll('.ai-connection-fields input') || []
@@ -2486,7 +2415,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               for (let attempt = 0; attempt < 50 && !document.querySelector('.connection-result'); attempt += 1) await wait(100)
               let connectionResult = document.querySelector('.connection-result')
               if (connectionResult?.classList.contains('failed')) {
-                document.querySelector('[data-testid="settings-nav-routing"]')?.click()
+                document.querySelector('[data-testid="settings-section-tab-routing"]')?.click()
                 await wait(80)
                 const discoveredModel = document.querySelector('[data-testid="shared-model-select"]')
                 discoveredModel?.click()
@@ -2496,7 +2425,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
                   return { ok: false, step: 'discovered-model', text: discoveredModel?.textContent || '' }
                 }
                 discoveredChoice.click()
-                document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+                document.querySelector('[data-testid="settings-section-tab-connection"]')?.click()
                 await wait(80)
                 document.querySelector('[data-testid="test-ai-connection"]')?.click()
                 for (let attempt = 0; attempt < 50 && !document.querySelector('.connection-result.success'); attempt += 1) await wait(100)
@@ -2505,13 +2434,13 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               if (!connectionResult?.classList.contains('success') || !connectionResult.textContent?.includes('真实生成')) {
                 return { ok: false, step: 'connection-result', text: connectionResult?.textContent || '' }
               }
-              document.querySelector('[data-testid="settings-nav-routing"]')?.click()
+              document.querySelector('[data-testid="settings-section-tab-routing"]')?.click()
               await wait(80)
               const modelSelect = document.querySelector('[data-testid="shared-model-select"]')
               if (modelSelect?.tagName !== 'BUTTON'
                 || modelSelect.getAttribute('data-model') !== 'gemini-smoke-model'
                 || modelSelect.getAttribute('data-connection-id') !== connectionId) return { ok: false, step: 'model-routing' }
-              document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+              document.querySelector('[data-testid="settings-section-tab-connection"]')?.click()
               await wait(80)
               Array.from(document.querySelectorAll('.connection-command-actions button')).find((item) => item.textContent?.includes('保存全部接口'))?.click()
               await wait(500)
@@ -2530,7 +2459,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             const evaluationPassed = await window.webContents.executeJavaScript(`(async () => {
               document.querySelector('[data-activity="settings"]')?.click()
               await new Promise((resolve) => setTimeout(resolve, 100))
-              document.querySelector('[data-testid="settings-nav-project"]')?.click()
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
               await new Promise((resolve) => setTimeout(resolve, 150))
               const section = document.querySelector('[data-testid="consistency-evaluation-section"]')
               const start = document.querySelector('[data-testid="start-consistency-evaluation"]')
@@ -2581,7 +2510,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
                 const detail = document.querySelector('[data-testid="timeline-candidate-detail"]')
                 if (!drawer?.textContent?.includes('钟声第一次倒流') || !detail) return { ok: false, step: 'ai-timeline-candidate-visible', drawer: drawer?.textContent || '', trace }
                 trace.push('adopt-locally')
-                Array.from(detail.querySelectorAll('button')).find((item) => item.textContent?.includes('采用为作者事件'))?.click()
+                detail.querySelector('[data-testid="adopt-timeline-candidate"]')?.click()
                 await wait(100)
                 trace.push('verify-no-premature-write')
                 const afterAdopt = await window.novelDesktop.workspace.getTimeline()
@@ -3216,7 +3145,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             }
             await window.webContents.executeJavaScript("document.querySelector('[aria-label=\"设置\"]')?.click()")
             await new Promise((resolve) => setTimeout(resolve, 120))
-            await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"settings-nav-project\"]')?.click()")
+            await window.webContents.executeJavaScript("document.querySelector('[data-floating-window=navigation] [data-window-tab=\"data\"]')?.click()")
             await new Promise((resolve) => setTimeout(resolve, 250))
           }
           const migrationPassed = await window.webContents.executeJavaScript(`(async () => {
@@ -3347,7 +3276,9 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             }
             document.querySelector('[data-activity="settings"]')?.click()
             await wait(120)
-            document.querySelector('[data-testid="settings-nav-trial"]')?.click()
+            document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
+            await wait(150)
+            document.querySelector('[data-testid="settings-section-tab-trial"]')?.click()
             for (let index = 0; index < 40; index += 1) {
               const ready = document.querySelector('[data-testid="save-real-trial-chapter"]')
               if (ready && !ready.disabled && document.querySelector('[data-testid="real-trial-conclusion"]')) break
@@ -3536,8 +3467,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           const rollbackTriggered = await window.webContents.executeJavaScript(`(async () => {
             const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
             document.querySelector('[aria-label="设置"]')?.click()
-            for (let index = 0; index < 40 && !document.querySelector('[data-testid="settings-nav-project"]'); index += 1) await wait(100)
-            document.querySelector('[data-testid="settings-nav-project"]')?.click()
+            for (let index = 0; index < 40 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]'); index += 1) await wait(100)
+            document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
             for (let index = 0; index < 40 && !document.querySelector('[data-testid="rollback-sqlite-storage"]'); index += 1) await wait(100)
             const rollback = document.querySelector('[data-testid="rollback-sqlite-storage"]')
             if (!rollback || rollback.disabled) return false
@@ -3606,7 +3537,8 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           const actionSystemCapturePath = process.env.LANJIAN_ACTION_SYSTEM_CAPTURE_PATH
           if (actionSystemCapturePath) {
             smokeDriverStage = 'action-system-capture'
-            await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"settings-nav-research\"]')?.click()")
+            // 「高级」已是单页分类：点分类即进入，不再有第二步子项。
+            await window.webContents.executeJavaScript("document.querySelector('[data-testid=\\\"settings-category-advanced\\\"]')?.click()")
             await new Promise((resolve) => setTimeout(resolve, 180))
             await writeFile(actionSystemCapturePath, (await window.capturePage()).toPNG())
           }
@@ -3614,7 +3546,9 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           if (appearanceCapturePath) {
             smokeDriverStage = 'appearance-settings'
             const appearanceValid = await window.webContents.executeJavaScript(`(async () => {
-              document.querySelector('[data-testid="settings-nav-appearance"]')?.click()
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="common"]')?.click()
+              await new Promise((resolve) => setTimeout(resolve, 180))
+              document.querySelector('[data-testid="settings-section-tab-appearance"]')?.click()
               await new Promise((resolve) => setTimeout(resolve, 180))
               const page = document.querySelector('[data-testid="settings-page-appearance"]')
               const ranges = document.querySelectorAll('.appearance-sliders input[type="range"]')
@@ -3651,12 +3585,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"planning-proposal\"]')?.scrollIntoView({ block: 'start' })")
           await new Promise((resolve) => setTimeout(resolve, 160))
           await writeFile(planningCapturePath, (await window.capturePage()).toPNG())
-          const chapterSkeletonCapturePath = process.env.LANJIAN_CHAPTER_SKELETON_CAPTURE_PATH
-          if (chapterSkeletonCapturePath) {
-            await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"chapter-skeleton-candidate\"]')?.scrollIntoView({ block: 'start' })")
-            await new Promise((resolve) => setTimeout(resolve, 160))
-            await writeFile(chapterSkeletonCapturePath, (await window.capturePage()).toPNG())
-          }
           const chapterDetailCapturePath = process.env.LANJIAN_CHAPTER_DETAIL_CAPTURE_PATH
           if (chapterDetailCapturePath) {
             await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"chapter-detail-candidate\"]')?.scrollIntoView({ block: 'start' })")
@@ -3706,12 +3634,6 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
             await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"timeline-character-tracks\"]')?.click()")
             await new Promise((resolve) => setTimeout(resolve, 80))
             await writeFile(characterLinesCapturePath, (await window.capturePage()).toPNG())
-          }
-          const volumeLinesCapturePath = process.env.LANJIAN_VOLUME_LINES_CAPTURE_PATH
-          if (volumeLinesCapturePath) {
-            await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"timeline-mode-volumes\"]')?.click()")
-            await new Promise((resolve) => setTimeout(resolve, 180))
-            await writeFile(volumeLinesCapturePath, (await window.capturePage()).toPNG())
           }
           await window.webContents.executeJavaScript("document.querySelector('[data-testid=\"timeline-mode-events\"]')?.click()")
         }
@@ -4488,7 +4410,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
           smokeDriverStage = 'long-manuscript'
           console.info('[desktop smoke] stage: long-manuscript')
           let longChapter = ''
-          for (let index = 1; longChapter.length < 22000; index += 1) longChapter += `第${index}段：陈景安核对书页上的每一行，输入、滚动与保存都不能丢字。\n\n`
+          for (let index = 1; longChapter.length < 22000; index += 1) longChapter += `第${index}段：林知夏核对书页上的每一行，输入、滚动与保存都不能丢字。\n\n`
           longChapter = longChapter.slice(0, 22000)
           const longEditorChapter = `　　${longChapter}`
           const longEditorReady = await window.webContents.executeJavaScript(`(() => { const editor = document.querySelector('[data-testid="manuscript-input"]'); if (!editor) return false; editor.focus(); return true })()`)
@@ -4564,7 +4486,7 @@ export function runDesktopScenarios(window: BrowserWindow, runtime: DesktopRunti
               if (!backupDraftPersisted) return { ok: false, step: 'backup-draft-save', editor: window.__smokeEditorText(), saveState: document.querySelector('[data-testid="manuscript-save-state"]')?.textContent || '' }
               document.querySelector('[aria-label="设置"]')?.click()
               await wait(120)
-              document.querySelector('[data-testid="settings-nav-project"]')?.click()
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
               for (let index = 0; index < 40 && !document.querySelector('[data-testid="create-workspace-backup"]'); index += 1) await wait(100)
               const create = document.querySelector('[data-testid="create-workspace-backup"]')
               if (!create || create.disabled) return { ok: false, step: 'backup-entry', page: document.body.textContent }

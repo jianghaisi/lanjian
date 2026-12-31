@@ -3,12 +3,17 @@ import type { IpcValueDecoder } from '../core/ipc-result-contracts'
 export const researchIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>> = {
   'research:get-settings': researchSettings,
   'research:update-settings': researchSettings,
+  'research:list-models': modelList,
   'research:search': researchResult,
+  'research:search-preview': researchPreview,
+  'research:cancel-search': (value, path) => { if (typeof value !== 'boolean') invalid(path); return value },
   'research:list-sources': sourceList,
   'research:create-source': sourceCardResult,
   'research:update-source': sourceCardResult,
+  'research:delete-source': deletedResult,
   'research:list-events': eventList,
   'research:create-event-candidate': canonicalEventExpected('candidate'),
+  'research:update-event-candidate': canonicalEventExpected('candidate'),
   'research:approve-event': canonicalEventExpected('approved')
 }
 
@@ -17,6 +22,20 @@ export function researchSettings(value: unknown, path: string): unknown {
   httpUrl(result.baseUrl, `${path}.baseUrl`)
   identifier(result.model, `${path}.model`, 500)
   bool(result.apiKeyConfigured, `${path}.apiKeyConfigured`)
+  return value
+}
+
+export function deletedResult(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  if (result.deleted !== true) invalid(`${path}.deleted`)
+  return value
+}
+
+function modelList(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  const models = array(result.models, `${path}.models`)
+  if (models.length > 2_000) invalid(`${path}.models`)
+  models.forEach((item, index) => identifier(item, `${path}.models[${index}]`, 200))
   return value
 }
 
@@ -93,6 +112,16 @@ function researchResult(value: unknown, path: string): unknown {
   stringArray(result.searchedQueries, `${path}.searchedQueries`, 10_000, 500)
   count(result.webSearchCalls, `${path}.webSearchCalls`)
   identifier(result.model, `${path}.model`, 500)
+  return value
+}
+function researchPreview(value: unknown, path: string): unknown {
+  if (value === null) return null
+  const result = object(value, path)
+  identifier(result.operationId, `${path}.operationId`, 36)
+  oneOf(result.transport, ['stream', 'staged'], `${path}.transport`)
+  oneOf(result.phase, ['preparing', 'searching', 'generating', 'parsing'], `${path}.phase`)
+  text(result.message, `${path}.message`, 2000)
+  text(result.content, `${path}.content`, 100000)
   return value
 }
 

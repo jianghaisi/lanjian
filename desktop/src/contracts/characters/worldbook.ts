@@ -2,16 +2,14 @@
 // remain untouched and are never implicitly promoted to public worldbook text.
 export type WorldbookEntry = {
   version: 1
-  aliases: string[]
   description: string
   authorNotes: string
   alwaysInclude: boolean
   chapterIds: number[]
-  secrets: Array<{ id: string; text: string; revealChapterId: number | null; knownBy: string[] }>
 }
 
 export const emptyWorldbookEntry = (): WorldbookEntry => ({
-  version: 1, aliases: [], description: '', authorNotes: '', alwaysInclude: false, chapterIds: [], secrets: []
+  version: 1, description: '', authorNotes: '', alwaysInclude: false, chapterIds: []
 })
 
 export function readWorldbookProfile(profile: unknown): WorldbookEntry | null {
@@ -30,21 +28,10 @@ export function readWorldbookProfile(profile: unknown): WorldbookEntry | null {
     return result
   }
   const chapter = (v: unknown): number => Number.isSafeInteger(v) && Number(v) > 0 ? Number(v) : fail()
-  const id = (v: unknown): string => {
-    const result = text(v, 100)
-    return /^[a-zA-Z0-9_-]+$/.test(result) ? result : fail()
-  }
-  const row = object(value, ['version', 'aliases', 'description', 'authorNotes', 'alwaysInclude', 'chapterIds', 'secrets'])
+  const row = object(value, ['version', 'description', 'authorNotes', 'alwaysInclude', 'chapterIds'])
   if (row.version !== 1 || typeof row.alwaysInclude !== 'boolean') return fail()
-  const secrets = list(row.secrets, 50, v => {
-    const item = object(v, ['id', 'text', 'revealChapterId', 'knownBy'])
-    return { id: id(item.id), text: text(item.text, 10000),
-      revealChapterId: item.revealChapterId === null ? null : chapter(item.revealChapterId), knownBy: list(item.knownBy, 100, id) }
-  })
-  if (new Set(secrets.map(item => item.id)).size !== secrets.length) return fail()
   return { version: 1, description: text(row.description, 30000), authorNotes: text(row.authorNotes, 30000),
-    aliases: list(row.aliases, 50, v => { const alias = text(v, 160).trim(); return alias || fail() }),
-    alwaysInclude: row.alwaysInclude, chapterIds: list(row.chapterIds, 200, chapter), secrets }
+    alwaysInclude: row.alwaysInclude, chapterIds: list(row.chapterIds, 200, chapter) }
 }
 
 export function writeWorldbookProfile(profileJson: string, worldbook: WorldbookEntry): string {

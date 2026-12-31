@@ -15,7 +15,7 @@ export function createPlanningChapterOutlineActions(ports) {
       // Only enrich the acknowledged baseline; author input is independent.
       ports.plannedChapter.value = loaded
       ports.standaloneOutlineEntries.value = ports.standaloneOutlineEntries.value.map(entry =>
-        entry.chapterId === loaded.chapterId ? { ...entry, volume: loaded.volume, stage: loaded.stage, hasManuscript: loaded.hasManuscript, mirrorStatus: loaded.mirrorStatus } : entry)
+        entry.chapterId === loaded.chapterId ? { ...entry, volume: loaded.volume, hasManuscript: loaded.hasManuscript, mirrorStatus: loaded.mirrorStatus } : entry)
       return true
     } catch {
       // An unknown file status stays visible with a read-only retry. It does
@@ -46,7 +46,6 @@ export function createPlanningChapterOutlineActions(ports) {
     const listed = await ports.desktop.outlines.list()
     if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return
     ports.standaloneOutlineEntries.value = listed.chapterOutlines || []
-    ports.stageOutlines.value = listed.stages || []
   }
 
   async function openPlannedChapter(id) {

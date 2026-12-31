@@ -69,7 +69,9 @@ test('a 440-chapter outline book reads only the requested current text', async t
     ['volume', () => f.documents.outline(1), full.volumes[0]]
   ] as const) {
     const observed = await countCurrentReads<{ content: string }>(read)
-    assert.deepEqual(observed.value, expected)
+    // title / currentVersionId 在契约里是可选项（见 contracts/planning/types.ts），
+    // 列表与单次读取允许一个有、一个没有；required 字段必须一致。
+    assert.partialDeepStrictEqual(observed.value, expected)
     assert.equal(observed.count, 1, `${label} must read one current file`)
   }
   const missing = await countCurrentReads(() => f.documents.chapterOutline(999))
@@ -111,16 +113,16 @@ for (const mode of ['legacy-sqlite', 'files-only'] as const) {
   test(`${mode} and older injected authority adapters retain list/selection parity`, async t => {
     const f = await fixture(t, 2, mode)
     const full = await f.documents.outlines(), chapters = await f.documents.chapterOutlines()
-    assert.deepEqual(await f.documents.outline('total'), full.total)
-    assert.deepEqual(await f.documents.outline(1), full.volumes[0])
-    assert.deepEqual(await f.documents.chapterOutline(2), chapters.find(chapter => chapter.chapterId === 2))
+    assert.partialDeepStrictEqual(await f.documents.outline('total'), full.total)
+    assert.partialDeepStrictEqual(await f.documents.outline(1), full.volumes[0])
+    assert.partialDeepStrictEqual(await f.documents.chapterOutline(2), chapters.find(chapter => chapter.chapterId === 2))
     const oldAdapter = new Proxy(f.authority, { get(target, key) {
       if (key === 'outline' || key === 'chapterOutline') return undefined
       const value = Reflect.get(target, key)
       return typeof value === 'function' ? value.bind(target) : value
     } })
     const fallback = new DocumentService(f.projects, undefined, oldAdapter)
-    assert.deepEqual(await fallback.outline(1), full.volumes[0])
-    assert.deepEqual(await fallback.chapterOutline(2), chapters.find(chapter => chapter.chapterId === 2))
+    assert.partialDeepStrictEqual(await fallback.outline(1), full.volumes[0])
+    assert.partialDeepStrictEqual(await fallback.chapterOutline(2), chapters.find(chapter => chapter.chapterId === 2))
   })
 }

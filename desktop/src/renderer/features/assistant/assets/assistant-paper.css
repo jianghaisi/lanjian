@@ -1,0 +1,80 @@
+/* The conversation and writing dock have separate, opaque surfaces.
+   Keep the existing chat grid, scroll restoration and composer owners. */
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace {
+  --assistant-chat-paper:color-mix(in srgb,var(--jade) 2%,var(--surface-raised));
+  --assistant-user-paper:color-mix(in srgb,var(--studio-coral) 9%,var(--surface-raised));
+  background:var(--surface);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-surface-host {
+  background:var(--assistant-chat-paper);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace>header .assistant-mode-switch>button:not(.assistant-utility-button) {
+  border:0;border-radius:12px;padding:4px 10px;background:transparent;color:var(--muted);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace>header .assistant-mode-switch>button.active {
+  background:var(--assistant-user-paper);color:var(--ink);box-shadow:inset 0 -2px var(--studio-coral);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-conversation {
+  padding:20px 16px 24px;gap:22px;background:none;
+}
+/* Wide reading column: cap the transcript so long answers stay readable; the
+   narrow sidebar is far below this cap, so the rule is inert there. */
+:root[data-ui-style=spatial] .global-assistant-host .assistant-conversation {
+  max-width:760px;margin-inline:auto;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message {
+  padding:0;border:1px solid color-mix(in srgb,var(--line) 65%,transparent);box-shadow:0 2px 6px #183e3608;
+  font:400 14px/1.8 var(--sans);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message.assistant {
+  background:var(--surface-raised);border-radius:6px 16px 16px 16px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message.user {
+  background:var(--assistant-user-paper);border-color:color-mix(in srgb,var(--studio-coral) 22%,var(--line));border-radius:16px 4px 16px 16px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message .assistant-message-meta {
+  background:transparent;border:0;padding:10px 12px 0;margin:0;gap:6px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message .assistant-message-body {
+  background:transparent;padding:8px 12px 12px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-chat-message.user .assistant-speaker-mark {
+  color:var(--ink);background:var(--assistant-user-paper);border-color:color-mix(in srgb,var(--studio-coral) 40%,var(--line));
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace [data-testid=copilot-input-overlay] {
+  background:var(--surface);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+  box-shadow:0 -5px 16px #183e360a;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer {
+  box-sizing:border-box;margin:0 auto;padding:10px 16px 12px;gap:6px;width:100%;max-width:760px;
+  background:transparent;border:0;box-shadow:none;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-composer-surface {
+  min-height:0;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface-raised);box-shadow:0 2px 8px #0000000c;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer textarea {
+  background:transparent;border:0;border-radius:0;box-shadow:none;min-height:34px;height:34px;padding:7px 2px;font:14px/1.45 var(--sans);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-composer-surface:focus-within {
+  border-color:var(--jade);outline:2px solid color-mix(in srgb,var(--jade) 20%,transparent);outline-offset:1px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-composer-status {
+  background:transparent;border:0;border-left:2px solid var(--studio-coral);border-radius:0;padding:2px 8px;max-height:64px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-composer-toolbar {
+  display:flex;margin:0;padding:0 2px;gap:8px;align-items:center;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer>footer>.control-button {
+  border-radius:18px;min-height:34px;padding:6px 14px;
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer>footer>.control-button.primary:not(:disabled) {
+  background:var(--studio-action);border-color:transparent;color:var(--studio-action-ink);
+}
+:root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer>footer>.control-button.secondary {
+  background:var(--surface-raised);border:1px solid var(--line-strong);
+}
+@container assistant-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer { padding:8px 12px;gap:4px; }
+  :root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .field-assistant-composer textarea { min-height:30px;height:30px;padding:5px 2px; }
+  :root[data-ui-style=spatial] .studio .global-assistant-host.assistant-workspace .assistant-composer-status { max-height:36px; }
+}

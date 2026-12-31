@@ -50,9 +50,12 @@ export function policyRecords(sources: readonly PolicySource[]): CreativePolicyR
   return validatePolicyRecords(sources.map(({ text: _text, ...record }) => record))
 }
 
-/** Optional bounded genre table in a method asset; plain authored methods also work. */
-function genreGuidance(source: string, params: JsonObject): string {
-  if (!source.trimStart().startsWith('{')) return renderContributionText(source, params)
+type GenreGuidanceTable = {
+  fallback: string
+  genres: Array<{ id: string; guidance: string; subgenres: Array<{ id: string; guidance: string }> }>
+}
+
+function parseGenreGuidanceTable(source: string): GenreGuidanceTable {
   const raw = JSON.parse(source); assertJson(raw, 64 * 1024)
   const root = record(raw, ['format', 'fallback', 'genres'])
   if (root.format !== 'genre-guidance-v1' || !Array.isArray(root.genres) || root.genres.length > 128) return bad()
@@ -65,6 +68,23 @@ function genreGuidance(source: string, params: JsonObject): string {
     return { id: text(g.id, 120), guidance: text(g.guidance, 2000), subgenres }
   })
   if (new Set(genres.map(g => g.id)).size !== genres.length) return bad()
+  return { fallback, genres }
+}
+
+function maxGenreGuidanceEmittedLength(table: GenreGuidanceTable): number {
+  let maxLen = table.fallback.length
+  for (const g of table.genres) {
+    const maxSub = g.subgenres.reduce((m, s) => Math.max(m, s.guidance.length), 0)
+    const len = g.guidance.length + (maxSub > 0 ? 1 + maxSub : 0)
+    if (len > maxLen) maxLen = len
+  }
+  return maxLen
+}
+
+/** Optional bounded genre table in a method asset; plain authored methods also work. */
+function genreGuidance(source: string, params: JsonObject): string {
+  if (!source.trimStart().startsWith('{')) return renderContributionText(source, params)
+  const { fallback, genres } = parseGenreGuidanceTable(source)
   const selected = genres.find(g => g.id === params.genre)
   return [selected?.guidance ?? fallback, selected?.subgenres.find(s => s.id === params.subgenre)?.guidance ?? ''].filter(Boolean).join('\n')
 }
@@ -103,12 +123,20 @@ export function validateCreativeAssets(manifest: PluginManifest, files: Readonly
     if (c.kind !== 'creative-policy' && c.kind !== 'team-preset') continue
     if (c.kind === 'creative-policy' && c.mode === 'disabled') continue
     const source = files.get(c.asset!)
-    if (source === undefined || !source.trim() || source.length > 12000) bad()
-    characters += source!.length
-    if (c.kind === 'team-preset') validateCreativeTeam(JSON.parse(source!))
+    if (source === undefined || !source.trim()) return bad()
+    const isGenreTable = c.kind === 'creative-policy' && c.slot === 'genre-guidance' && source.trimStart().startsWith('{')
+    if (isGenreTable) {
+      const emittedMax = maxGenreGuidanceEmittedLength(parseGenreGuidanceTable(source))
+      if (emittedMax > 12000) bad()
+      characters += emittedMax
+    } else {
+      if (source.length > 12000) bad()
+      characters += source.length
+    }
+    if (c.kind === 'team-preset') validateCreativeTeam(JSON.parse(source))
     else {
-      if (c.slot === 'genre-guidance') genreGuidance(source!, {})
-      for (const match of source!.matchAll(/\{\{([^{}]+)\}\}/g)) if (c.configSchema.type !== 'object' || !Object.hasOwn(c.configSchema.properties, match[1])) bad()
+      if (!isGenreTable && c.slot === 'genre-guidance') genreGuidance(source, {})
+      for (const match of source.matchAll(/\{\{([^{}]+)\}\}/g)) if (c.configSchema.type !== 'object' || !Object.hasOwn(c.configSchema.properties, match[1])) bad()
     }
   }
   if (characters > contributionLimits.contextChars) bad()

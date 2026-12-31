@@ -1,13 +1,17 @@
 import type { InspirationApi, InspirationSelectionReceipt } from './types'
 import { decodeSourceClassification, decodeClassificationRequest, decodeImportClassifications } from './validation'
-import { decodeInspirationCard, decodeInspirationExtraction, decodeInspirationJob, decodeInspirationSearch, decodeInspirationSegment, decodeInspirationSource, inspirationDecode, inspirationHash, inspirationId, inspirationInt, inspirationObject, inspirationText, safeInspirationUrl } from './validation'
+import { decodeInspirationCard, decodeInspirationExtraction, decodeInspirationFind, decodeInspirationJob, decodeInspirationSearch, decodeInspirationSegment, decodeInspirationSource, inspirationDecode, inspirationHash, inspirationId, inspirationInt, inspirationObject, inspirationText, safeInspirationUrl } from './validation'
 
 const list = inspirationDecode.array
 const noArgs = (a: unknown[]) => { if(a.length) throw new Error('INSPIRATION_ARGS'); return [] as [] }
 const single = <T>(decode: (v:unknown)=>T) => (a:unknown[]):[T] => { if(a.length!==1)throw new Error('INSPIRATION_ARGS');return [decode(a[0])] }
+export function decodeSelectionItem(v:unknown):import('./types').InspirationSelectionItem {
+  const o=inspirationObject(v,['sourceId','sourceVersion','cardId','materialId'])
+  return {sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),cardId:inspirationId(o.cardId),materialId:inspirationText(o.materialId,512,1)}
+}
 export function decodeSelectionReceipt(v:unknown):InspirationSelectionReceipt {
-  const o=inspirationObject(v,['operationId','bookId','sourceId','sourceVersion','cardId','materialId','createdAt'])
-  return {operationId:inspirationId(o.operationId),bookId:inspirationText(o.bookId,32767,1),sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),cardId:inspirationId(o.cardId),materialId:inspirationText(o.materialId,512,1),createdAt:inspirationText(o.createdAt,40,1)}
+  const o=inspirationObject(v,['operationId','bookId','items','createdAt'])
+  return {operationId:inspirationId(o.operationId),bookId:inspirationText(o.bookId,32767,1),items:list(o.items,decodeSelectionItem,20),createdAt:inspirationText(o.createdAt,40,1)}
 }
 export const inspirationResults={
   listSources:(v:unknown)=>list(v,decodeInspirationSource),
@@ -20,17 +24,20 @@ export const inspirationResults={
   readSource:(v:unknown)=>{const o=inspirationObject(v,['source','segments','nextOffset']);return {source:decodeInspirationSource(o.source),segments:list(o.segments,decodeInspirationSegment,20),nextOffset:inspirationInt(o.nextOffset,10000,-1)}},
   readEvidence:(v:unknown)=>inspirationResults.readSource(v),
   readCard:decodeInspirationCard,extract:decodeInspirationJob,getJob:decodeInspirationJob,listJobs:(v:unknown)=>list(v,decodeInspirationJob),stop:decodeInspirationJob,resume:decodeInspirationJob,
-  prepareSelection:(v:unknown)=>{const o=inspirationObject(v,['token','operationId','bookId','bookTitle','card','source','content']);return {token:inspirationId(o.token),operationId:inspirationId(o.operationId),bookId:inspirationText(o.bookId,32767,1),bookTitle:inspirationText(o.bookTitle,300,1),card:decodeInspirationCard(o.card),source:decodeInspirationSource(o.source),content:inspirationText(o.content,20000,1)}},
-  commitSelection:decodeSelectionReceipt
+  prepareSelection:(v:unknown)=>{const o=inspirationObject(v,['token','operationId','bookId','bookTitle','cards','sources','content']);return {token:inspirationId(o.token),operationId:inspirationId(o.operationId),bookId:inspirationText(o.bookId,32767,1),bookTitle:inspirationText(o.bookTitle,300,1),cards:list(o.cards,decodeInspirationCard,20),sources:list(o.sources,decodeInspirationSource,20),content:inspirationText(o.content,200000,1)}},
+  commitSelection:decodeSelectionReceipt,
+  findCards:(v:unknown)=>{const o=inspirationObject(v,['hits','scanned','notice']);return {hits:list(o.hits,v=>{const h=inspirationObject(v,['card','reason']);return {card:decodeInspirationCard(h.card),reason:inspirationText(h.reason,400)}},20),scanned:inspirationInt(o.scanned,1000000),notice:inspirationText(o.notice,2000)}},
+  findPreview:(v:unknown)=>{if(v===null)return null;const o=inspirationObject(v,['operationId','transport','phase','message','content']);if(!['stream','staged'].includes(String(o.transport))||!['preparing','searching','generating','parsing'].includes(String(o.phase)))throw new Error('INSPIRATION_PREVIEW');return {operationId:inspirationId(o.operationId),transport:o.transport as 'stream'|'staged',phase:o.phase as 'preparing'|'searching'|'generating'|'parsing',message:inspirationText(o.message,2000),content:inspirationText(o.content,200000)}},
+  cancelFind:(v:unknown)=>inspirationDecode.bool(v),
 }
 export const inspirationArgs={
   listSources:noArgs,listClassifications:noArgs,setClassification:single(decodeClassificationRequest),capabilities:noArgs,prepareVideoRuntime:noArgs,cancelVideoPreparation:noArgs,listVideoJobs:noArgs,listJobs:noArgs,
   importPreview:single(v=>{const o=inspirationObject(v,['documents']);const documents=list(o.documents,v=>{const d=inspirationObject(v,['name','dataBase64']);return {name:inspirationText(d.name,300,1),dataBase64:inspirationText(d.dataBase64,32*1024*1024,1)}},20);if(!documents.length||documents.reduce((n,d)=>n+d.dataBase64.length,0)>32*1024*1024)throw new Error('INSPIRATION_SIZE');return {documents}}),
   importCommit:(a:unknown[]):[string,import('./types').ImportClassification[]|undefined]=>{if(a.length<1||a.length>2)throw new Error('INSPIRATION_ARGS');return [inspirationId(a[0]),a.length===2?decodeImportClassifications(a[1]):undefined]},videoJob:single(inspirationId),stopVideo:single(inspirationId),videoPreview:single(v=>{const o=inspirationObject(v,['url','operationId']);return {url:safeInspirationUrl(o.url),operationId:inspirationId(o.operationId)}}),
-  search:single(decodeInspirationSearch),readCard:single(inspirationId),readEvidence:single(inspirationId),getJob:single(inspirationId),stop:single(inspirationId),extract:single(decodeInspirationExtraction),commitSelection:single(inspirationId),
+  search:single(decodeInspirationSearch),readCard:single(inspirationId),readEvidence:single(inspirationId),getJob:single(inspirationId),stop:single(inspirationId),extract:single(decodeInspirationExtraction),commitSelection:single(inspirationId),findCards:single(decodeInspirationFind),findPreview:single(inspirationId),cancelFind:single(inspirationId),
   readSource:single(v=>{const o=inspirationObject(v,['sourceId','sourceVersion','offset','limit']);return {sourceId:inspirationId(o.sourceId),sourceVersion:inspirationHash(o.sourceVersion),offset:inspirationInt(o.offset,10000),limit:inspirationInt(o.limit,20,1)}}),
   resume:single(v=>{const o=inspirationObject(v,['jobId','expectedRevision']);return {jobId:inspirationId(o.jobId),expectedRevision:inspirationInt(o.expectedRevision,1e9,1)}}),
-  prepareSelection:single(v=>{const o=inspirationObject(v,['bookId','cardId','sourceVersion','operationId']);return {bookId:inspirationText(o.bookId,32767,1),cardId:inspirationId(o.cardId),sourceVersion:inspirationHash(o.sourceVersion),operationId:inspirationId(o.operationId)}})
+  prepareSelection:single(v=>{const o=inspirationObject(v,['bookId','cards','operationId']);const cards=list(o.cards,v=>{const c=inspirationObject(v,['cardId','sourceVersion']);return {cardId:inspirationId(c.cardId),sourceVersion:inspirationHash(c.sourceVersion)}},20);if(!cards.length)throw new Error('INSPIRATION_ARGS');return {bookId:inspirationText(o.bookId,32767,1),cards,operationId:inspirationId(o.operationId)}})
 }
 export function decodeVideoJob(v:unknown):import('./types').InspirationVideoJob {
   const o=inspirationObject(v,['id','url','status','stage','progress','notice','preview','createdAt','updatedAt'])
@@ -40,5 +47,5 @@ export function decodeVideoJob(v:unknown):import('./types').InspirationVideoJob 
 export const inspirationIpcResults=Object.fromEntries(Object.entries({...inspirationResults,listVideoJobs:(v:unknown)=>list(v,decodeVideoJob),cancelVideoPreparation:inspirationResults.capabilities,videoPreview:decodeVideoJob,videoJob:decodeVideoJob,stopVideo:decodeVideoJob,prepareVideoRuntime:inspirationResults.capabilities}).map(([name,decode])=>[`inspiration:${name}`,decode]))
 export function createInspirationBridge(invoke:<T>(channel:string,...args:unknown[])=>Promise<T>):InspirationApi {
   const call=<T>(name:string,...args:unknown[])=>invoke<T>(`inspiration:${name}`,...args.map(a=>JSON.parse(JSON.stringify(a))))
-  return {listSources:()=>call('listSources'),listClassifications:()=>call('listClassifications'),setClassification:v=>call('setClassification',v),importPreview:v=>call('importPreview',v),importCommit:(v,c)=>c===undefined?call('importCommit',v):call('importCommit',v,c),videoPreview:v=>call('videoPreview',v),listVideoJobs:()=>call('listVideoJobs'),cancelVideoPreparation:()=>call('cancelVideoPreparation'),videoJob:v=>call('videoJob',v),stopVideo:v=>call('stopVideo',v),capabilities:()=>call('capabilities'),prepareVideoRuntime:()=>call('prepareVideoRuntime'),search:v=>call('search',v),readSource:v=>call('readSource',v),readCard:v=>call('readCard',v),readEvidence:v=>call('readEvidence',v),extract:v=>call('extract',v),getJob:v=>call('getJob',v),listJobs:()=>call('listJobs'),stop:v=>call('stop',v),resume:v=>call('resume',v),prepareSelection:v=>call('prepareSelection',v),commitSelection:v=>call('commitSelection',v)}
+  return {listSources:()=>call('listSources'),listClassifications:()=>call('listClassifications'),setClassification:v=>call('setClassification',v),importPreview:v=>call('importPreview',v),importCommit:(v,c)=>c===undefined?call('importCommit',v):call('importCommit',v,c),videoPreview:v=>call('videoPreview',v),listVideoJobs:()=>call('listVideoJobs'),cancelVideoPreparation:()=>call('cancelVideoPreparation'),videoJob:v=>call('videoJob',v),stopVideo:v=>call('stopVideo',v),capabilities:()=>call('capabilities'),prepareVideoRuntime:()=>call('prepareVideoRuntime'),search:v=>call('search',v),readSource:v=>call('readSource',v),readCard:v=>call('readCard',v),readEvidence:v=>call('readEvidence',v),extract:v=>call('extract',v),getJob:v=>call('getJob',v),listJobs:()=>call('listJobs'),stop:v=>call('stop',v),resume:v=>call('resume',v),prepareSelection:v=>call('prepareSelection',v),commitSelection:v=>call('commitSelection',v),findCards:v=>call('findCards',v),findPreview:v=>call('findPreview',v),cancelFind:v=>call('cancelFind',v)}
 }

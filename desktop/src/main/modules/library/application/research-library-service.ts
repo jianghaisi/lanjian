@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { AppError } from '../../../core/errors/app-error'
 import { normalizeStoryText, storyEventSignature } from '../../timeline/domain/story-event'
 import { projectDirectory, projectExistingPath } from '../../../platform/storage/project-path'
-import type { CanonicalEvent, EventCandidateCreateInput, SourceCard, SourceCardCreateInput, SourceCardUpdateInput } from '../../../../contracts/index'
+import type { CanonicalEvent, EventCandidateCreateInput, EventCandidateUpdateInput, EvidenceRef, SourceCard, SourceCardCreateInput, SourceCardUpdateInput } from '../../../../contracts/index'
 import { writeJson } from '../../../platform/storage/json-store'
 import { ProjectService } from './project-service'
 
@@ -20,11 +20,16 @@ type FormalMaterialSourcePort = {
   importMaterialSources(workItemId: string, sources: SourceCard[], observedMirrorHash?: string): Promise<SourceCard[]>
   addMaterialSources(workItemId: string, sources: SourceCard[]): Promise<SourceCard[]>
   updateMaterialSource(workItemId: string, source: SourceCard): Promise<SourceCard>
+  deleteMaterialSource?(workItemId: string, id: string): Promise<void>
   canonicalEventsReady(workItemId: string): Promise<boolean>
   canonicalEvents(workItemId: string): Promise<CanonicalEvent[]>
   importCanonicalEvents(workItemId: string, events: CanonicalEvent[], observedMirrorHash?: string): Promise<CanonicalEvent[]>
   createCanonicalEvent(workItemId: string, event: CanonicalEvent): Promise<CanonicalEvent>
   approveCanonicalEvent(workItemId: string, id: string): Promise<CanonicalEvent>
+  /** 便签可作为事件证据；实现方返回当前作品的便签记录。 */
+  ideas?(workItemId: string, status?: 'candidate' | 'approved' | 'archived'): Promise<Array<{ id: string; title: string; content: string }>>
+  /** 就地修改尚未确认的候选事件。 */
+  updateCanonicalEventCandidate?(workItemId: string, id: string, input: { time: string; characters: string[]; location: string; event: string; result?: string; evidenceSourceIds?: string[] }): Promise<CanonicalEvent>
 }
 type SourceBackend = { root: string; formal: boolean; sources: SourceCard[] }
 type EventBackend = { root: string; formal: boolean; events: CanonicalEvent[] }
@@ -68,40 +73,27 @@ export class ResearchLibraryService {
     return this.serialize(() => this.updateSourceNow(id, input))
   }
 
-  async importManualDocument(title: string, content: string): Promise<SourceCard[]> {
+  /** 删除一张资料卡；被正式事件当作证据的资料由存储层拒绝删除。 */
+  async deleteSource(id: string): Promise<{ deleted: true }> {
     return this.serialize(async () => {
-      const cleanTitle = title.trim()
-      const chunks = splitManualDocument(content)
-      if (!cleanTitle || !chunks.length) throw new AppError('VALIDATION_ERROR', '作者资料需要标题和可读取的文本内容。', { recoverable: true })
       const backend = await this.sourceBackend()
-      const now = new Date().toISOString()
-      const sources = chunks.map((excerpt, index): SourceCard => {
-        const chunkTitle = chunks.length === 1 ? cleanTitle : `${cleanTitle}（${index + 1}/${chunks.length}）`
-        return {
-          id: crypto.randomUUID(),
-          provider: 'txt-import',
-          sourceType: 'manual',
-          title: chunkTitle.slice(0, 200),
-          capturedAt: now,
-          excerpt,
-          userNotes: '由作者作品相关文件导入；只作创作资料，需人工确认后才能成为正式事件或设定。',
-          contentHash: sourceContentHash(chunkTitle, excerpt)
-        }
-      })
-      const existing = new Set(backend.sources.map((item) => item.contentHash))
-      if (sources.some((item) => existing.has(item.contentHash))) {
-        throw new AppError('CONFLICT', '这份作者资料已经导入过，请直接使用已有资料卡。', { recoverable: true })
+      if (!backend.sources.some((source) => source.id === id)) {
+        throw new AppError('NOT_FOUND', '这条资料不存在或已经移除，请重新选择。', { recoverable: true })
       }
-      if (backend.sources.length + sources.length > 100_000) throw invalidSourceStore()
       await this.assertCurrentRoot(backend.root)
-      if (backend.formal) await this.formalSources!.addMaterialSources(backend.root, sources)
-      else {
-        const store: SourceStore = { version: 1, sources: [...sources, ...backend.sources] }
+      if (backend.formal) {
+        if (!this.formalSources!.deleteMaterialSource) {
+          throw new AppError('FEATURE_UNAVAILABLE', '当前存储不支持删除资料卡，请先完成本书的素材迁移。', { recoverable: true })
+        }
+        await this.formalSources!.deleteMaterialSource(backend.root, id)
+      } else {
+        const store: SourceStore = { version: 1, sources: backend.sources.filter((source) => source.id !== id) }
         await writeJson(await this.file('sources.json', backend.root), store)
       }
-      return structuredClone(sources)
+      return { deleted: true as const }
     })
   }
+
 
   private async createSourceNow(input: SourceCardCreateInput): Promise<SourceCard> {
     const title = input.title.trim()
@@ -146,7 +138,7 @@ export class ResearchLibraryService {
     if (!source) throw new AppError('NOT_FOUND', '这条资料不存在或已经移除，请重新选择。', { recoverable: true })
 
     const title = input.title.trim()
-    const userNotes = input.userNotes.trim()
+    const userNotes = input.userNotes === undefined ? source.userNotes : input.userNotes.trim()
     if (!title) throw new AppError('VALIDATION_ERROR', '资料标题不能为空。', { recoverable: true })
     if (source.sourceType !== 'manual') {
       if (input.excerpt !== undefined && input.excerpt.trim() !== source.excerpt) {
@@ -198,10 +190,58 @@ export class ResearchLibraryService {
     return this.serialize(() => this.createEventCandidateNow(input))
   }
 
+  async updateEventCandidate(id: string, input: EventCandidateUpdateInput): Promise<CanonicalEvent> {
+    return this.serialize(() => this.updateEventCandidateNow(id, input))
+  }
+
+  private async updateEventCandidateNow(id: string, input: EventCandidateUpdateInput): Promise<CanonicalEvent> {
+    if (!input.time.trim() || !input.characters.some((item) => item.trim()) || !input.location.trim() || !input.event.trim()) {
+      throw new AppError('VALIDATION_ERROR', '事件候选必须完整填写时间、人物、地点和事件。', { recoverable: true })
+    }
+    const sources = await this.sourceBackend()
+    const backend = await this.eventBackend(sources)
+    const existing = backend.events.find((item) => item.id === id)
+    if (!existing) throw new AppError('NOT_FOUND', '事件候选不存在或已经移除。', { recoverable: true })
+    if (existing.status !== 'candidate') throw new AppError('CONFLICT', '已确认的事件不能在候选阶段修改。', { recoverable: true })
+    const appended = this.evidenceForSourceIds(sources.sources, input.evidenceSourceIds ?? [])
+    const known = new Set(existing.evidenceRefs.map((ref) => ref.sourceId))
+    const additions = appended.filter((ref) => !known.has(ref.sourceId))
+    if (backend.formal) {
+      if (!this.formalSources?.updateCanonicalEventCandidate) throw new AppError('FEATURE_UNAVAILABLE', '当前存储不支持就地修改候选事件。', { recoverable: true })
+      await this.assertCurrentRoot(backend.root)
+      return structuredClone(await this.formalSources.updateCanonicalEventCandidate(backend.root, id, { ...input, evidenceSourceIds: additions.map((ref) => ref.sourceId) }))
+    }
+    existing.time = input.time.trim()
+    existing.characters = input.characters.map((item) => item.trim()).filter(Boolean)
+    existing.location = input.location.trim()
+    existing.event = input.event.trim()
+    if (input.result?.trim()) existing.result = input.result.trim()
+    else delete existing.result
+    if (additions.length) existing.evidenceRefs = [...existing.evidenceRefs, ...additions]
+    await this.assertCurrentRoot(backend.root)
+    await writeJson(await this.file('events.json', backend.root), { version: 1, events: backend.events } satisfies EventStore)
+    return existing
+  }
+
+  /** 把资料卡 ID 列表解析成证据引用；重复与空值被忽略，缺失的卡片直接报错。 */
+  private evidenceForSourceIds(all: SourceCard[], ids: string[]): EvidenceRef[] {
+    const seen = new Set<string>()
+    const refs: EvidenceRef[] = []
+    for (const raw of ids) {
+      const id = String(raw ?? '').trim()
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      const source = all.find((item) => item.id === id)
+      if (!source) throw new AppError('NOT_FOUND', '引用的资料卡不存在，请重新选择。', { recoverable: true })
+      refs.push({ sourceId: source.id, excerpt: (source.excerpt || source.userNotes).slice(0, 2_000) })
+    }
+    return refs
+  }
+
   private async createEventCandidateNow(input: EventCandidateCreateInput): Promise<CanonicalEvent> {
     const sources = await this.sourceBackend()
-    const source = sources.sources.find((item) => item.id === input.sourceId)
-    if (!source) throw new AppError('NOT_FOUND', '引用的资料卡不存在，请重新选择。', { recoverable: true })
+    const evidenceRefs = this.evidenceForSourceIds(sources.sources, input.sourceIds?.length ? input.sourceIds : input.sourceId ? [input.sourceId] : [])
+    if (!evidenceRefs.length) throw new AppError('VALIDATION_ERROR', '事件候选至少要挂一份资料卡作为证据。', { recoverable: true })
     if (!input.time.trim() || !input.characters.some((item) => item.trim()) || !input.location.trim() || !input.event.trim()) {
       throw new AppError('VALIDATION_ERROR', '事件候选必须完整填写时间、人物、地点和事件。', { recoverable: true })
     }
@@ -212,7 +252,7 @@ export class ResearchLibraryService {
       location: input.location.trim(),
       event: input.event.trim(),
       ...(input.result?.trim() ? { result: input.result.trim() } : {}),
-      evidenceRefs: [{ sourceId: source.id, excerpt: (source.excerpt || source.userNotes).slice(0, 2_000) }],
+      evidenceRefs,
       confidence: 1,
       status: 'candidate',
       createdAt: new Date().toISOString()
@@ -281,12 +321,18 @@ export class ResearchLibraryService {
     if (!await this.formalSources.materialSourcesReady(root)) {
       const legacy = await this.readSources(root)
       await this.assertCurrentRoot(root)
-      await this.formalSources.importMaterialSources(root, legacy.store.sources, legacy.observedHash)
+      // 作品资料导入已下线：历史 JSON 里的 txt-import 卡不再迁入正式账本；
+      // 内容因此变化时不再复用旧镜像指纹，改为按保留后的资料重新生成镜像。
+      const retainedSources = legacy.store.sources.filter((source) => source.provider !== 'txt-import')
+      const retiredAny = retainedSources.length !== legacy.store.sources.length
+      await this.formalSources.importMaterialSources(root, retainedSources, retiredAny ? undefined : legacy.observedHash)
     }
     const sources = await this.formalSources.materialSources(root)
     await this.assertCurrentRoot(root)
     return { root, formal: true, sources }
   }
+
+
 
   private async eventBackend(sources: SourceBackend, forWrite = true): Promise<EventBackend> {
     const { root } = sources
@@ -295,7 +341,7 @@ export class ResearchLibraryService {
       const formal = await this.formalSources?.readCanonicalEvents?.(root)
       const events = formal ?? (await this.readEvents(root)).store.events
       const sourceIds = new Set(sources.sources.map((source) => source.id))
-      if (events.some((event) => event.evidenceRefs.some((reference) => !sourceIds.has(reference.sourceId)))) throw invalidEventStore()
+      if (events.some((event) => event.evidenceRefs.some((reference) => reference.sourceId !== undefined && !sourceIds.has(reference.sourceId)))) throw invalidEventStore()
       await this.assertCurrentRoot(root)
       return { root, formal: formal !== null && formal !== undefined, events }
     }
@@ -307,7 +353,7 @@ export class ResearchLibraryService {
     if (!await this.formalSources!.canonicalEventsReady(root)) {
       const legacy = await this.readEvents(root)
       const sourceIds = new Set(sources.sources.map((source) => source.id))
-      if (legacy.store.events.some((event) => event.evidenceRefs.some((reference) => !sourceIds.has(reference.sourceId)))) throw invalidEventStore()
+      if (legacy.store.events.some((event) => event.evidenceRefs.some((reference) => reference.sourceId !== undefined && !sourceIds.has(reference.sourceId)))) throw invalidEventStore()
       await this.assertCurrentRoot(root)
       await this.formalSources!.importCanonicalEvents(root, legacy.store.events, legacy.observedHash)
     }
@@ -375,32 +421,6 @@ function sourceContentHash(title: string, excerpt: string): string {
 function sourceMatches(source: SourceCard, terms: string[]): boolean {
   const content = [source.title, source.excerpt, source.userNotes, source.author || '', source.provider].join('\n').normalize('NFKC').toLocaleLowerCase()
   return terms.some((term) => content.includes(term))
-}
-
-function splitManualDocument(content: string): string[] {
-  const normalized = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-  if (!normalized) return []
-  if (normalized.length > 2_000_000) throw new AppError('VALIDATION_ERROR', '作品相关文件超过 200 万字符，请先按卷或主题拆分。', { recoverable: true })
-  const limit = 18_000
-  const paragraphs = normalized.split(/\n{2,}/).map((item) => item.trim()).filter(Boolean)
-  const chunks: string[] = []
-  let current = ''
-  const flush = (): void => {
-    if (current.trim()) chunks.push(current.trim())
-    current = ''
-  }
-  for (const paragraph of paragraphs) {
-    if (paragraph.length > limit) {
-      flush()
-      for (let start = 0; start < paragraph.length; start += limit) chunks.push(paragraph.slice(start, start + limit).trim())
-      continue
-    }
-    const next = current ? `${current}\n\n${paragraph}` : paragraph
-    if (next.length > limit) flush()
-    current = current ? `${current}\n\n${paragraph}` : paragraph
-  }
-  flush()
-  return chunks
 }
 
 function uniqueReferences(references: SourceCardCreateInput['references']): NonNullable<SourceCard['references']> {

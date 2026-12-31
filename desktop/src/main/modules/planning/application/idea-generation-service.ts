@@ -58,7 +58,6 @@ export class IdeaGenerationService {
       if (previous.some((task) => activeStatuses.includes(task.status))) throw conflict('本书已有灵感任务，请先停止或等待完成。')
       const source = await this.db(root, (database) => database.listIdeas().find((idea) => idea.id === input.ideaId))
       if (!source || source.updatedAt !== input.expectedUpdatedAt) throw conflict('灵感已经改变，请重新打开后再生成。')
-      if (source.status === 'archived') throw conflict('归档灵感不能启动生成。')
       const policy = await (this.capturePolicy?.() ?? creativePolicyRun())
       const ai = this.ai.captureRun ? await this.ai.captureRun(['outline']) : this.ai
       const [context, model] = await this.withPolicy(policy, () => Promise.all([this.context(false, policy), ai.modelFor('outline')]))
@@ -131,7 +130,7 @@ export class IdeaGenerationService {
         .some((task) => activeStatuses.includes(task.status)))
       if (hasActiveTask) throw conflict('本书已有灵感任务，请先停止或等待完成。')
       const source = await this.db(root, (database) => database.listIdeas().find((idea) => idea.id === checkpoint.source.id))
-      if (!source || source.updatedAt !== checkpoint.source.updatedAt || source.status === 'archived') {
+      if (!source || source.updatedAt !== checkpoint.source.updatedAt) {
         throw conflict('原灵感已经变化，请打开当前内容后重新生成。')
       }
       await this.assertCurrent(root)
@@ -307,7 +306,7 @@ export class IdeaGenerationService {
     // live model and source afterwards so changes during those reads cannot send.
     if (checkpoint.modelIdentity && (await this.modelIdentity(this.ai, checkpoint.model) !== checkpoint.modelIdentity || await this.modelIdentity(prepared.ai, checkpoint.model) !== checkpoint.modelIdentity)) throw conflict('原灵感模型配置已经变化，请重新发起。')
     const source = await this.db(root, database => database.listIdeas().find(idea => idea.id === checkpoint.source.id))
-    if (!source || JSON.stringify(source) !== JSON.stringify(checkpoint.source) || source.status === 'archived') throw conflict('原灵感已经变化，请从当前灵感重新发起。')
+    if (!source || JSON.stringify(source) !== JSON.stringify(checkpoint.source)) throw conflict('原灵感已经变化，请从当前灵感重新发起。')
     await prepared.policy.assertAuthorized?.(); signal?.throwIfAborted()
   }
 

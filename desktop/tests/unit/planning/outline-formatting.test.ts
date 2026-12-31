@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatOutlineWhitespace } from '../../../src/renderer/features/planning/services/outline-formatting'
+import { formatOutlineParagraphs, formatOutlineWhitespace, hasOutlineStructure } from '../../../src/renderer/features/planning/services/outline-formatting'
 
 test('outline formatting collapses redundant prose blanks without rewriting text or CRLF', () => {
   const original = '# 卷纲\r\n\r\n\r\n目标：寻回信件。\r\n\r\n\r\n\r\n结尾：进入旧城。'
@@ -24,4 +24,25 @@ test('empty content and repeated formatting have no additional effect', () => {
     const formatted = formatOutlineWhitespace(original)
     assert.equal(formatOutlineWhitespace(formatted), formatted)
   }
+})
+
+test('prose outlines get manuscript first-line indent and blank lines between paragraphs', () => {
+  const source = '第一段。\n第二段。\n\n\n第三段。'
+  assert.equal(formatOutlineParagraphs(source), '　　第一段。\n\n　　第二段。\n\n　　第三段。')
+  const once = formatOutlineParagraphs(source)
+  assert.equal(formatOutlineParagraphs(once), once)
+})
+
+test('prose outline formatting honours the layout switches', () => {
+  assert.equal(
+    formatOutlineParagraphs('第一段。\n第二段。', { firstLineIndent: false, paragraphSpacing: false }),
+    '第一段。\n第二段。'
+  )
+})
+
+test('structured outlines only lose redundant blanks and keep headings, lists, quotes and fences', () => {
+  const structured = '# 卷纲\n\n\n- 线索\n\n\n> 引用\n\n\n~~~\n代码\n~~~'
+  assert.equal(formatOutlineParagraphs(structured), formatOutlineWhitespace(structured))
+  assert.equal(hasOutlineStructure(structured), true)
+  assert.equal(hasOutlineStructure('第一段。\n　　第二段。'), false)
 })

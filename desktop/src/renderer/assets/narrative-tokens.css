@@ -4,7 +4,8 @@
   --color-muted:#676E69; --color-line:#D8D6CF; --color-jade:#287A68;
   --color-orange:#E99A35; --color-danger:#B4473E; --color-rail:#E5E5DF;
   --space-1:.5rem; --space-2:1rem; --space-3:1.5rem; --space-4:2rem; --space-5:2.5rem;
-  --radius-panel:.125rem; --duration-fast:140ms; --duration-panel:220ms;
+  --radius-panel:.125rem; --duration-fast:140ms; --duration-panel:240ms;
+  --radius-card:12px; --radius-control:10px;
   --color-action:#EFA348; --color-action-ink:#202722; --color-action-hover:#F5B86A;
   --type-caption:11px; --type-meta:12px; --type-control:14px; --type-body:14px;
   --type-reading:18px; --type-section-title:20px; --type-card-title:18px; --type-page-title:28px;

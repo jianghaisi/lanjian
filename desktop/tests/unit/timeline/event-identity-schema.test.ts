@@ -10,6 +10,7 @@ import { WORKSPACE_DATABASE_SCHEMA_VERSION, type WorkspaceCanonicalEventRecord }
 import { canonicalEventIdentityCopySql, canonicalEventIdentityGuardsSql, assertCanonicalEventIdentitySchema } from '../../../src/main/modules/timeline/adapters/canonical-event-identity-schema'
 import { CanonicalEventVersions, canonicalEventVersionTables } from '../../../src/main/modules/timeline/adapters/canonical-event-versions'
 import { LocalEventSourceSnapshotReader } from '../../../src/main/modules/timeline/adapters/event-source-snapshot'
+import { ideaEvidenceGuardSql, ideaEvidenceRefsSql, ideaPromotionScopeSql, ideaTableSql } from '../../fixtures/idea-evidence-schema-expectations'
 import { canonicalDirectory } from '../../../src/main/platform/storage/project-path'
 import { rebuildSqliteTable } from '../../../src/main/platform/storage/sqlite-table-rebuild'
 import { SqliteWorkspaceDatabaseFactory, workspaceDatabaseMigrations } from '../../../src/main/platform/storage/workspace-database'
@@ -68,7 +69,7 @@ function insertEvent(db: DatabaseSync, value = event, rowid = 11) {
     VALUES (?,?,'book-one',?,?,?,?,?,?,?,?,?,?,?)`).run(rowid, value.id, value.time, value.location, value.event, value.result ?? null,
     value.confidence, value.status, value.conflictGroupId ?? null, storyEventSignature(value), 'retained-slot', value.createdAt, value.approvedAt ?? null)
   value.characters.forEach((name, ordinal) => db.prepare('INSERT INTO canonical_event_characters VALUES (?,?,?,?)').run(value.id, ordinal, name, name))
-  value.evidenceRefs.forEach((ref, ordinal) => db.prepare('INSERT INTO canonical_event_evidence_refs VALUES (?,?,?,?)').run(value.id, ordinal, ref.sourceId, ref.excerpt))
+  value.evidenceRefs.forEach((ref, ordinal) => db.prepare('INSERT INTO canonical_event_evidence_refs (event_id, ordinal, source_id, excerpt) VALUES (?,?,?,?)').run(value.id, ordinal, ref.sourceId, ref.excerpt))
 }
 function seed(f: Fixture, versioned = true) {
   using(f, db => {
@@ -141,21 +142,56 @@ test('schema-38 rebuild retains exact rowids, all rows/history, foreign keys, cu
   await upgrade(f); const after = state(f)
   assert.equal(after.version, WORKSPACE_DATABASE_SCHEMA_VERSION)
   assert.deepEqual(after.columns, before.columns)
+  // schema 55 退役别名表：它不再出现在升级后的库里，单独断言。
+  assert.equal(after.foreignKeys.character_aliases, undefined)
   for (const table of Object.keys(before.foreignKeys)) {
+    if (table === 'character_aliases') continue
     const added = after.foreignKeys[table]!.filter(row => row.from === 'review_application_id')
     if (['body_versions', 'outline_versions'].includes(table)) {
       assert.equal(added.length, 1); assert.equal(added[0]!.table, 'document_review_applications'); assert.equal(added[0]!.to, 'id')
     } else assert.equal(added.length, 0)
-    const semantic = (rows: typeof added) => rows.filter(row => row.from !== 'review_application_id').map(({ id, ...row }) => row)
+    // schema 39 起版本表带 review_application_id，schema 51 起证据可以是 idea（idea_id），schema 57 起账目按章归属（chapter_id）。
+    const addedColumns = new Set(['review_application_id', 'idea_id', 'chapter_id'])
+    const semantic = (rows: typeof added) => rows.filter(row => !addedColumns.has(String(row.from))).map(({ id, ...row }) => row)
     assert.deepEqual(semantic(after.foreignKeys[table]!), semantic(before.foreignKeys[table]!), table)
   }
   assert.deepEqual(after.eventRows, before.eventRows)
+  const expectedRow = (table: string, row: Record<string, unknown>) => {
+    if (table === 'projects') {
+      return {
+        ...row,
+        current_schema_version: WORKSPACE_DATABASE_SCHEMA_VERSION,
+        text_authority: 'legacy-sqlite',
+        // 自动保存合并窗口的旧默认 30 秒被迁移统一抬到 5 分钟。
+        autosave_merge_window_ms: Number(row.autosave_merge_window_ms) === 30_000 ? 300_000 : row.autosave_merge_window_ms
+      }
+    }
+    if (['body_versions', 'outline_versions'].includes(table)) return { ...row, review_application_id: null }
+    // schema 51 给事件证据表加了 idea_id，老数据统一补 null。
+    if (table === 'canonical_event_evidence_refs') return { ...row, idea_id: null }
+    if (table === 'resource_ledger') return { ...row, chapter_id: null, source: 'manual' }
+    return row
+  }
   for (const [table, rows] of Object.entries(before.rows)) {
-    const expected = table === 'projects' ? rows.map(row => ({ ...row, current_schema_version: WORKSPACE_DATABASE_SCHEMA_VERSION, text_authority: 'legacy-sqlite' })) : ['body_versions', 'outline_versions'].includes(table) ? rows.map(row => ({ ...row, review_application_id: null })) : rows
+    if (table === 'character_aliases') { assert.equal(after.rows[table], undefined, table); continue }
+    const expected = rows.map(row => expectedRow(table, row))
     const actual = table === 'schema_migrations' ? after.rows[table]!.filter(row => Number(row.version) <= 38) : after.rows[table]!
     assert.deepEqual(actual.map(row => ({ ...row })), expected.map(row => ({ ...row })), table)
   }
-  for (const definition of before.schema.filter(row => !['canonical_events', 'projects_schema_version_v38_after_insert'].includes(String(row.name)))) {
+  // 后续 schema 版会改写这几张表：canonical_events（39）、projects（41）、
+  // ideas 与事件证据表（49–51）；它们的期望结构单独断言。
+  const rewritten = ['canonical_events', 'canonical_event_evidence_refs', 'canonical_event_evidence_scope_guard', 'ideas',
+    'ideas_promotion_scope_insert', 'ideas_promotion_scope_update', 'projects_schema_version_v38_after_insert',
+    // schema 55 退役别名：旧表、校验触发器与索引一起消失。
+    'character_aliases', 'character_aliases_scope_guard', 'idx_character_aliases_project_normalized',
+    // schema 56 给资料对象加命名状态、类别与自定义属性；schema 57 给账目加章节与来源列。
+    'entities', 'resource_ledger',
+    // schema 57 退役账目 append-only 触发器。
+    'resource_ledger_balance_guard', 'resource_ledger_no_update', 'resource_ledger_no_delete',
+    // schema 58 给作品配置加项目级 automation 档。
+    // schema 58 给作品配置加项目级 automation 档；schema 60 退役阶段纲，改写 kind 守卫触发器。
+    'workspace_config_documents', 'outline_node_metadata_kind_guard', 'outline_node_metadata_kind_update_guard', 'outline_nodes_planning_kind_guard']
+  for (const definition of before.schema.filter(row => !rewritten.includes(String(row.name)))) {
     const actual = after.schema.find(row => row.name === definition.name)
     if (definition.name === 'projects') {
       assert.equal(String(actual?.sql).replace(", text_authority TEXT NOT NULL DEFAULT 'legacy-sqlite'\n  CHECK(text_authority IN ('legacy-sqlite', 'files-v1'))", ''), definition.sql)
@@ -164,6 +200,24 @@ test('schema-38 rebuild retains exact rowids, all rows/history, foreign keys, cu
     } else if (definition.name === 'body_versions_ai_task_reference_guard') {
       assert.equal(actual?.sql, String(definition.sql).replace('BEFORE INSERT ON body_versions\nBEGIN', 'BEFORE INSERT ON body_versions\nWHEN NEW.review_application_id IS NULL\nBEGIN'))
     } else assert.deepEqual(actual, definition, String(definition.name))
+  }
+  // schema 58 只给作品配置的 kind 白名单加 automation，其余定义保持不变。
+  const configDocumentsSql = String(after.schema.find(row => row.name === 'workspace_config_documents')?.sql)
+  assert.ok(configDocumentsSql.includes("'world_map', 'automation'"), 'schema 58 作品配置允许 automation 档')
+  const archiveEntitiesSql = String(after.schema.find(row => row.name === 'entities')?.sql)
+  for (const column of ["name_status TEXT NOT NULL DEFAULT 'named'", "kind TEXT NOT NULL DEFAULT ''", "attributes_json TEXT NOT NULL DEFAULT '{}'"]) {
+    assert.ok(archiveEntitiesSql.includes(column), `schema 56 资料对象缺少 ${column}`)
+  }
+  assert.ok(after.schema.some(row => row.name === 'entity_refs'), 'schema 56 建立资料引用表')
+  assert.equal(after.schema.find(row => row.name === 'canonical_event_evidence_refs')?.sql, ideaEvidenceRefsSql, '证据表允许 idea 作来源')
+  assert.equal(after.schema.find(row => row.name === 'canonical_event_evidence_scope_guard')?.sql, ideaEvidenceGuardSql, '证据校验同一时间只允许一种来源')
+  assert.equal(after.schema.find(row => row.name === 'ideas')?.sql, ideaTableSql, 'schema 49/50 的 ideas 表结构')
+  for (const name of ['ideas_promotion_scope_insert', 'ideas_promotion_scope_update']) {
+    const before_ = before.schema.find(row => row.name === name)!
+    assert.equal(after.schema.find(row => row.name === name)?.sql, ideaPromotionScopeSql(name, String(before_.sql)))
+  }
+  for (const name of ['character_aliases', 'character_aliases_scope_guard', 'idx_character_aliases_project_normalized']) {
+    assert.equal(after.schema.find(row => row.name === name), undefined, `schema 55 起不再有 ${name}`)
   }
   assert.deepEqual(withoutDatabase(await files(f.root)), withoutDatabase(originals))
   using(f, db => {
@@ -337,7 +391,8 @@ test('5,000 distinct retained events preserve cardinality, rowids and checksums 
   assert.equal(after.eventRows.length, 5_000)
   assert.deepEqual(after.eventRows, before.eventRows)
   assert.deepEqual(after.rows.canonical_event_characters, before.rows.canonical_event_characters)
-  assert.deepEqual(after.rows.canonical_event_evidence_refs, before.rows.canonical_event_evidence_refs)
+  // schema 51 给证据表加了 idea_id；迁移补 null，不改变原有 source_id 证据。
+  assert.deepEqual(after.rows.canonical_event_evidence_refs!.map(row => ({ ...row })), before.rows.canonical_event_evidence_refs!.map(row => ({ ...row, idea_id: null })))
   assert.deepEqual(after.rows.canonical_event_versions, [])
   assert.deepEqual(after.rows.schema_migrations!.slice(0, 38), before.rows.schema_migrations)
   context.diagnostic(`5,000-event structural upgrade: ${Math.round(elapsed)} ms; no reviewed migration or Electron responsiveness claim`)

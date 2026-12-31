@@ -10,7 +10,7 @@
 .narrative-terminal.redesigned-studio .titlebar{min-height:56px;background:var(--color-surface);border-bottom:1px solid var(--color-line);box-shadow:none}
 .narrative-terminal.redesigned-studio .titlebar::after{background:var(--color-orange);height:2px;width:56px;left:72px}
 .narrative-terminal.redesigned-studio .activitybar{padding:16px 8px;background:var(--color-rail);border-right:1px solid var(--color-line);gap:8px}
-.narrative-terminal.redesigned-studio .activitybar>button{display:flex;flex-direction:column;justify-content:center;gap:5px;min-height:64px;padding:10px 2px;color:var(--color-ink);background:transparent;border-radius:var(--radius-panel)}
+.narrative-terminal.redesigned-studio .activitybar>button{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:64px;padding:10px 2px;color:var(--color-ink);background:transparent;border-radius:var(--radius-panel)}
 .narrative-terminal.redesigned-studio .activitybar>button span{font:500 12px/1.4 var(--sans)}
 .narrative-terminal.redesigned-studio .activitybar>button::after{right:4px;top:4px;color:var(--color-muted);font-size:8px}
 .narrative-terminal.redesigned-studio .activitybar>button:hover{background:var(--color-surface)}

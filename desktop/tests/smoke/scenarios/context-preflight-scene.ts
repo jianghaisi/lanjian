@@ -4,8 +4,10 @@ export function runContextPreflightSceneScenario({ window }: { window: BrowserWi
   return window.webContents.executeJavaScript(`(async () => {
               const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
               document.querySelector('[data-activity="settings"]')?.click()
-              for (let index = 0; index < 40 && !document.querySelector('[data-testid="settings-nav-context"]'); index += 1) await wait(100)
-              document.querySelector('[data-testid="settings-nav-context"]')?.click()
+              for (let index = 0; index < 40 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]'); index += 1) await wait(100)
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="ai"]')?.click()
+              await wait(120)
+              document.querySelector('[data-testid="settings-section-tab-context"]')?.click()
               for (let index = 0; index < 40 && !document.querySelector('[data-testid="always-confirm-ai-context"]'); index += 1) await wait(100)
               const confirmPreference = document.querySelector('[data-testid="always-confirm-ai-context"]')
               if (!confirmPreference) return { ok: false, step: 'confirmation-setting-missing' }

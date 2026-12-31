@@ -33,6 +33,17 @@ export const decodeProjectPathArgs: ArgsDecoder<[string]> = (args) => {
   return [path]
 }
 
+export const decodeProjectRenameArgs: ArgsDecoder<[{ path: string; title: string }]> = (args) => {
+  exactArgs(args, 1)
+  const value = exactRecord(args[0], 'project', ['path', 'title'])
+  const path = boundedString(value.path, 'path', 32_767).trim()
+  const title = boundedString(value.title, 'title', 120).trim()
+  if (!path || !isAbsolute(path)) invalid('path', '必须是绝对文件夹路径')
+  if (!title || /[<>:"/\\|?*\u0000-\u001f]/.test(title) || /[. ]$/.test(title)
+    || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)) invalid('title', '作品名无效')
+  return [{ path, title }]
+}
+
 export const decodeProjectCreateArgs: ArgsDecoder<[ProjectCreateInput]> = (args) => {
   exactArgs(args, 1)
   const value = record(args[0], 'project')
@@ -121,6 +132,31 @@ export const decodeAutoBackupRunArgs: ArgsDecoder<[boolean]> = (args) => {
 export const decodeSqliteShadowMigrationTokenArgs: ArgsDecoder<[string]> = (args) => {
   exactArgs(args, 1)
   return [uuid(args[0], 'token')]
+}
+
+export const decodeMirrorLayoutPreviewDigestArgs: ArgsDecoder<[string]> = (args) => {
+  exactArgs(args, 1)
+  const digest = boundedString(args[0], 'previewDigest', 64).trim()
+  if (!/^[a-f0-9]{64}$/.test(digest)) invalid('previewDigest', '迁移预览校验码无效')
+  return [digest]
+}
+
+export const decodeOptionalProjectRelativePathArgs: ArgsDecoder<[string | undefined]> = (args) => {
+  if (args.length === 0 || args[0] === undefined) return [undefined]
+  exactArgs(args, 1)
+  const rel = boundedString(args[0], 'relativePath', 4_096).trim()
+  if (!rel) return [undefined]
+  const segments = rel.split(/[\\/]+/)
+  if (
+    isAbsolute(rel) ||
+    /^[a-zA-Z]:/.test(rel) ||
+    /^[\\/]/.test(rel) ||
+    /[\u0000-\u001f]/.test(rel) ||
+    segments.some((seg) => seg === '..')
+  ) {
+    invalid('relativePath', '必须是作品目录内相对路径')
+  }
+  return [rel]
 }
 
 export const decodeWorkspaceBootstrapIssueIdArgs: ArgsDecoder<[WorkspaceBootstrapIssue['id']]> = (args) => {

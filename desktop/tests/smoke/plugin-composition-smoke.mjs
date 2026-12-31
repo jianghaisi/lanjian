@@ -40,7 +40,7 @@ async function openSettings() {
   await page.locator('[data-nav-parent="settings"]').focus(); await page.keyboard.press('Enter'); await page.getByTestId('settings-category-writing').click(); await page.getByTestId('settings-nav-plugins').click(); await idle(); await page.getByTestId('plugins-nav-installed').click()
 }
 async function refresh() { await page.getByRole('button', { name: '刷新', exact: true }).click(); await idle() }
-async function leaveSettings() { await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click() }
+async function leaveSettings() { await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click() }
 async function closeWithDrafts(accept, titles) {
   await progress(`close-request:${accept ? 'discard' : 'cancel'}`)
   const windowId = await (await app.browserWindow(page)).evaluate(w => w.id)
@@ -384,7 +384,7 @@ try {
   await page.waitForTimeout(300); assert.equal(await composition().evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
   await composition().locator('header').scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'composition-ui-compact.png') })
   await composition().getByRole('button', { name: '预览组合', exact: true }).scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'composition-ui-bottom.png') })
-  await page.getByTestId('settings-category-common').click(); await page.getByTestId('settings-nav-appearance').click(); await page.getByTestId('theme-moye').check()
+  await page.locator('[data-floating-window=navigation] [data-window-tab="common"]').click(); await page.getByTestId('theme-moye').check()
   await openSettings(); await composition().locator('header').scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'composition-ui-dark.png') })
   await toneInput.fill('深色核对声音'); await composition().getByRole('button', { name: '预览组合', exact: true }).click(); await compositionIdle()
   await reviewed().scrollIntoViewIfNeeded(); await page.screenshot({ path: join(evidence, 'composition-review-dark.png') })

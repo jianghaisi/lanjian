@@ -22,3 +22,11 @@ export function isAllowedAppNavigation(currentRaw: string, targetRaw: string): b
       && target.origin === current.origin
   } catch { return false }
 }
+
+/** Microphone capture is opt-in and belongs to one armed, foreground main frame. */
+export function isAllowedMicrophoneCapture(input: { ownWindow: boolean; permission: string; mainFrame: boolean; currentUrl: string; requestingUrl?: string; mediaTypes: string[]; visible: boolean; focused: boolean; armed: boolean }): boolean {
+  return input.ownWindow && input.permission === 'media' && input.mainFrame
+    && !!input.currentUrl && input.requestingUrl === input.currentUrl
+    && input.mediaTypes.length === 1 && input.mediaTypes[0] === 'audio'
+    && input.visible && input.focused && input.armed
+}

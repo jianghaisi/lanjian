@@ -141,3 +141,4 @@ try {
   const checked = await realpath(root); if (dirname(checked) !== parent || !basename(checked).startsWith('lanjian-market-native-')) throw new Error('Unsafe test cleanup target')
   await rm(checked, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
+

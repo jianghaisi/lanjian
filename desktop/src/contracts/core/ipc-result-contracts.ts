@@ -1,6 +1,8 @@
+import type { ChapterOutlineDocument, ChapterOutlineEntry, ChapterOutlinePlanningStatus } from '../planning/types'
 import { decodeChapterStoryConstraints } from '../planning/chapter-story-contract'
 import { decodeLiteraryFindings } from '../review/literary-findings'
 import { decodeChapterUpstreamReview } from '../planning/upstream-review-contracts'
+import { decodeChapterLedgerRevisionQueueView } from '../planning/ledger-revision-queue'
 import { fieldAssistantResultDecoders } from '../assistant/field-assistant-contracts'
 import { assistantConversationResultDecoders } from '../assistant/assistant-conversation-contracts'
 import { assistantRunResultDecoders, decodeAssistantRunView } from '../assistant/assistant-run-contracts'
@@ -14,7 +16,8 @@ export type IpcValueDecoder = (value: unknown, path: string) => unknown
 const planningStatusChannels = [
   'outlines:decide-upstream-review', 'outlines:planning-status', 'outlines:acknowledge-review', 'outlines:confirm-planning',
   'outlines:assign-event', 'outlines:unassign-event', 'outlines:create-volume', 'outlines:rename-volume',
-  'outlines:place-event', 'outlines:place-event-in-chapter', 'outlines:place-chapter', 'outlines:confirm-chapter'
+  'outlines:place-event', 'outlines:place-event-in-chapter', 'outlines:place-chapter', 'outlines:confirm-chapter',
+  'outlines:delete-volume', 'outlines:restore-volume', 'outlines:delete-planned-chapter', 'outlines:restore-planned-chapter'
 ]
 const writingTaskChannels = [
   'ai:start-writing-agent', 'ai:writing-agent-task', 'ai:pause-writing-agent-task',
@@ -47,16 +50,22 @@ export const workflowIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>>
   'chapters:get-planning': nullable(chapterPlanning),
   'chapters:update-planning': chapterPlanning,
   'outlines:list': outlineList,
+  'outlines:chronicle-chapter-plans': chronicleChapterPlans,
   'outlines:get-planned-chapter': plannedChapter,
   'outlines:update-planned-chapter': plannedChapter,
   'outlines:start-planned-chapter': plannedChapterStart,
   'outlines:get': outlineDocument,
   'outlines:update': outlineUpdate,
+  'outlines:autosave-stage': outlineAutosaveStage,
+  'outlines:autosave-finalize': outlineAutosaveFinalize,
+  'outlines:autosave-recoveries': listOf(outlineAutosaveCheckpoint),
+  'outlines:autosave-discard': outlineAutosaveCheckpoint,
+  'outlines:history': listOf(outlineHistoryEntry),
+  'outlines:restore-history': restoredOutline,
   'outlines:tree': outlineTree,
-  'outlines:create-stage': stageUpdate,
-  'outlines:update-stage': stageUpdate,
-  'outlines:place-chapter-in-stage': stageUpdate,
   'outlines:review-chapter': chapterReview,
+  'outlines:ledger-revision-queue': decodeChapterLedgerRevisionQueueView,
+  'outlines:retry-ledger-revisions': decodeChapterLedgerRevisionQueueView,
   'chapter-outlines:list': listOf(chapterOutlineDocument),
   'chapter-outlines:get': chapterOutlineDocument,
   'chapter-outlines:update': chapterOutlineDocument,
@@ -125,11 +134,70 @@ function sqliteStorageStatus(value: unknown, path: string): unknown {
   return value
 }
 
+function outlineHistoryEntry(value: unknown, path: string): unknown {
+  const item = object(value, path)
+  identifier(item.id, `${path}.id`)
+  positive(item.versionNo, `${path}.versionNo`)
+  text(item.title, `${path}.title`, 200)
+  text(item.content, `${path}.content`, 2_000_000)
+  date(item.createdAt, `${path}.createdAt`)
+  oneOf(item.reason, ['manual', 'autosave', 'ai', 'restore', 'legacy_import'], `${path}.reason`)
+  bool(item.isCurrent, `${path}.isCurrent`)
+  return value
+}
+function restoredOutline(value: unknown, path: string): unknown {
+  const item = object(value, path)
+  identifier(item.legacyKey, `${path}.legacyKey`)
+  identifier(item.currentVersionId, `${path}.currentVersionId`)
+  fingerprint(item.revision, `${path}.revision`)
+  text(item.content, `${path}.content`, 2_000_000)
+  text(item.title, `${path}.title`, 200)
+  return value
+}
+
+function outlineAutosaveCheckpoint(value: unknown, path: string): unknown {
+  const item = object(value, path)
+  identifier(item.id, `${path}.id`)
+  if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(text(item.legacyKey, `${path}.legacyKey`, 100))) invalid(path)
+  identifier(item.baseVersionId, `${path}.baseVersionId`)
+  text(item.title, `${path}.title`, 200)
+  text(item.content, `${path}.content`, 2_000_000)
+  oneOf(item.status, ['staged', 'finalized', 'conflict', 'discarded'], `${path}.status`)
+  finite(item.mergeWindowMs, `${path}.mergeWindowMs`, 1000, 600000)
+  date(item.windowEndsAt, `${path}.windowEndsAt`)
+  nullableIdentifier(item.conflictCurrentVersionId, `${path}.conflictCurrentVersionId`)
+  nullableIdentifier(item.finalizedVersionId, `${path}.finalizedVersionId`)
+  positive(item.operationCount, `${path}.operationCount`)
+  return value
+}
+function outlineAutosaveStage(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  outlineAutosaveCheckpoint(result.checkpoint, `${path}.checkpoint`)
+  bool(result.merged, `${path}.merged`)
+  bool(result.idempotent, `${path}.idempotent`)
+  return value
+}
+function outlineAutosaveFinalize(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  outlineAutosaveCheckpoint(result.checkpoint, `${path}.checkpoint`)
+  if (result.outline !== null) {
+    const outline = object(result.outline, `${path}.outline`)
+    identifier(outline.legacyKey, `${path}.outline.legacyKey`)
+    identifier(outline.currentVersionId, `${path}.outline.currentVersionId`)
+    text(outline.title, `${path}.outline.title`, 200)
+    text(outline.content, `${path}.outline.content`, 2_000_000)
+  }
+  bool(result.insertedVersion, `${path}.insertedVersion`)
+  return value
+}
 function outlineList(value: unknown, path: string): unknown {
   const result = object(value, path)
-  if (result.total !== null) text(object(result.total, `${path}.total`).content, `${path}.total.content`, 2_000_000)
+  if (result.total !== null) {
+    const total = object(result.total, `${path}.total`)
+    text(total.content, `${path}.total.content`, 2_000_000)
+    if (total.currentVersionId !== undefined) identifier(total.currentVersionId, `${path}.total.currentVersionId`)
+  }
   array(result.volumes, `${path}.volumes`).forEach((item, index) => volumeOutline(item, `${path}.volumes[${index}]`))
-  if (result.stages !== undefined) array(result.stages, `${path}.stages`).forEach((item, index) => stageOutline(item, `${path}.stages[${index}]`))
   if (result.chapterOutlines !== undefined) array(result.chapterOutlines, `${path}.chapterOutlines`).forEach((item, index) => chapterOutlineEntry(item, `${path}.chapterOutlines[${index}]`))
   return value
 }
@@ -139,17 +207,7 @@ function volumeOutline(value: unknown, path: string): unknown {
   positive(result.volume, `${path}.volume`)
   text(result.title, `${path}.title`, 200)
   text(result.content, `${path}.content`, 2_000_000)
-  return value
-}
-
-function stageOutline(value: unknown, path: string): unknown {
-  const result = object(value, path)
-  positive(result.stage, `${path}.stage`)
-  positive(result.volume, `${path}.volume`)
-  text(result.title, `${path}.title`, 200)
-  text(result.content, `${path}.content`, 2_000_000)
-  array(result.chapterIds, `${path}.chapterIds`).forEach((item, index) => positive(item, `${path}.chapterIds[${index}]`))
-  if (result.mirrorStatus !== undefined) mirrorStatus(result.mirrorStatus, `${path}.mirrorStatus`)
+  if (result.currentVersionId !== undefined) identifier(result.currentVersionId, `${path}.currentVersionId`)
   return value
 }
 
@@ -159,7 +217,6 @@ function chapterOutlineEntry(value: unknown, path: string): unknown {
   text(result.title, `${path}.title`, 200)
   fingerprint(result.revision, `${path}.revision`)
   nullablePositive(result.volume, `${path}.volume`)
-  nullablePositive(result.stage, `${path}.stage`)
   bool(result.hasManuscript, `${path}.hasManuscript`)
   mirrorStatus(result.mirrorStatus, `${path}.mirrorStatus`)
   return value
@@ -168,6 +225,7 @@ function chapterOutlineEntry(value: unknown, path: string): unknown {
 function plannedChapter(value: unknown, path: string): unknown {
   chapterOutlineEntry(value, path)
   text(object(value, path).content, `${path}.content`, 2_000_000)
+  if (object(value, path).currentVersionId !== undefined) identifier(object(value, path).currentVersionId, `${path}.currentVersionId`)
   return value
 }
 
@@ -182,7 +240,9 @@ function plannedChapterStart(value: unknown, path: string): unknown {
 function outlineDocument(value: unknown, path: string): unknown {
   const result = object(value, path)
   text(result.content, `${path}.content`, 2_000_000)
+  if (result.title !== undefined) text(result.title, `${path}.title`, 200)
   if (result.volume !== undefined) positive(result.volume, `${path}.volume`)
+  if (result.currentVersionId !== undefined) identifier(result.currentVersionId, `${path}.currentVersionId`)
   return value
 }
 
@@ -199,14 +259,6 @@ function outlineUpdate(value: unknown, path: string): unknown {
 function outlineTree(value: unknown, path: string): unknown {
   const result = object(value, path)
   array(result.volumes, `${path}.volumes`).forEach((item, index) => volumeOutline(item, `${path}.volumes[${index}]`))
-  return value
-}
-
-function stageUpdate(value: unknown, path: string): unknown {
-  const result = object(value, path)
-  literal(result.success, true, `${path}.success`)
-  literal(result.storageMode, 'sqlite', `${path}.storageMode`)
-  if (result.stage !== null) stageOutline(result.stage, `${path}.stage`)
   return value
 }
 
@@ -228,6 +280,19 @@ export function planningStatusResult(value: unknown, path: string): unknown {
     const placement = object(item, `${path}.eventChapterPlacements[${index}]`)
     identifier(placement.eventId, `${path}.eventChapterPlacements[${index}].eventId`)
     positive(placement.chapterId, `${path}.eventChapterPlacements[${index}].chapterId`)
+  })
+  array(result.deletedVolumes, `${path}.deletedVolumes`).forEach((item, index) => {
+    const record = object(item, `${path}.deletedVolumes[${index}]`)
+    positive(record.volume, `${path}.deletedVolumes[${index}].volume`)
+    text(record.title, `${path}.deletedVolumes[${index}].title`, 200)
+    text(record.deletedAt, `${path}.deletedVolumes[${index}].deletedAt`, 64)
+  })
+  array(result.deletedPlannedChapters, `${path}.deletedPlannedChapters`).forEach((item, index) => {
+    const record = object(item, `${path}.deletedPlannedChapters[${index}]`)
+    positive(record.chapterId, `${path}.deletedPlannedChapters[${index}].chapterId`)
+    if (record.volume !== null) positive(record.volume, `${path}.deletedPlannedChapters[${index}].volume`)
+    text(record.title, `${path}.deletedPlannedChapters[${index}].title`, 200)
+    text(record.deletedAt, `${path}.deletedPlannedChapters[${index}].deletedAt`, 64)
   })
   if (result.chapter !== undefined) chapterPlanningStatus(result.chapter, `${path}.chapter`)
   return value
@@ -332,10 +397,36 @@ function chapterPlanning(value: unknown, path: string): unknown {
   return value
 }
 
+function chronicleChapterPlans(value: unknown, path: string): unknown {
+  const result = object(value, path)
+  date(result.checkedAt, `${path}.checkedAt`)
+  const plans = array(result.plans, `${path}.plans`)
+  if (plans.length > 2_000) invalid(`${path}.plans`)
+  let totalLength = 0
+  plans.forEach((item, index) => {
+    const plan = object(item, `${path}.plans[${index}]`)
+    chapterOutlineEntry(plan.chapter, `${path}.plans[${index}].chapter`)
+    if (plan.position !== undefined) positive(plan.position, `${path}.plans[${index}].position`)
+    chapterOutlineDocument(plan.outline, `${path}.plans[${index}].outline`)
+    chapterPlanningStatus(plan.status, `${path}.plans[${index}].status`)
+    const chapter = plan.chapter as ChapterOutlineEntry
+    const outline = plan.outline as ChapterOutlineDocument
+    const status = plan.status as ChapterOutlinePlanningStatus
+    if (outline.chapterId !== chapter.chapterId) invalid(`${path}.plans[${index}].outline.chapterId`)
+    if (status.chapterId !== chapter.chapterId || !status.hasContent || status.stale || status.review.status !== 'confirmed') invalid(`${path}.plans[${index}].status`)
+    if (plan.volumeTitle !== undefined) text(plan.volumeTitle, `${path}.plans[${index}].volumeTitle`, 200)
+    totalLength += outline.content.length
+  })
+  if (totalLength > 25_000_000) invalid(`${path}.plans`)
+  return value
+}
+
 function chapterOutlineDocument(value: unknown, path: string): unknown {
   const result = object(value, path)
+  if (result.title !== undefined) text(result.title, `${path}.title`, 200)
   positive(result.chapterId, `${path}.chapterId`)
   text(result.content, `${path}.content`, 2_000_000)
+  if (result.currentVersionId !== undefined) identifier(result.currentVersionId, `${path}.currentVersionId`)
   if (result.storageMode !== undefined) oneOf(result.storageMode, ['files', 'sqlite'], `${path}.storageMode`)
   if (result.mirrorStatus !== undefined) mirrorStatus(result.mirrorStatus, `${path}.mirrorStatus`)
   return value
@@ -555,7 +646,7 @@ function contextFactPack(value: unknown, path: string): unknown {
   stringArray(result.queryTerms, `${path}.queryTerms`, 10_000)
   const structured = object(result.structured, `${path}.structured`)
   if (structured.eventApprovedRevision !== undefined) fingerprint(structured.eventApprovedRevision, `${path}.structured.eventApprovedRevision`)
-  for (const field of ['canonicalEvents', 'characterSnapshots', 'characterAliases'] as const) array(structured[field], `${path}.structured.${field}`)
+  for (const field of ['canonicalEvents', 'characterSnapshots'] as const) array(structured[field], `${path}.structured.${field}`)
   array(structured.approvedFacts, `${path}.structured.approvedFacts`).forEach((item, index) => approvedFact(item, `${path}.structured.approvedFacts[${index}]`))
   if (structured.latestApprovedSummary !== undefined) {
     const summary = object(structured.latestApprovedSummary, `${path}.structured.latestApprovedSummary`)

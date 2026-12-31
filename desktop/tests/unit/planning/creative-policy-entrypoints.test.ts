@@ -10,19 +10,19 @@ import { decodePlanningPackageArgs } from '../../../src/contracts/planning/ipc'
 import { WorkspaceService } from '../../../src/main/modules/library/application/workspace-service'
 import type { BookProfile, FoundationData } from '../../../src/contracts'
 import type { OutlinePlanningStatus, PlanningPackageProposal } from '../../../src/contracts'
-import { ChapterSkeletonService } from '../../../src/main/modules/planning/application/chapter-skeleton-service'
 import { ChapterDetailService } from '../../../src/main/modules/planning/application/chapter-detail-service'
 import { ChapterStoryContractService } from '../../../src/main/modules/planning/application/chapter-story-contract-service'
 import type { OutlinePlanningService } from '../../../src/main/modules/planning/application/outline-planning-service'
-import { renderPlanningTotalOutline, renderPlanningVolumeOutline, renderPlanningVolumeStructure, renderPlanningVolumePlan } from '../../../src/main/modules/planning/application/planning-package-service'
+import { renderPlanningTotalOutline, renderPlanningVolumeOutline, renderPlanningVolumeStructure } from '../../../src/main/modules/planning/application/planning-package-service'
 import { contextBudgetStartingSuggestions } from '../../../src/contracts/assistant/types'
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 const profile = { genre: '都市', subgenre: '', coreIdea: '人物选择', plannedVolumes: 1, chaptersPerVolume: 2, targetWordsPerChapter: 3000, targetWords: 6000 } as BookProfile
-const foundation = { creationPath: 'materials', sourceNotes: '人物选择带来城市变化。', worldView: '', useRealms: false, useSystem: false } as FoundationData
+const foundation = { creationPath: 'materials', worldView: '', useRealms: false, useSystem: false } as FoundationData
 const blueprint = { premise: '选择', worldView: '城市规则', characters: [{ name: '周子昂', role: '主角', arcSeed: '承担代价' }], powerSystem: '', cheatSystem: '', rationale: '回应素材' }
 const total = { title: '城中故事', summary: '选择后改变', content: '周子昂选择留下，城市关系发生变化。' }
-const volumes = { volumes: [{ order: 1, title: '留下', goal: '选择', summary: '留下', ending: '关系改变', storyContent: '周子昂面对阻力选择留下，回应使城市关系发生变化。' }] }
+// 卷名阶段只接受卷名和简短方向；正式卷目录会把方向直接显示为卷内正文。
+const volumes = { volumes: [{ order: 1, title: '留下', goal: '选择', summary: '留下', ending: '关系改变' }] }
 
 function selection(slots: CreativeSlot[], disabled?: CreativeSlot) {
   const original = officialCreativePackages().find(p => p.manifest.id === 'lanjian.official.story-planning')!
@@ -37,28 +37,29 @@ function selection(slots: CreativeSlot[], disabled?: CreativeSlot) {
   return { packages: [{ manifest, files, digest }], files, composition }
 }
 
-test('multi-stage planning captures all methods once, preserves author input, replaces defaults and returns durable validated sources', async () => {
-  const f = selection(['blueprint', 'total-outline', 'volume-outline', 'outline-review', 'genre-guidance']), calls: { instruction: string; context: string }[] = []
-  let captures = 0, stage = 0
+test('direct total-outline planning captures all methods once, preserves author input, replaces defaults and returns durable validated sources', async () => {
+  const f = selection(['total-outline', 'outline-review', 'genre-guidance']), calls: { instruction: string; context: string }[] = []
+  let captures = 0
   const ai = { complete: async (instruction: string, _draft?: string, context?: string) => {
     calls.push({ instruction, context: context ?? '' })
     f.composition.revision = 99
     for (const path of f.files.keys()) if (path.endsWith('.md')) f.files.set(path, '后续修改的方法')
     if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
-    return { content: JSON.stringify([blueprint, total, volumes][stage++]) }
+    return { content: JSON.stringify(total) }
   } }
   const service = new PlanningDraftService(ai, { bookProfile: async () => profile, foundation: async () => foundation,
     authorPrompt: async () => '作者明确要求标记', effectivePrompt: async () => '旧默认方法标记' }, undefined, undefined, async () => [], async () => { captures++; return creativePolicyRun(f.packages, f.composition) })
   const result = await service.generate('book-a')
-  assert.equal(captures, 1); assert.equal(calls.length, 6)
-  for (const [index, slot] of [[0, 'blueprint'], [2, 'total-outline'], [4, 'volume-outline']] as const) assert.match(calls[index].instruction, new RegExp('个人方法标记 ' + slot))
-  for (const index of [1, 3, 5]) assert.match(calls[index].instruction, /个人方法标记 outline-review/)
+  assert.equal(captures, 1); assert.equal(calls.length, 2)
+  assert.match(calls[0].instruction, /个人方法标记 total-outline/)
+  assert.match(calls[1].instruction, /个人方法标记 outline-review/)
   for (const call of calls) {
     assert.match(call.context, /作者明确要求标记/)
     assert.doesNotMatch(call.context + call.instruction, /旧默认方法标记|后续修改的方法|先规划故事，再组织文档/)
   }
   assert.ok(result.creativePolicy?.every(p => p.pluginId === 'personal.planning' && p.digest === 'a'.repeat(64) && p.compositionRevision === 7))
-  assert.equal(result.creativePolicy?.length, 5)
+  assert.equal(result.creativePolicy?.length, 3)
+  assert.deepEqual(result.volumes, [])
   const persisted = decodePlanningPackageArgs([JSON.parse(JSON.stringify(result))])[0]
   assert.deepEqual(persisted.creativePolicy, result.creativePolicy)
   assert.match(result.basedOn.inputFingerprint, /^[a-f0-9]{64}$/)
@@ -66,32 +67,41 @@ test('multi-stage planning captures all methods once, preserves author input, re
   assert.throws(() => decodePlanningPackageArgs([{ ...result, creativePolicy: [{ ...result.creativePolicy![0], digest: 'wrong' }] }]))
 })
 
-test('all next-layer kinds use their actual plugin method; a disabled later phase prevents the first model send', async () => {
-  for (const [kind, key, slot, method] of [
-    ['summary', 'total', 'volume-outline', undefined],
-    ['volume', 'volume-1', 'chapter-outline', undefined],
-    ['volume', 'volume-1', 'stage-outline', 'story-v1'],
-    ['stage', 'stage-1', 'chapter-outline', undefined]
-  ] as const) {
+test('all next-layer kinds use their actual plugin method; a disabled phase prevents the first model send', async () => {
+  for (const [kind, key, slot] of [['summary', 'total', 'volume-outline'], ['volume', 'volume-1', 'chapter-outline']] as const) {
     const f = selection([slot, 'outline-review']), calls: string[] = []
     const source = { key, kind, revision: hash('parent'), projectFingerprint: hash('book'), title: '父级', content: '周子昂留下。' }
     const service = new PlanningDraftService({ complete: async instruction => { calls.push(instruction); return { content: instruction.startsWith('复核下方') ? '{"issues":[]}' : JSON.stringify({ children: [{ title: '下一段', content: '周子昂留下后面对城市变化。', events: [{ time: '翌日', characters: ['周子昂'], location: '城市', event: '承担代价，关系改变。' }] }] }) } } },
       { bookProfile: async () => profile, foundation: async () => foundation, planningOutline: async () => source }, undefined, undefined, async () => [], async () => creativePolicyRun(f.packages, f.composition))
-    const result = await service.expandNextLayer({ parentKey: key, expectedRevision: source.revision, count: 1, instruction: '' }, undefined, undefined, method)
+    const result = await service.expandNextLayer({ parentKey: key, expectedRevision: source.revision, count: 1, instruction: '' })
     assert.match(calls[0], new RegExp('个人方法标记 ' + slot)); assert.match(calls[1], /个人方法标记 outline-review/)
     assert.deepEqual(result.creativePolicy?.map(p => p.slot), [slot, 'genre-guidance', 'outline-review'])
   }
-  const f = selection(['volume-outline'], 'volume-outline'); let sends = 0
+  const f = selection(['total-outline'], 'total-outline'); let sends = 0
   const service = new PlanningDraftService({ complete: async () => { sends++; throw Error('must not send') } }, { bookProfile: async () => profile, foundation: async () => foundation }, undefined, undefined, async () => [], async () => creativePolicyRun(f.packages, f.composition))
   await assert.rejects(service.generate('book-a'), { code: 'FEATURE_UNAVAILABLE' }); assert.equal(sends, 0)
 })
 
-test('selected review method cannot bypass quote evidence or one-correction bounds', async () => {
+test('selected review method cannot bypass quote evidence, bounds repair rounds, and hands remaining issues to author review', async () => {
   const f = selection(['outline-review']), calls: string[] = []
+  let reviewFailedReason = ''
   const candidate = { content: '推进关系' }, issue = { issues: [{ category: 'concrete-events', quote: '推进关系', parentQuote: '周子昂留下。', reason: '需要具体动作', needsAuthor: false }] }
-  const responses = [candidate, issue, candidate, issue]
-  await assert.rejects(completeStoryOutline({ ai: { complete: async instruction => { calls.push(instruction); return { content: JSON.stringify(responses.shift()) } } }, policy: creativePolicyRun(f.packages, f.composition), instruction: '个人生成方法', systemContext: '', task: 'outline', repairAttempts: 0, parent: '周子昂留下。', parse: JSON.parse }), /故事内容复核未通过/)
-  assert.equal(calls.length, 4); assert.match(calls[2], /个人方法标记 outline-review/)
+  const responses = [candidate, issue, candidate, issue, candidate]
+  const returned = await completeStoryOutline({
+    ai: { complete: async instruction => { calls.push(instruction); return { content: JSON.stringify(responses.shift()) } } },
+    policy: creativePolicyRun(f.packages, f.composition),
+    instruction: '个人生成方法',
+    systemContext: '',
+    task: 'outline',
+    repairAttempts: 0,
+    parent: '周子昂留下。',
+    parse: JSON.parse,
+    onReviewFailed: reason => { reviewFailedReason = reason }
+  })
+  assert.deepEqual(returned, candidate)
+  assert.match(reviewFailedReason, /需要具体动作/)
+  assert.equal(calls.length, 5)
+  assert.match(calls[2], /个人方法标记 outline-review/)
   assert.doesNotMatch(calls[2], /先规划故事，再组织文档/)
 })
 
@@ -107,8 +117,9 @@ test('authorPrompt reads only explicitly saved overrides; record decoding never 
 
 // In-memory status represents an existing author-confirmed fixture; no confirmation command is called.
 async function readyFixture() {
-  let stage = 0
-  const proposal = await new PlanningDraftService({ complete: async instruction => ({ content: instruction.startsWith('复核下方') ? '{"issues":[]}' : JSON.stringify([blueprint, total, volumes][stage++]) }) }, { bookProfile: async () => profile, foundation: async () => foundation }).generate('isolated-fixture')
+  const proposal = await new PlanningDraftService({ complete: async instruction => ({ content: instruction.startsWith('复核下方') ? '{"issues":[]}' : JSON.stringify(total) }) }, { bookProfile: async () => profile, foundation: async () => foundation }).generate('isolated-fixture')
+  const { title, goal, summary, ending } = volumes.volumes[0]!
+  proposal.volumes = [{ order: 1, title, goal, summary, ending, storyContent: '周子昂面对阻力选择留下，回应使城市关系发生变化。' }]
   proposal.adoption = { totalOutline: { fingerprint: hash(renderPlanningTotalOutline(proposal)), adoptedAt: proposal.createdAt, revision: 1 },
     volumeStructure: { fingerprint: hash(renderPlanningVolumeStructure(proposal)), initializedAt: proposal.createdAt, totalRevision: 1 },
     volumeOutlines: [{ order: 1, fingerprint: hash(renderPlanningVolumeOutline(proposal.volumes[0])), adoptedAt: proposal.createdAt, revision: 1, totalFingerprint: hash(renderPlanningTotalOutline(proposal)) }] }
@@ -116,32 +127,27 @@ async function readyFixture() {
   return { proposal, status }
 }
 
-test('skeleton and multi-batch detailed chapter candidates replace methods, freeze the selected review and keep strict durable sources', async () => {
-  const { proposal, status } = await readyFixture(), f = selection(['chapter-skeleton', 'chapter-outline', 'outline-review'])
+test('direct detailed chapter candidates use chapter-outline and review methods', async () => {
+  const { proposal, status } = await readyFixture(), f = selection(['chapter-outline', 'outline-review'])
   const calls: { instruction: string; context: string }[] = []; let captures = 0
   const capture = async () => { captures++; return creativePolicyRun(f.packages, f.composition) }
   const ai = { complete: async (instruction: string, _draft?: string, context?: string) => {
     calls.push({ instruction, context: context ?? '' }); f.composition.revision++
     if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
-    if (instruction.includes('轻量章节骨架')) return { content: JSON.stringify({ chapters: Array.from({ length: 6 }, (_, i) => ({ volumeChapter: i + 1, title: '变化' + i, coreEvent: '周子昂承担代价' + i, characters: ['周子昂'], location: '城市', result: '关系变化' + i })) }) }
     const ids = instruction.match(/本批章节编号：([\d,]+)/)![1].split(',').map(Number)
-    return { content: JSON.stringify({ chapters: ids.map(chapter => ({ chapter, storyContent: '周子昂选择留下，面对城市变化。', entryState: '留下', beats: ['周子昂承担代价。', '周子昂面对城市变化。'], exitState: '关系变化', allowedFacts: ['城市'], forbiddenEvents: ['离开'], foreshadowActions: [] })) }) }
+    return { content: JSON.stringify({ chapters: ids.map(chapter => ({ chapter, title: '第' + chapter + '章', storyContent: '周子昂选择留下，面对城市变化。', entryState: '留下', beats: ['周子昂承担代价。', '周子昂面对城市变化。'], exitState: '关系变化', allowedFacts: ['城市'], forbiddenEvents: ['离开'], foreshadowActions: [], plannedEvents: [{ title: '承担代价', time: '当日', characters: ['周子昂'], location: '城市', event: '周子昂承担代价留下。', result: '城市关系变化。' }] })) }) }
   } }
   const workspace = { bookProfile: async () => profile, authorPrompt: async () => '作者独立要求', effectivePrompt: async () => '旧默认方法标记' }
-  const store = { get: async () => proposal, storeChapterSkeleton: async (_id: string, value: NonNullable<PlanningPackageProposal['chapterSkeleton']>) => { proposal.chapterSkeleton = value; return proposal }, storeChapterDetail: async (_id: string, value: NonNullable<PlanningPackageProposal['chapterDetails']>[number]) => { proposal.chapterDetails = [value]; return proposal } }
-  await new ChapterSkeletonService(ai, store, { status: async () => status }, workspace, undefined, capture).generate(proposal.id)
-  assert.equal(captures, 1); assert.equal(proposal.chapterSkeleton?.creativePolicy?.[0].compositionRevision, 7)
-  assert.match(calls[0].context, /个人方法标记 chapter-skeleton/)
+  const store = { get: async () => proposal, storeChapterDetail: async (_id: string, value: NonNullable<PlanningPackageProposal['chapterDetails']>[number]) => { proposal.chapterDetails = [value]; return proposal } }
   await new ChapterDetailService(ai, store, { status: async () => status }, workspace, undefined, capture).generate(proposal.id, 1)
-  assert.equal(captures, 2); assert.equal(calls.length, 6)
-  for (const index of [2, 4]) assert.match(calls[index].context, /个人方法标记 chapter-outline/)
-  for (const index of [1, 3, 5]) assert.match(calls[index].instruction, /个人方法标记 outline-review/)
+  assert.equal(captures, 1); assert.equal(calls.length, 2)
+  assert.match(calls[0].context, /个人方法标记 chapter-outline/)
+  assert.match(calls[1].instruction, /个人方法标记 outline-review/)
   for (const call of calls) { assert.match(call.context, /作者独立要求/); assert.doesNotMatch(call.context + call.instruction, /旧默认方法标记|先规划故事，再组织文档/) }
   assert.deepEqual(decodePlanningPackageArgs([structuredClone(proposal)])[0].chapterDetails?.[0].creativePolicy, proposal.chapterDetails?.[0].creativePolicy)
-  const off = selection(['outline-review'], 'outline-review'); let sends = 0
-  await assert.rejects(new ChapterSkeletonService({ complete: async () => { sends++; throw Error('must not send') } }, store, { status: async () => status }, workspace, undefined, async () => creativePolicyRun(off.packages, off.composition)).generate(proposal.id), { code: 'FEATURE_UNAVAILABLE' })
+  const off = selection(['chapter-outline', 'outline-review'], 'chapter-outline'); let sends = 0
+  await assert.rejects(new ChapterDetailService({ complete: async () => { sends++; throw Error('must not send') } }, store, { status: async () => status }, workspace, undefined, async () => creativePolicyRun(off.packages, off.composition)).generate(proposal.id, 1), { code: 'FEATURE_UNAVAILABLE' })
   assert.equal(sends, 0)
-  assert.equal(proposal.chapterSkeleton?.basedOn.volumePlanFingerprint, hash(renderPlanningVolumePlan(proposal)))
 })
 
 test('independent chapter generation and constraint preparation use frozen selected policy and author-only formal context', async () => {
@@ -156,3 +162,4 @@ test('independent chapter generation and constraint preparation use frozen selec
   assert.doesNotMatch(calls[2].context, /个人方法标记 chapter-outline|先规划故事，再组织文档/)
   assert.match(calls[3].instruction, /个人方法标记 outline-review/)
 })
+

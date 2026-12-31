@@ -1,0 +1,59 @@
+/*
+ * Author appearance knobs: motion level and an optional backdrop picture.
+ * Both are mirrored onto <html> by app/composables/appearance-preferences.ts, so the
+ * cascade stays declarative and every surface owner keeps its own background.
+ */
+
+/* --- Motion level --- */
+
+/* Reduced keeps the layout but stops decorative movement. */
+:root[data-motion="reduced"] :is(.island-module,.island-resume,.island-library-link,.paper-navigation-card,.studio-recent-books>button,.work-card,.theme-choice,.floating-window,.book-tab) {
+  transition: none !important;
+  translate: none !important;
+}
+
+:root[data-motion="reduced"] :is(.island-module,.studio-recent-books>button,.island-resume):hover {
+  translate: none !important;
+}
+
+/* Off also removes the paper tilts and every remaining transition. */
+:root[data-motion="off"] .app-frame * {
+  transition-duration: 0s !important;
+}
+
+:root[data-motion="off"] :is(.island-module,.island-resume,.island-library-link,.paper-navigation-card,.studio-recent-books>button,.work-card,.theme-choice,.floating-window,.book-tab) {
+  animation: none !important;
+  translate: none !important;
+}
+
+:root[data-motion="off"] .paper-navigation-card {
+  transform: none !important;
+}
+
+/* --- Backdrop picture --- */
+
+:root[data-backdrop="image"] .studio-sky {
+  background-image: var(--backdrop-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: var(--backdrop-fit, cover);
+  opacity: var(--backdrop-opacity, .45);
+  filter: blur(var(--backdrop-blur, 0px));
+}
+
+:root[data-backdrop="image"] .library-garden-background {
+  background-color: transparent;
+  background-image: var(--backdrop-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: var(--backdrop-fit, cover);
+  opacity: var(--backdrop-opacity, .45);
+  filter: blur(var(--backdrop-blur, 0px));
+}
+
+:root[data-backdrop="image"] .book-home.island-home .island-home-page {
+  background-image: var(--backdrop-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: var(--backdrop-fit, cover);
+}

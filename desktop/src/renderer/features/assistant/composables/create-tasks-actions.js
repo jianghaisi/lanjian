@@ -1,3 +1,4 @@
+import { locateFindingTarget, polishFindingInstruction } from '../services/review-finding-target'
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createAssistantTasksActions(ports) {
   const polling = new Map()
@@ -169,7 +170,8 @@ export function createAssistantTasksActions(ports) {
     if (!ports.selectedId.value || ports.writingAgentRunning.value) return
     await ports.manuscriptEditor.value?.flush?.()
     if (!isCurrent()) return
-    const selection = ports.manuscriptEditor.value?.selectionSnapshot?.() || null
+    // 批注润色自带引文选区；其余入口仍以编辑器当前选区为准。
+    const selection = input.selection || ports.manuscriptEditor.value?.selectionSnapshot?.() || null
     const insertionAnchor = ports.manuscriptInsertionAnchor.value
       ? ports.manuscriptEditor.value?.insertionAnchorSnapshot?.() || ports.manuscriptInsertionAnchor.value
       : null
@@ -199,18 +201,21 @@ export function createAssistantTasksActions(ports) {
       syncWritingAgentTask(task)
       const completed = await pollWritingAgentTask(task.id)
       if (!completed || ports.current.value?.id !== workItemId || ports.selectedId.value !== chapterId) return
-      if (completed.status === 'succeeded' && completed.turn) {
-        ports.notice(
-          completed.turn.candidate
-            ? '红字修订已放在原文下方，可逐处保留或撤销'
-            : completed.turn.chapterCardOptions?.length
-              ? '助笔已整理章卡候选；选择一种走法后仍需逐项核对'
-              : '写作 Agent 已完成只读回答'
-        )
-      } else if (completed.status === 'cancelled') ports.notice('生成已停止；正文没有改变，任务记录已保留')
-      else if (completed.status === 'paused') ports.notice('任务已暂停；现有片段已经保留，可稍后继续')
-      else if (completed.status === 'failed' || completed.status === 'interrupted')
-        ports.notice(completed.error?.message || '写作 Agent 本次任务没有完成，可以重试')
+      if (!input.quiet) {
+        if (completed.status === 'succeeded' && completed.turn) {
+          ports.notice(
+            completed.turn.candidate
+              ? '红字修订已放在原文下方，可逐处保留或撤销'
+              : completed.turn.chapterCardOptions?.length
+                ? '助笔已整理章卡候选；选择一种走法后仍需逐项核对'
+                : '写作 Agent 已完成只读回答'
+          )
+        } else if (completed.status === 'cancelled') ports.notice('生成已停止；正文没有改变，任务记录已保留')
+        else if (completed.status === 'paused') ports.notice('任务已暂停；现有片段已经保留，可稍后继续')
+        else if (completed.status === 'failed' || completed.status === 'interrupted')
+          ports.notice(completed.error?.message || '写作 Agent 本次任务没有完成，可以重试')
+      }
+      return completed
     } catch (error) {
       if (!isCurrent()) return
       if (ports.current.value?.id === workItemId) ports.notice(error?.message || '写作 Agent 本次任务没有完成，请重试')
@@ -347,6 +352,21 @@ export function createAssistantTasksActions(ports) {
   }
 
   async function openTaskCenterItem(item) {
+    if (item.taskType === 'planning_total_outline' || item.taskType === 'planning_volume_plan') {
+      const current = ports.current.value
+      if (!current || !ports.openBackgroundTask) return
+      return void (await ports.openBackgroundTask({
+        taskId: item.id,
+        bookId: item.workItemId,
+        bookPath: current.path,
+        bookTitle: current.title,
+        kind: item.taskType === 'planning_volume_plan' ? '生成卷名候选' : '自动谋篇',
+        status: item.status,
+        progress: item.progress,
+        errorMessage: item.errorMessage,
+        rawResult: item.rawResult
+      }))
+    }
     if (item.taskType === 'idea_generation') {
       await ports.selectWorkspaceLeaf('ideas')
     } else if (item.taskType === 'outline_expansion') {
@@ -426,6 +446,144 @@ export function createAssistantTasksActions(ports) {
     }
   }
 
+  const CHAPTER_DRAFT_MESSAGE = '依据已确认章卡和当前正文，生成或续完本章候选；写到章卡出口即停止，不要提前进入下一章。'
+
+  async function adoptGeneratedTurn(task) {
+    const candidate = task?.turn?.candidate
+    if (!candidate) return false
+    const accepted = (candidate.diff || []).filter((block) => block.kind === 'change').map((block) => block.id)
+    if (candidate.diff && accepted.length === 0) return false
+    await ports.commitWritingAgentApplication({
+      taskId: task.id,
+      turnId: task.turn.id,
+      baseDraft: task.baseDraft,
+      acceptedChangeIds: accepted,
+      allowFailedReview: false,
+      settleCharacters: Boolean(task.turn.proposal?.report.passed),
+      successMessage: 'AI 已生成本章正文并保存为新版本'
+    })
+    return true
+  }
+
+  async function waitForChapterLoaded(chapterId, timeout = 20000) {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      if (ports.selectedId.value === chapterId && ports.lastSavedChapter.id === chapterId) return true
+      await new Promise((resolve) => setTimeout(resolve, 120))
+    }
+    return false
+  }
+
+  // 直接开始生成：不经过智能助笔对话，生成完成后立即采用为新的正文版本。
+  async function draftChapterDirectly(count = 1, options = {}) {
+    if (!ports.selectedId.value || ports.writingAgentRunning.value) return
+    const order = ports.chapters.value.map((item) => item.id)
+    const start = order.indexOf(ports.selectedId.value)
+    if (start < 0) return
+    const total = options.untilEnd ? order.length - start : Math.max(1, Math.min(10, Number(count) || 1))
+    const targets = order.slice(start, start + Math.max(1, total))
+    if (targets.length > 1 && !options.skipConfirm && !window.confirm(`将从当前章开始连续生成 ${targets.length} 章正文，每章完成后自动采用并保存为新的正文版本（可在历史版本回退）。继续？`)) return
+    let done = 0
+    let reviewed = 0
+    // 只有单章、正文编辑器在场、并且候选确实带改动时，才转入逐处核对。
+    const reviewInsteadOfAdopt = (task) =>
+      targets.length === 1 &&
+      !options.autoAdopt &&
+      typeof ports.applyWritingAgentTurn === 'function' &&
+      Boolean(ports.manuscriptEditor?.value?.openReview) &&
+      Boolean(task?.turn?.candidate?.diff?.length)
+    for (const [index, chapterId] of targets.entries()) {
+      if (ports.writingAgentRunning.value) break
+      try {
+        if (ports.selectedId.value !== chapterId) {
+          const chapter = ports.chapters.value.find((item) => item.id === chapterId)
+          if (!chapter) break
+          await ports.selectChapter(chapter)
+          if (!(await waitForChapterLoaded(chapterId))) {
+            ports.notice('切换章节超时，连续生成已停止')
+            break
+          }
+        }
+        ports.notice(targets.length > 1 ? `正在生成第 ${index + 1}/${targets.length} 章正文…` : '正在生成本章正文…')
+        const task = await runWritingAgent({ message: CHAPTER_DRAFT_MESSAGE, preferredSkill: 'continue' })
+        if (!task || task.status !== 'succeeded' || !task.turn) {
+          ports.notice(task?.error?.message || (targets.length > 1 ? '本章没有生成完成，连续生成已停止' : '本章没有生成完成，正文没有改变'))
+          break
+        }
+        if (!(await ports.flushChapterSaveSafely())) {
+          ports.notice(targets.length > 1 ? '当前正文尚未稳定保存，连续生成已停止' : '当前正文尚未稳定保存，请稍后重试')
+          break
+        }
+        // 单章生成默认把候选交回正文：红字逐处保留或撤销，不再一键替换整章。连续生成
+        // （多章 / 到卷末）没法逐章核对，入口已明确告知会自动采用，仍走直接采用。
+        if (reviewInsteadOfAdopt(task)) {
+          ports.syncWritingAgentTask(task)
+          await ports.applyWritingAgentTurn(task.turn.id, [], 'inline')
+          reviewed += 1
+          continue
+        }
+        if (!(await adoptGeneratedTurn(task))) {
+          ports.notice('本章候选没有可写入的修改，已跳过')
+          continue
+        }
+        done += 1
+      } catch (error) {
+        ports.notice(error?.message || '本章生成没有完成，连续生成已停止')
+        break
+      }
+    }
+    if (done) ports.notice(`已生成并采用 ${done} 章正文；每章都保存为新的正文版本，可在历史版本回退`)
+    else if (reviewed) ports.notice('本章候选已放进正文，请在原文下方逐处保留或撤销红字建议；确认后才写入新版本')
+  }
+
+  // 审校批注只带逐字引文：先按引文在正文里定位，再逐条走已有 polish 选段流程。
+  async function polishReviewFindings(findings) {
+    const isCurrent = captureBook()
+    if (!ports.selectedId.value) return
+    if (ports.writingAgentRunning.value) {
+      ports.notice('请等待当前写作任务结束后再按批注润色')
+      return
+    }
+    const draft = ports.chapterContent.value || ''
+    const planned = []
+    let missing = 0
+    let ambiguous = 0
+    for (const finding of findings || []) {
+      const target = locateFindingTarget(draft, finding?.candidateQuote || '')
+      if (target.kind === 'located') planned.push({ finding, selection: target.selection })
+      else if (target.kind === 'ambiguous') ambiguous += 1
+      else missing += 1
+    }
+    const skipped = [
+      ...(missing ? [`${missing} 条引文不在正文中`] : []),
+      ...(ambiguous ? [`${ambiguous} 条引文在正文中出现多次`] : [])
+    ]
+    if (!planned.length) {
+      ports.notice(skipped.length
+        ? `没有可润色的批注：${skipped.join('，')}。请先采用候选，或手动选中后再润色`
+        : '没有可润色的批注')
+      return
+    }
+    let done = 0
+    for (const { finding, selection } of planned) {
+      if (!isCurrent()) return
+      const completed = await runWritingAgent({
+        message: polishFindingInstruction(finding),
+        preferredSkill: 'polish',
+        selection,
+        quiet: true
+      })
+      if (completed?.status !== 'succeeded') break
+      done += 1
+    }
+    if (!isCurrent()) return
+    if (!done) {
+      ports.notice('按批注润色没有完成，正文没有改变')
+      return
+    }
+    ports.notice(`已为 ${done} 条批注生成润色候选${skipped.length ? `；${skipped.join('，')}已跳过` : ''}。候选仍需逐处核对后才会写入正文`)
+  }
+
   return {
     syncWritingAgentTask,
     loadWritingAgentTasks,
@@ -437,6 +595,8 @@ export function createAssistantTasksActions(ports) {
     announceManuscriptHistory,
     previewWritingAgentContext,
     runWritingAgent,
+    polishReviewFindings,
+    draftChapterDirectly,
     pollWritingAgentTask,
     cancelWritingAgentTask,
     pauseWritingAgentTask,

@@ -527,7 +527,7 @@ test('parses bounded chapter-card alternatives as candidates instead of formal c
     answer: '三个方案分别偏向误会、外部阻力和关系转折。',
     options: [
       { title: '窗口误会', rationale: '让对白承担笑点和推进。', conflict: '表格栏目无法容纳真实关系', beats: ['先误填', '互相甩锅', '找到折中项'], hook: '工作人员拿出另一张更离谱的表。' },
-      { title: '熟人闯入', rationale: '用人物反应改变场面。', characters: ['周文衡', '陈景安'], exitChange: '两人被迫统一口径。' }
+      { title: '熟人闯入', rationale: '用人物反应改变场面。', characters: ['李远明', '林知夏'], exitChange: '两人被迫统一口径。' }
     ]
   }))
   assert.equal(parsed.options.length, 2)

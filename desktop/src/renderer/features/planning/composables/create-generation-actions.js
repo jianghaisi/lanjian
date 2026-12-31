@@ -1,138 +1,325 @@
+import { createRunGuard } from '../../../shared/ai-task/run-guard'
+import { nextTick } from 'vue'
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createPlanningGenerationActions(ports) {
   function captureBook() {
     const path = ports.current.value?.path, generation = ports.workspaceRefreshGeneration
     return () => ports.current.value?.path === path && ports.workspaceRefreshGeneration === generation
   }
+  // 丢弃、恢复、取消或重新开始都会让旧轮询与迟到结果失效。
+  const planningRuns = createRunGuard()
+
+  async function recoverFailedPlanningDraft() {
+    const raw = ports.planningJob.value?.rawResult
+    if (!raw) {
+      ports.notice('这次失败没有可恢复的模型原文，只能重新生成；正式内容没有改变')
+      return
+    }
+    let recovered = ''
+    try {
+      const record = JSON.parse(raw)
+      let candidate = record?.recovery ? JSON.parse(record.recovery) : record?.candidate
+      if ((!candidate?.title || !candidate?.content) && record?.original) candidate = JSON.parse(record.original)
+      if (candidate?.candidate) candidate = candidate.candidate
+      recovered = typeof candidate?.content === 'string' ? candidate.content : ''
+    } catch {
+      recovered = raw
+    }
+    if (!recovered.trim()) {
+      ports.notice('这次失败没有可恢复的正文，只能重新生成；正式内容没有改变')
+      return
+    }
+    ports.planningRecoveryDraft.value = { title: '待恢复的谋篇候选', content: recovered }
+    planningRuns.invalidate()
+    clearPlanningPoll()
+    ports.planningJob.value = null
+    ports.planningStartState.value = 'idle'
+    ports.planningProgressVisible.value = false
+    ports.planningStartError.value = ''
+    ports.outlineMode.value = 'total'
+    ports.active.value = 'outline'
+    await ports.selectWorkspaceLeaf('total-outline')
+    ports.totalOutline.value = recovered
+    ports.notice('失败候选已放入总纲编辑器；未自动保存，请核对后手动保存')
+  }
+
+  function discardFailedPlanningDraft() {
+    planningRuns.invalidate()
+    clearPlanningPoll()
+    ports.planningJob.value = null
+    ports.planningRecoveryDraft.value = null
+    ports.planningStartError.value = ''
+    ports.planningStartState.value = 'idle'
+    ports.planningProgressVisible.value = false
+    ports.notice('已丢弃失败候选；正式设定与大纲没有改变')
+  }
+
+  /** 把失败原因与可恢复原文交给智能助笔，由作者在对话里决定怎么改。 */
+  async function handoffFailedPlanningDraft() {
+    const job = ports.planningJob.value
+    if (!job) return
+    const reason = job.error?.message?.trim() || '这次生成没有给出原因'
+    const stage = job.stage === 'volumePlan' ? '卷名候选' : job.stage === 'chapterDetail' ? '详细章纲' : '总纲'
+    const raw = job.rawResult || ''
+    const prompt = [
+      `刚才的${stage}生成失败了，请你帮我处理这次失败。`,
+      `失败原因：${reason}`,
+      raw ? `失败时保留的模型原文如下，请基于它判断问题并给出可直接采用的完整结果：` : '这次失败没有保留模型原文。',
+      raw
+    ].filter(Boolean).join('\n\n')
+    if (!ports.assistantOpen || !ports.globalAssistantHost) {
+      ports.notice('智能助笔当前不可用，请稍后重试')
+      return
+    }
+    ports.planningProgressVisible.value = false
+    ports.assistantOpen.value = true
+    await ports.globalAssistantHost.value?.compose(prompt)
+  }
+
+  function applyPlanningRecoveryDraft() {
+    const recovery = ports.planningRecoveryDraft.value
+    if (!recovery) return
+    ports.totalOutline.value = recovery.content
+    ports.planningRecoveryDraft.value = null
+    ports.notice('失败候选已放入总纲编辑器；未自动保存，请核对后手动保存。')
+  }
+
+  function openPlanningConfig() {
+    if (ports.planningRunning.value) return
+    if (ports.planningDraft.value) {
+      ports.notice('已有 AI 总纲候选；请先在创作筹备中核对并决定是否采用。')
+      return
+    }
+    ports.planningStartError.value = ''
+    ports.planningConfigOpen.value = true
+  }
+
   function clearPlanningPoll() {
     if (ports.planningPollTimer) window.clearTimeout(ports.planningPollTimer)
     ports.planningPollTimer = null
   }
 
-  async function startAutomaticPlanning() {
-    const isCurrent = captureBook()
-    if (!ports.planningMaterialsReady.value)
-      return ports.notice('请先在“素材”中批准一条灵感，或保存全书备注、资料卡或正式设定')
-    if (!(ports.ai.value.modelConfigured ?? ports.ai.value.apiKeyConfigured))
-      return ports.notice('请先在模型设置中保存并测试模型连接')
-    try {
-      await ports.desktop.workspace.saveBookProfile(ports.plainDto(ports.bookProfile.value))
-      if (!isCurrent()) return
-      const result1 = await ports.guard(() => ports.desktop.planning.start(), '自动谋篇已经开始')
-      if (!isCurrent()) return
-      ports.planningJob.value = result1
-      pollAutomaticPlanning()
-    } catch {
-      /* guard 已经给出可恢复提示 */
+  function showPlanningStartError(message) {
+    const now = new Date().toISOString()
+    ports.planningStartState.value = 'failed'
+    ports.planningStartError.value = message
+    ports.planningProgressVisible.value = true
+    ports.planningJob.value = {
+      id: 'planning-start-failed', workItemId: ports.current.value?.path || '', status: 'failed', stage: 'totalOutline',
+      progress: { completed: 0, total: 1, message: '总纲任务未能启动' }, startedAt: now, completedAt: now,
+      error: { code: 'GENERATION_FAILED', message, stage: 'totalOutline' }
     }
   }
 
-  let recoveryRequest = null
-  const recoveryOperations = new Map()
-  async function resumeAutomaticPlanning() {
-    if (recoveryRequest || !ports.planningJob.value?.recovery?.saved) return
-    const isCurrent = captureBook(), job = ports.planningJob.value
-    const key = `${job.id}:${job.recovery.action}`
-    if (!recoveryOperations.has(key)) recoveryOperations.set(key, crypto.randomUUID())
-    recoveryRequest = key
-    try {
-      const call = job.recovery.action === 'save' ? ports.desktop.planning.retrySave : ports.desktop.planning.retry
-      const value = await ports.guard(() => call(job.id, recoveryOperations.get(key)))
-      if (!isCurrent()) return
-      ports.planningJob.value = value
-      pollAutomaticPlanning()
-    } finally { recoveryRequest = null }
-  }
-  async function listPlanningHistory() { return ports.guard(() => ports.desktop.planning.recent()) }
-  async function selectPlanningHistory(id) {
-    if (ports.planningRunning.value) return ports.notice('请先停止或等待当前谋篇完成')
-    const isCurrent = captureBook()
-    const result = await ports.guard(() => ports.desktop.planning.details(id))
-    if (isCurrent()) ports.planningJob.value = result
-  }
-  async function inspectPlanningResult(mode = 'view') {
-    const isCurrent = captureBook(), id = ports.planningJob.value?.id
-    if (!id) return
-    const result = await ports.guard(() => ports.desktop.planning.details(id))
-    if (!isCurrent() || ports.planningJob.value?.id !== id) return
-    ports.planningJob.value = result
-    const content = result.rawResult || '暂无已返回的结果'
-    if (mode === 'copy') {
-      try { await navigator.clipboard.writeText(content); ports.notice('候选与复核详情已复制') }
-      catch { ports.notice('复制失败，请展开详情手动复制，或导出文件') }
+  async function startAutomaticPlanning(mode = 'replace') {
+    if (ports.planningRunning.value || ['saving-profile', 'starting'].includes(ports.planningStartState.value)) return
+    if (!ports.bookProfile.value.genre?.trim()) {
+      showPlanningStartError('请先选择作品题材，再开始 AI 生成。手写总纲不受影响。')
+      return
     }
-    if (mode === 'export') {
-      const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }))
-      const link = document.createElement('a'); link.href = url; link.download = `谋篇恢复-${id}.json`; link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    if (!Number.isSafeInteger(ports.bookProfile.value.plannedVolumes) || ports.bookProfile.value.plannedVolumes < 1 || ports.bookProfile.value.plannedVolumes > 100) {
+      showPlanningStartError('计划卷数须为 1 到 100。手写总纲不受影响。')
+      return
+    }
+    const isBookCurrent = captureBook(), request = ports.workspaceRequests.capture(ports.current.value), run = planningRuns.begin()
+    ports.planningProgressVisible.value = true
+    const isCurrent = () => isBookCurrent() && run.isCurrent() && ports.workspaceRequests.isCurrent(request, ports.current.value)
+    if (!(ports.ai.value.modelConfigured ?? ports.ai.value.apiKeyConfigured)) {
+      showPlanningStartError('请先在模型设置中保存并测试模型连接')
+      return
+    }
+    ports.planningStartState.value = 'saving-profile'
+    ports.planningStartError.value = ''
+    ports.planningJob.value = {
+      id: 'planning-starting', workItemId: ports.current.value.path, status: 'running', stage: 'totalOutline',
+      progress: { completed: 0, total: 1, message: '正在启动 AI 总纲任务' }, startedAt: new Date().toISOString()
+    }
+    try {
+      await ports.guard(() => ports.desktop.workspace.saveBookProfile(ports.plainDto(ports.bookProfile.value)))
+      if (!isCurrent()) return
+      ports.planningStartState.value = 'starting'
+      const result1 = await ports.guard(() => ports.desktop.planning.start(), '自动谋篇已经开始')
+      if (!isCurrent()) return
+      ports.planningJob.value = result1
+      ports.planningStartState.value = result1.status === 'running' ? 'running' : result1.status
+      ports.planningProgressVisible.value = true
+      pollAutomaticPlanning()
+    } catch (error) {
+      if (!isCurrent()) return
+      ports.planningStartState.value = 'failed'
+      ports.planningStartError.value = error?.message || '自动谋篇未能开始，请重试'
+      if (ports.planningJob.value?.id === 'planning-starting') {
+        ports.planningJob.value = {
+          ...ports.planningJob.value,
+          status: 'failed',
+          progress: { completed: 0, total: 1, message: '总纲任务未能启动' },
+          error: { code: error?.code || 'GENERATION_FAILED', message: ports.planningStartError.value, stage: 'totalOutline' }
+        }
+        ports.planningProgressVisible.value = true
+      }
     }
   }
 
   async function handleTotalOutlineAi() {
     if (!ports.current.value) return
-    // Saving before leaving refreshes workflow state without changing the book.
-    const request = ports.workspaceRequests.capture(ports.current.value)
-    await ports.selectWorkspaceLeaf('preparation')
-    if (!ports.workspaceRequests.isCurrent(request, ports.current.value) || ports.active.value !== 'preparation') return
-    if (ports.planningRunning.value) return ports.notice('已打开生成进度；完成后请在这里核对并逐项采用候选')
-    if (ports.planningDraft.value) {
-      return ports.notice('已打开已有总纲候选，请按顶部“下一步”核对并逐项采用；不会重新生成')
+    if (ports.planningRunning.value) {
+      ports.planningProgressVisible.value = true
+      return
     }
-    await startAutomaticPlanning()
+    if ((ports.totalOutline?.value || '').trim()) {
+      ports.planningOutlineChoiceOpen.value = true
+      return
+    }
+    void startAutomaticPlanning('replace')
   }
 
-  function pollAutomaticPlanning() {
+  /** 已有总纲：由作者选择覆盖、改写，或交给智能助笔继续修改。 */
+  async function chooseTotalOutlineDraft(mode) {
+    ports.planningOutlineChoiceOpen.value = false
+    if (mode === 'assistant') {
+      ports.assistantOpen.value = true
+      await nextTick()
+      const host = ports.globalAssistantHost?.value
+      if (typeof host?.compose !== 'function') {
+        ports.notice('智能助笔尚未就绪；侧栏已打开，请稍后重试')
+        return false
+      }
+      await host.compose('请基于当前总纲继续修改，不要覆盖原稿。请先分析当前总纲的问题，再给出可直接应用的修改建议：')
+      return true
+    }
+    void startAutomaticPlanning(mode)
+  }
+
+  async function typewriterReplace(target, text, isCurrent) {
+    target.value = ''
+    const step = Math.max(4, Math.ceil(text.length / 80))
+    for (let offset = 0; offset < text.length; offset += step) {
+      if (!isCurrent()) return false
+      target.value = text.slice(0, Math.min(text.length, offset + step))
+      await new Promise(resolve => window.setTimeout(resolve, 18))
+    }
+    return true
+  }
+  async function startVolumePlan() {
+    if (ports.planningRunning.value || !ports.current.value) return
+    if (!ports.totalOutline.value.trim()) return ports.notice('请先保存总纲，再生成卷名候选')
+    const bookPath = ports.current.value?.path, run = planningRuns.begin()
+    const isCurrent = () => ports.current.value?.path === bookPath && run.isCurrent()
+    ports.planningProgressVisible.value = true
+    ports.planningStartError.value = ''
+    ports.planningStartState.value = 'starting'
+    // Show the progress dialog immediately; the real job snapshot replaces
+    // this placeholder as soon as the main process returns its task id.
+    ports.planningJob.value = {
+      id: 'volume-plan-starting', workItemId: bookPath, status: 'running', stage: 'volumePlan',
+      progress: { completed: 0, total: 5, message: '正在启动卷名候选任务' }, startedAt: new Date().toISOString()
+    }
+    try {
+      const result = await ports.desktop.planning.startVolumePlan()
+      // Keep the task visible even if the workspace refresh counter advances
+      // while the IPC request is in flight; the book path and task ID remain
+      // the authoritative scope for this background operation.
+      if (!isCurrent()) return
+      ports.planningJob.value = result
+      ports.planningStartState.value = result.status === 'running' ? 'running' : result.status
+      pollAutomaticPlanning(true)
+    } catch (error) {
+      if (!isCurrent()) return
+      ports.planningStartState.value = 'failed'
+      ports.planningJob.value = { ...ports.planningJob.value, status: 'failed', progress: { completed: 0, total: 5, message: '卷名候选生成未能开始' }, error: { code: 'GENERATION_FAILED', stage: 'volumePlan', message: error?.message || '卷名候选生成未能开始' } }
+    }
+  }
+
+  function pollAutomaticPlanning(stableBook = false) {
     clearPlanningPoll()
     if (!ports.planningJob.value || ports.planningJob.value.status !== 'running') return
-    const isCurrent = captureBook()
+    const bookPath = ports.current.value?.path, isBookCurrent = captureBook(), request = ports.workspaceRequests.capture(ports.current.value), run = planningRuns.capture(), jobId = ports.planningJob.value.id
+    const isCurrent = () => (stableBook ? ports.current.value?.path === bookPath && run.isCurrent() : isBookCurrent() && run.isCurrent() && ports.workspaceRequests.isCurrent(request, ports.current.value)) && ports.planningJob.value?.id === jobId
     ports.planningPollTimer = window.setTimeout(async () => {
       if (!isCurrent()) return
       try {
-        const result1 = await ports.desktop.planning.job(ports.planningJob.value.id)
+        const result1 = await ports.desktop.planning.job(jobId)
         if (!isCurrent()) return
-        ports.planningJob.value = result1
-        if (ports.planningJob.value.status === 'completed') {
+        if (result1.stage === 'volumePlan' || result1.stage === 'totalOutline') {
+          if (ports.planningGenerationPreview) ports.planningGenerationPreview.value = result1.preview || null
+        } else if (ports.planningDetailGenerationPreview) ports.planningDetailGenerationPreview.value = result1.preview || null
+        if (result1.stage === 'volumePlan') ports.planningStartError.value = ''
+        if (result1.status === 'completed') {
           const result2 = await ports.desktop.planning.draft()
           if (!isCurrent()) return
           ports.planningDraft.value = result2
           ports.planningDraftSaveState.value = 'saved'
-          ports.notice('蓝图、总纲和卷纲候选已完成。请在“谋篇 → 创作筹备”按“下一步”逐项核对采用；候选尚未成为正式大纲。')
+          ports.planningStartState.value = 'completed'
+          if (result1.stage === 'volumePlan') {
+            await ports.refreshWorkflow?.()
+            if (!isCurrent()) return
+            await ports.openVolumeOutline?.(1)
+            if (!isCurrent()) return
+            // Keep the completed task available until its progress dialog is closed.
+          } else if (result2?.totalOutline?.content) {
+            // 总纲生成完成，直接写入编辑器并保存，不需要"采用"步骤。
+            const existing = (ports.totalOutline?.value || '').trim()
+            const typed = await typewriterReplace(ports.totalOutline, result2.totalOutline.content, isCurrent)
+            if (!typed) return
+            await ports.saveOutline()
+            await ports.desktop.planning.discardDraft().catch(() => undefined)
+            ports.planningDraft.value = null
+            const action = !existing ? '已写入并保存' : mode === 'append' ? '已改写并保存' : '已覆盖并保存'
+            ports.notice(`AI 总纲${action}`)
+          }
         }
-        if (ports.planningJob.value.status === 'failed')
-          ports.notice(ports.planningJob.value.error?.message || '自动谋篇未完成')
-        if (ports.planningJob.value.status === 'running') pollAutomaticPlanning()
+        if (result1.status === 'failed') {
+          ports.planningStartState.value = 'failed'
+          if (result1.stage !== 'volumePlan') {
+            ports.planningStartError.value = result1.error?.message || '自动谋篇未完成'
+          }
+        }
+        if (result1.status === 'running') pollAutomaticPlanning(stableBook)
       } catch (error) {
         if (!isCurrent()) return
         clearPlanningPoll()
-        ports.planningJob.value = null
-        ports.notice(error?.message || '自动谋篇任务已经结束')
+        if (ports.planningJob.value?.stage === 'volumePlan') {
+          ports.planningStartError.value = error?.message || '卷名任务状态暂时无法读取，正在重新读取'
+          pollAutomaticPlanning(true)
+        } else {
+          ports.planningJob.value = null
+          ports.planningStartState.value = 'failed'
+          ports.planningStartError.value = error?.message || '自动谋篇任务已经结束'
+        }
       }
     }, 500)
   }
 
   async function cancelAutomaticPlanning(announce = true) {
-    const isCurrent = captureBook()
+    const isBookCurrent = captureBook(), request = ports.current.value && ports.workspaceRequests.capture(ports.current.value), job = ports.planningJob.value
+    if (!job || job.status !== 'running') return
+    planningRuns.invalidate()
     clearPlanningPoll()
-    if (!ports.planningJob.value || ports.planningJob.value.status !== 'running') return
+    ports.planningStartState.value = 'cancelling'
     try {
-      const result1 = await ports.desktop.planning.cancel(ports.planningJob.value.id)
-      if (!isCurrent()) return
+      const result1 = await ports.desktop.planning.cancel(job.id)
+      if (!isBookCurrent() || !ports.workspaceRequests.isCurrent(request, ports.current.value) || ports.planningJob.value?.id !== job.id) return
       ports.planningJob.value = result1
-      if (announce) ports.notice('自动谋篇已停止，正式设定与大纲没有改变')
+      if (ports.planningGenerationPreview) ports.planningGenerationPreview.value = null
+      ports.planningStartState.value = result1.status === 'cancelled' ? 'cancelled' : result1.status
+      if (announce && job.stage !== 'volumePlan') ports.notice('自动谋篇已停止，正式设定与大纲没有改变')
     } catch (error) {
-      if (!isCurrent()) return
-      if (announce) ports.notice(error?.message || '停止自动谋篇失败')
+      if (!isBookCurrent() || !ports.workspaceRequests.isCurrent(request, ports.current.value) || ports.planningJob.value?.id !== job.id) return
+      ports.planningStartState.value = 'failed'
+      ports.planningStartError.value = error?.message || '停止自动谋篇失败'
     }
   }
 
   async function discardPlanningProposal() {
     await cancelPlanningChapterDetail(false)
-    await cancelPlanningChapterSkeleton(false)
+    planningRuns.invalidate()
     clearPlanningPoll()
     clearPlanningDraftSave()
     await ports.guard(() => ports.desktop.planning.discardDraft())
     ports.planningJob.value = null
     ports.planningDraft.value = null
+    ports.planningRecoveryDraft.value = null
+    if (ports.planningGenerationPreview) ports.planningGenerationPreview.value = null
     ports.planningAdoptionPreview.value = null
     ports.planningVolumeStructurePreview.value = null
     ports.planningVolumeOutlinePreview.value = null
@@ -216,7 +403,7 @@ export function createPlanningGenerationActions(ports) {
   }
 
   function markPlanningTotalEdited() {
-    markPlanningSkeletonUpstreamChanged()
+    markPlanningDetailsStale('总纲或篇卷候选已变化；旧详细章纲只保留供比较。')
     if (!ports.planningDraft.value?.adoption) return
     delete ports.planningDraft.value.adoption.totalOutline
     delete ports.planningDraft.value.adoption.volumeStructure
@@ -224,61 +411,31 @@ export function createPlanningGenerationActions(ports) {
   }
 
   function markPlanningVolumeStructureEdited() {
-    markPlanningSkeletonUpstreamChanged()
+    markPlanningDetailsStale('总纲或篇卷候选已变化；旧详细章纲只保留供比较。')
     if (!ports.planningDraft.value?.adoption) return
     delete ports.planningDraft.value.adoption.volumeStructure
     delete ports.planningDraft.value.adoption.volumeOutlines
   }
 
   function markPlanningVolumeOutlineEdited(order) {
-    markPlanningSkeletonUpstreamChanged()
+    markPlanningDetailsStale('总纲或篇卷候选已变化；旧详细章纲只保留供比较。')
     const adopted = ports.planningDraft.value?.adoption?.volumeOutlines
     if (!adopted) return
     ports.planningDraft.value.adoption.volumeOutlines = adopted.filter((item) => item.order !== order)
   }
 
   function invalidatePlanningOutlinesFromFoundation() {
-    markPlanningSkeletonUpstreamChanged()
+    markPlanningDetailsStale('前置设定已变化；旧详细章纲只保留供比较。')
     if (!ports.planningDraft.value?.adoption) return
     delete ports.planningDraft.value.adoption.totalOutline
     delete ports.planningDraft.value.adoption.volumeStructure
     delete ports.planningDraft.value.adoption.volumeOutlines
   }
 
-  function markPlanningSkeletonUpstreamChanged() {
-    markPlanningDetailsStale('总纲或篇卷候选已变化；旧详细章纲只保留供比较。')
-    if (ports.planningDraft.value?.adoption) delete ports.planningDraft.value.adoption.chapterOutlines
-    if (!ports.planningDraft.value?.chapterSkeleton) return
-    ports.planningSkeletonStatus.value = {
-      exists: true,
-      stale: true,
-      chapterCount: ports.planningDraft.value.chapterSkeleton.chapters.length,
-      volumeCount: new Set(ports.planningDraft.value.chapterSkeleton.chapters.map((item) => item.volume)).size,
-      reason: '总纲或篇卷候选已变化；旧章节安排保留供比较，但不能作为下一步依据。'
-    }
-  }
-
   function markPlanningDetailsStale(reason = '章节安排已变化；旧详细章纲只保留供比较。') {
     ports.planningDetailStatuses.value = ports.planningDetailStatuses.value.map((item) =>
       item.exists ? { ...item, stale: true, reason } : item
     )
-  }
-
-  function markPlanningSkeletonEdited() {
-    markPlanningDetailsStale()
-    schedulePlanningDraftSave()
-  }
-
-  function updateSkeletonCharacters(chapter, value) {
-    chapter.characters = [
-      ...new Set(
-        String(value || '')
-          .split(/[、,，;；]/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-      )
-    ]
-    markPlanningSkeletonEdited()
   }
 
   function markPlanningChapterDetailEdited(chapterId) {
@@ -298,85 +455,12 @@ export function createPlanningGenerationActions(ports) {
     markPlanningChapterDetailEdited(chapter.chapter)
   }
 
-  function clearPlanningSkeletonPoll() {
-    if (ports.planningSkeletonPollTimer) window.clearTimeout(ports.planningSkeletonPollTimer)
-    ports.planningSkeletonPollTimer = null
-  }
-
-  async function startPlanningChapterSkeleton() {
-    const isCurrent = captureBook()
-    if (!ports.planningDraft.value || ports.planningSkeletonRunning.value) return
-    try {
-      await flushPlanningDraftSave()
-      if (!isCurrent()) return
-      const result1 = await ports.desktop.planning.startChapterSkeleton(ports.planningDraft.value.id)
-      if (!isCurrent()) return
-      ports.planningSkeletonJob.value = result1
-      ports.notice('全书章节安排开始按卷生成，可随时停止')
-      pollPlanningChapterSkeleton()
-    } catch (error) {
-      if (!isCurrent()) return
-      ports.notice(error?.message || '章节安排任务未能开始')
-    }
-  }
-
-  function pollPlanningChapterSkeleton() {
-    clearPlanningSkeletonPoll()
-    if (!ports.planningSkeletonJob.value || ports.planningSkeletonJob.value.status !== 'running') return
-    const isCurrent = captureBook()
-    ports.planningSkeletonPollTimer = window.setTimeout(async () => {
-      if (!isCurrent()) return
-      try {
-        const result1 = await ports.desktop.planning.chapterSkeletonJob(
-          ports.planningSkeletonJob.value.id
-        )
-        if (!isCurrent()) return
-        ports.planningSkeletonJob.value = result1
-        if (ports.planningSkeletonJob.value.status === 'completed') {
-          ports.suppressNextPlanningDraftSave = true
-          ports.planningDraft.value = ports.planningSkeletonJob.value.proposal
-          ports.planningDraftSaveState.value = 'saved'
-          const result2 = await ports.desktop.planning.chapterSkeletonStatus(
-            ports.planningDraft.value.id
-          )
-          if (!isCurrent()) return
-          ports.planningSkeletonStatus.value = result2
-          ports.notice(`全书 ${ports.planningSkeletonStatus.value.chapterCount} 章章节安排已经生成，请审阅修改`)
-        } else if (ports.planningSkeletonJob.value.status === 'failed')
-          ports.notice(ports.planningSkeletonJob.value.error?.message || '章节安排未完成')
-        else pollPlanningChapterSkeleton()
-      } catch (error) {
-        if (!isCurrent()) return
-        clearPlanningSkeletonPoll()
-        ports.planningSkeletonJob.value = null
-        ports.notice(error?.message || '章节安排任务已经结束')
-      }
-    }, 500)
-  }
-
-  async function cancelPlanningChapterSkeleton(announce = true) {
-    const isCurrent = captureBook()
-    clearPlanningSkeletonPoll()
-    if (!ports.planningSkeletonJob.value || ports.planningSkeletonJob.value.status !== 'running') return
-    try {
-      const result1 = await ports.desktop.planning.cancelChapterSkeleton(
-        ports.planningSkeletonJob.value.id
-      )
-      if (!isCurrent()) return
-      ports.planningSkeletonJob.value = result1
-      if (announce) ports.notice('章节安排生成已停止，没有保留半套结果')
-    } catch (error) {
-      if (!isCurrent()) return
-      if (announce) ports.notice(error?.message || '停止章节安排失败')
-    }
-  }
-
   function clearPlanningDetailPoll() {
     if (ports.planningDetailPollTimer) window.clearTimeout(ports.planningDetailPollTimer)
     ports.planningDetailPollTimer = null
   }
 
-  async function startPlanningChapterDetail(volume) {
+  async function startPlanningChapterDetail(volume, mode = 'continue') {
     const isCurrent = captureBook()
     if (!ports.planningDraft.value || ports.planningDetailRunning.value) return
     try {
@@ -384,16 +468,73 @@ export function createPlanningGenerationActions(ports) {
       if (!isCurrent()) return
       const result1 = await ports.desktop.planning.startChapterDetail(
         ports.planningDraft.value.id,
-        volume
+        volume,
+        mode
       )
       if (!isCurrent()) return
       ports.planningDetailJob.value = result1
-      ports.notice(`第 ${volume} 卷详细章纲开始分批生成`)
+      ports.notice(mode === 'overwrite' ? `第 ${volume} 卷详细章纲开始重新生成` : `第 ${volume} 卷详细章纲开始分批生成（已有章纲会保留）`)
       pollPlanningChapterDetail()
     } catch (error) {
       if (!isCurrent()) return
       ports.notice(error?.message || '详细章纲任务未能开始')
     }
+  }
+
+  /**
+   * 生成完成后直接写入正式章纲，不再要求逐章点「预览采用」。
+   * 已有正式正文的章节跳过，避免覆盖作者手写内容；复核未通过的卷在首行标注待复核。
+   */
+  async function autoAdoptChapterDetail() {
+    const draft = ports.planningDraft.value
+    const volume = ports.planningDetailJob.value?.volume
+    if (!draft || !volume) return
+    const detail = (draft.chapterDetails || []).find(item => item.volume === volume)
+    if (!detail?.chapters?.length) return
+    const reviewNote = ports.planningDetailJob.value?.reviewNote || ''
+    let written = 0, skipped = 0
+    for (const chapter of detail.chapters) {
+      try {
+        const preview = await ports.desktop.planning.previewChapterDetailAdoption(draft.id, chapter.chapter)
+        // 已有正式正文时不覆盖：作者手写的内容优先。
+        if (preview.current.exists) { skipped += 1; continue }
+        const result = await ports.desktop.planning.adoptChapterDetail({
+          proposalId: draft.id,
+          chapterId: chapter.chapter,
+          upstreamFingerprint: preview.upstreamFingerprint,
+          candidateFingerprint: preview.candidateFingerprint,
+          currentFingerprint: preview.currentFingerprint,
+          ...(reviewNote ? { reviewNote } : {})
+        })
+        ports.suppressNextPlanningDraftSave = true
+        ports.planningDraft.value = result.proposal
+        written += 1
+      } catch {
+        skipped += 1
+      }
+    }
+    ports.notice(written
+      ? `第 ${volume} 卷章纲已写入正式章纲 ${written} 章${skipped ? `，跳过 ${skipped} 章（已有正文或写入冲突）` : ''}${reviewNote ? '；未通过复核的章纲已在开头标注待复核' : ''}`
+      : `第 ${volume} 卷章纲已生成，但没有可写入的章节${skipped ? `（${skipped} 章已有正文或写入冲突）` : ''}`)
+    if (ports.selectedId.value) {
+      const saved = await ports.desktop.chapterOutlines.get(ports.selectedId.value)
+      ports.chapterOutline.value = saved.content
+      ports.lastSavedChapterOutline.value = saved.content
+    }
+  }
+
+  /** 已有本卷章纲时先让作者选择：接着补后面的章节，还是整卷覆盖重新生成。 */
+  function requestPlanningChapterDetail(volume) {
+    const existing = ports.planningDraft.value?.chapterDetails?.find(item => item.volume === volume)?.chapters || []
+    if (!existing.length) { void startPlanningChapterDetail(volume, 'continue'); return }
+    ports.chapterDetailChoice.value = { volume, existing: existing.length }
+  }
+
+  async function choosePlanningChapterDetail(mode) {
+    const choice = ports.chapterDetailChoice.value
+    ports.chapterDetailChoice.value = null
+    if (!choice) return
+    await startPlanningChapterDetail(choice.volume, mode)
   }
 
   function pollPlanningChapterDetail() {
@@ -405,8 +546,10 @@ export function createPlanningGenerationActions(ports) {
       try {
         const result1 = await ports.desktop.planning.chapterDetailJob(ports.planningDetailJob.value.id)
         if (!isCurrent()) return
+        ports.planningDetailGenerationPreview.value = result1.preview || null
         ports.planningDetailJob.value = result1
         if (ports.planningDetailJob.value.status === 'completed') {
+          if (ports.planningDetailGenerationPreview) ports.planningDetailGenerationPreview.value = null
           ports.suppressNextPlanningDraftSave = true
           ports.planningDraft.value = ports.planningDetailJob.value.proposal
           ports.planningDraftSaveState.value = 'saved'
@@ -415,14 +558,18 @@ export function createPlanningGenerationActions(ports) {
           )
           if (!isCurrent()) return
           ports.planningDetailStatuses.value = result2
-          ports.notice(`第 ${ports.planningDetailJob.value.volume} 卷详细章纲候选已完成，请审阅修改`)
-        } else if (ports.planningDetailJob.value.status === 'failed')
+          // 生成完成后直接写入正式章纲，不再要求逐章点「预览采用」。
+          await autoAdoptChapterDetail()
+          if (!isCurrent()) return
+        } else if (ports.planningDetailJob.value.status === 'failed') {
+          if (ports.planningDetailGenerationPreview) ports.planningDetailGenerationPreview.value = null
           ports.notice(ports.planningDetailJob.value.error?.message || '详细章纲未完成')
-        else pollPlanningChapterDetail()
+        } else pollPlanningChapterDetail()
       } catch (error) {
         if (!isCurrent()) return
         clearPlanningDetailPoll()
         ports.planningDetailJob.value = null
+        if (ports.planningDetailGenerationPreview) ports.planningDetailGenerationPreview.value = null
         ports.notice(error?.message || '详细章纲任务已经结束')
       }
     }, 500)
@@ -436,6 +583,7 @@ export function createPlanningGenerationActions(ports) {
       const result1 = await ports.desktop.planning.cancelChapterDetail(ports.planningDetailJob.value.id)
       if (!isCurrent()) return
       ports.planningDetailJob.value = result1
+      if (ports.planningDetailGenerationPreview) ports.planningDetailGenerationPreview.value = null
       if (announce) ports.notice('详细章纲生成已停止，旧候选保持不变')
     } catch (error) {
       if (!isCurrent()) return
@@ -459,29 +607,6 @@ export function createPlanningGenerationActions(ports) {
     }
   }
 
-  async function refreshJointChapterAdoption({ proposalId, chapterId, mirrorsPending, candidateReceiptPending }) {
-    const isCurrent = captureBook(), draft = JSON.stringify(ports.planningDraft.value)
-    const outline = ports.chapterOutline.value, selected = ports.selectedId.value
-    try {
-      const [proposal, status, saved] = await Promise.all([
-        ports.desktop.planning.draft(), ports.desktop.outlines.planningStatus(selected || undefined),
-        selected === chapterId ? ports.desktop.chapterOutlines.get(chapterId) : Promise.resolve(null)
-      ])
-      if (!isCurrent() || ports.planningDraft.value?.id !== proposalId) return
-      if (JSON.stringify(ports.planningDraft.value) === draft && proposal?.id === proposalId) {
-        ports.suppressNextPlanningDraftSave = true
-        ports.planningDraft.value = proposal
-      }
-      if (ports.selectedId.value === selected) ports.outlinePlanning.value = status
-      if (saved && ports.selectedId.value === selected && ports.chapterOutline.value === outline
-        && ports.chapterOutline.value === ports.lastSavedChapterOutline.value) {
-        ports.chapterOutline.value = saved.content
-        ports.lastSavedChapterOutline.value = saved.content
-      }
-      ports.notice(`第 ${chapterId} 章与细节计划事件已联合写入，章纲仍需复核确认${mirrorsPending ? '；可读副本待同步，请在纪事中重试' : ''}${candidateReceiptPending ? '；候选标记待刷新' : ''}`)
-    } catch (error) { if (isCurrent()) ports.notice(error?.message || '正式数据已保存，界面暂未刷新，请重新打开谋篇核对') }
-  }
-
   async function confirmPlanningChapterDetailAdoption() {
     if (!ports.planningChapterDetailPreview.value || ports.planningAdoptionBusy.value) return
     ports.planningAdoptionBusy.value = true
@@ -503,7 +628,7 @@ export function createPlanningGenerationActions(ports) {
         ports.lastSavedChapterOutline.value = savedOutline.content
       }
       ports.planningChapterDetailPreview.value = null
-      ports.notice(`第 ${preview.chapterId} 章已写入正式章纲，仍需复核确认`)
+      ports.notice(`第 ${preview.chapterId} 章已写入正式章纲`)
     } catch (error) {
       ports.notice(error?.message || '详细章纲未能采用')
     } finally {
@@ -537,15 +662,18 @@ export function createPlanningGenerationActions(ports) {
 
   return {
     clearPlanningPoll,
+    openPlanningConfig,
     startAutomaticPlanning,
-    resumeAutomaticPlanning,
-    inspectPlanningResult,
-    listPlanningHistory,
-    selectPlanningHistory,
+    startVolumePlan,
     handleTotalOutlineAi,
+    chooseTotalOutlineDraft,
     pollAutomaticPlanning,
     cancelAutomaticPlanning,
     discardPlanningProposal,
+    recoverFailedPlanningDraft,
+    discardFailedPlanningDraft,
+    handoffFailedPlanningDraft,
+    applyPlanningRecoveryDraft,
     recoverDamagedPlanningDraft,
     recoverDamagedPromptProfile,
     clearPlanningDraftSave,
@@ -556,23 +684,18 @@ export function createPlanningGenerationActions(ports) {
     markPlanningVolumeStructureEdited,
     markPlanningVolumeOutlineEdited,
     invalidatePlanningOutlinesFromFoundation,
-    markPlanningSkeletonUpstreamChanged,
     markPlanningDetailsStale,
-    markPlanningSkeletonEdited,
-    updateSkeletonCharacters,
     markPlanningChapterDetailEdited,
     updatePlanningChapterDetailList,
-    clearPlanningSkeletonPoll,
-    startPlanningChapterSkeleton,
-    pollPlanningChapterSkeleton,
-    cancelPlanningChapterSkeleton,
     clearPlanningDetailPoll,
+    autoAdoptChapterDetail,
     startPlanningChapterDetail,
+    requestPlanningChapterDetail,
+    choosePlanningChapterDetail,
     pollPlanningChapterDetail,
     cancelPlanningChapterDetail,
     openPlanningChapterDetailAdoption,
     confirmPlanningChapterDetailAdoption,
-    refreshJointChapterAdoption,
     markPlanningCharacterSeedsEdited,
     markPlanningWorldSeedEdited,
     markPlanningPowerSystemEdited,

@@ -1,0 +1,86 @@
+/* Model catalog inside the author's resizable paper window. Keep the original
+   catalog and actions; size by available content space, not the screen width. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store {
+  --market-accent:var(--jade);--market-dark:var(--ink);--market-light:var(--surface-raised);
+  --jade-wash:color-mix(in srgb,var(--jade) 8%,transparent);
+  width:100%;max-width:none;margin:0;color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;
+  min-height:0;margin:0 0 20px;padding:0;border:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading .eyebrow {
+  margin:0 0 8px;font:500 10px/1.4 var(--sans);letter-spacing:.12em;color:var(--muted);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading h2 {
+  margin:0;font:600 30px/1.35 var(--serif);letter-spacing:.015em;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .archive-page-description {
+  margin:8px 0 0;color:var(--muted);font:13px/1.6 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count {
+  display:grid;grid-template-columns:auto auto;align-items:baseline;column-gap:10px;row-gap:3px;
+  padding-left:22px;min-width:0;border-left:1px solid var(--line);text-align:left;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count strong {
+  font:500 38px/1 var(--serif);color:var(--gold);font-variant-numeric:tabular-nums;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count :is(span,small) {
+  font:12px/1.5 var(--sans);color:var(--muted);margin:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count small {grid-column:1/-1}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-tabs {margin:0 0 12px;gap:22px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-tabs button {min-height:36px;font-size:13px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-tabs button span {font-size:11px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-toolbar {gap:12px;margin:0 0 14px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-toolbar label>span:first-child {font-size:11px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-toolbar :is(input,select) {
+  min-height:34px;font:13px/1.5 var(--sans);background:color-mix(in srgb,var(--ink) 3%,transparent);
+  border:0;border-bottom:1px solid var(--line-strong);border-radius:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-search {
+  border:0;border-radius:0;background:transparent;min-height:34px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-search input:focus {
+  outline:none;box-shadow:none;border-bottom-color:var(--gold);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-result {font-size:11px;padding:0 0 8px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-grid {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;align-items:start;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-model {
+  border:1px solid var(--line);border-radius:6px;padding:18px;background:color-mix(in srgb,var(--surface-raised) 90%,var(--canvas));
+  box-shadow:0 1px 1px color-mix(in srgb,var(--ink) 6%,transparent),0 7px 16px -12px color-mix(in srgb,var(--ink) 20%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-model::before {left:18px;top:-1px;height:2px;width:32px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-model::after {display:none}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-model:hover {border-color:var(--jade)}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-model h3 {font:600 20px/1.4 var(--serif);margin:12px 0 10px;overflow-wrap:anywhere}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store :is(.model-series,.model-state) {font-size:11px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-badges {gap:6px;flex-wrap:wrap}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-badges span {font-size:10px;padding:2px 4px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-description {min-height:0;font:13px/1.65 var(--sans);margin:12px 0 14px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-summary {padding:10px 0;margin:0 0 14px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-summary dt {font-size:10px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-summary dd {font-size:13px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-button {min-height:34px;font:500 13px/1.5 var(--sans);border-radius:3px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-assign select {font-size:12px;min-height:34px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-assign .model-button.primary {color:var(--canvas)}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store :is(.model-message,.model-assigned,.model-estimate,.model-details,.model-progress) {font-size:12px;line-height:1.65}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-details summary {padding-block:2px;min-height:26px}
+:root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .model-details summary>span {font-size:10px}
+@container paper-window (max-width:560px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading {gap:12px;margin-bottom:12px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading h2 {font-size:24px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count {padding-left:12px;grid-template-columns:1fr}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count strong {font-size:28px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-tabs {gap:14px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-toolbar {grid-template-columns:1fr 1fr}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-search-label {grid-column:1/-1}
+}
+@container paper-window (max-height:380px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-heading {margin-bottom:10px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store :is(.store-heading .eyebrow,.archive-page-description) {display:none}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count {display:flex;gap:8px;flex-wrap:wrap;max-width:130px}
+  :root[data-ui-style=spatial] .studio.windowed-workspace .local-model-store .store-count small {flex:1 1 100%}
+}

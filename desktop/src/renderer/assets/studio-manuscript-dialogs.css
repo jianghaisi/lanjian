@@ -1,0 +1,85 @@
+/* Manuscript utilities share the studio paper language, keeping their native owners. */
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger,dialog.manuscript-export-dialog) {
+  box-sizing:border-box;border:1px solid var(--line);border-left:5px solid var(--studio-mint);
+  border-radius:18px;background:var(--surface-raised);color:var(--ink);
+  box-shadow:0 5px 0 var(--studio-mint),0 22px 64px #203f3430;
+  font-family:var(--sans);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .revision-ledger { width:min(980px,calc(100vw - 32px));height:100%;max-height:100%; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-ledger::after { content:none; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header,.export-heading) {
+  flex:none;padding:18px 22px;border:0;border-bottom:1px solid var(--line);
+  background:var(--surface);gap:14px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header h2,.export-heading h2) {
+  font:800 25px/1.4 'Lanjian Studio Serif',var(--serif);margin:2px 0 4px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger button,.manuscript-export-dialog button) {
+  border-radius:18px;font-family:var(--sans);
+  transition:background-color 140ms ease,box-shadow 140ms ease,scale 120ms ease;
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header>button,.manuscript-export-dialog .export-close) {
+  flex:none;width:34px;height:34px;min-height:34px;padding:0;
+  border:1px solid var(--line);border-radius:50%;background:var(--surface-raised);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-name-bar,.export-selection-tools) {
+  flex:none;background:var(--surface-raised);padding:12px 22px;gap:12px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar { grid-template-columns:minmax(0,1fr) minmax(140px,1fr) auto; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar input { background:var(--surface);border-radius:10px;font:13px var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar>span { grid-column:auto; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar b { font:600 13px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body { grid-template-columns:220px minmax(0,1fr); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>nav { background:var(--surface);padding:10px;overscroll-behavior:contain; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>nav button {
+  border:1px solid var(--line);border-left:3px solid transparent;border-radius:10px;
+  background:var(--surface-raised);margin-bottom:8px;min-height:74px;padding:10px 12px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>nav button.selected { background:var(--jade-wash);border-left-color:var(--jade);box-shadow:0 2px 0 var(--studio-mint); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>nav b { font:600 14px/1.4 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>article { display:block;background:var(--surface-raised);padding:18px 22px;overflow:auto;overscroll-behavior:contain; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-full-preview,.revision-diff,.revision-diff-scroll) { display:block;overflow:visible; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-full-preview>pre,.revision-change-block pre) { overflow:visible;max-height:none;color:var(--ink); }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-title-diff { position:static;background:var(--surface);border-color:var(--line);margin-top:10px; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-title-diff+.revision-diff-scroll { padding-top:14px; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-no-change { padding:60px 16px; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-body>article>header { flex-wrap:wrap;gap:12px; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>footer,.export-footer) { flex:none;background:var(--surface);padding:12px 22px;border-top:1px solid var(--line);gap:10px; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer .seal-action { min-width:0;background:var(--studio-coral);color:#173d42;border:1px solid transparent;padding:8px 16px; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer .seal-action i { display:none; }
+:root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer>div { flex:none; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-export-dialog .export-confirm { background:var(--studio-coral);border-color:transparent;color:#173d42; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-export-dialog .export-chapter { border-radius:10px;margin-block:2px; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-export-dialog .export-chapter-list { flex:1;max-height:none;min-height:80px; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-export-dialog { max-height:calc(100dvh - 32px); }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger,.manuscript-export-dialog) button:enabled:active { scale:.98; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger,.manuscript-export-dialog) button:enabled:hover { box-shadow:0 2px 0 var(--studio-mint); }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger,.manuscript-export-dialog) :is(button,input):focus-visible { outline:2px solid var(--jade);outline-offset:3px; }
+@media(max-width:760px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-body { grid-template-columns:160px minmax(0,1fr); }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar { grid-template-columns:minmax(0,1fr) auto;gap:8px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar>span { grid-column:1/-1; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar small { display:none; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-body>article { padding:12px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer { flex-wrap:wrap; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer>div { margin-left:auto; }
+}
+@media(max-height:540px) {
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header,.export-heading) { padding:8px 16px; }
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header h2,.export-heading h2) { font-size:20px;margin:0; }
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>header .eyebrow,.export-heading p) { display:none; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>header small { display:none; }
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-name-bar,.export-selection-tools) { padding:8px 16px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar { grid-template-columns:minmax(0,1fr) auto; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-name-bar>span { display:none; }
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger>footer,.export-footer) { padding:8px 16px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .export-hint { margin:4px 0 6px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-ledger>footer>span { max-width:210px;line-height:1.4; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-body>article { padding:8px 12px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .revision-full-preview>pre { padding:10px 4px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.revision-ledger,.manuscript-export-dialog) button { transition:none;scale:none; }
+}
+
+:root[data-ui-style=spatial] .studio.floating-studio .revision-backdrop { position:absolute;inset:0;box-sizing:border-box;padding:16px;place-items:center;z-index:100;background:#193a344d;backdrop-filter:blur(5px); }

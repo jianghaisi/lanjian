@@ -1,4 +1,4 @@
-import { parseTimelineCandidates, timelineEventTitle } from '../timeline-workbench'
+import { parsePlanChronicleDrafts, planChronicleInstruction, existingOutlineScope, parseTimelineCandidates, timelineEventTitle } from '../timeline-workbench'
 import { activeEventRows, archivedEventRows, candidateEventRows, eventContentFromRow, eventRowChanged } from '../event-projection-view'
 import { clearEventEditSession, readEventEditSession, writeEventEditSession } from '../event-edit-session'
 
@@ -43,6 +43,22 @@ export function createTimelineEditingActions(ports) {
     }
   }
 
+  /**
+   * 事件的本书对象身份改为稳定 ID（PRD R8）：行上保存 `subjectIds`，
+   * 保存时由 `eventContentFromRow` 只提交 ID，不再写姓名文本。
+   * `null` 表示回到历史姓名身份（老事件没有 ID 时仍然可编辑文字）。
+   */
+  function updateEventSubjectIds(kind, id, subjectIds) {
+    const collection = kind === 'formal' && ports.unifiedEventMode.value
+      ? ports.unifiedEvents.value
+      : kind === 'direct' ? ports.timeline.value : []
+    const item = collection.find((entry) => entry.id === id)
+    if (!item) return
+    if (subjectIds) item.subjectIds = subjectIds
+    else delete item.subjectIds
+    if (kind === 'formal') persistUnifiedDraft()
+  }
+
   function removeTimelineEvent(kind, index) {
     const collection = kind === 'formal' && ports.unifiedEventMode.value ? ports.unifiedEvents.value : ports.timeline.value
     const [removed] = collection.splice(index, 1)
@@ -60,8 +76,67 @@ export function createTimelineEditingActions(ports) {
     if (kind === 'formal') persistUnifiedDraft()
   }
 
+  let timelineGenerationToken = 0
+
+  /**
+   * 按“当前已有章纲”起草计划纪事：结果只进入可编辑草稿，
+   * 作者改完直接保存为计划事件；没有审核确认步骤，也不会写成已发生事实。
+   */
+  async function draftPlanChronicle() {
+    if (!ports.current.value || ports.timelineAiGenerating.value) return
+    if (!ports.unifiedEventMode.value) {
+      ports.notice('请先整理旧记录，再起草计划；旧版时间线无法区分计划与实际事件。')
+      return
+    }
+    if (ports.timelineAiCandidates.value.some(item => item._planned)) {
+      ports.notice('请先保存或舍弃当前计划草稿，再重新起草。')
+      return
+    }
+    const request = ports.workspaceRequests.capture(ports.current.value)
+    const token = ++timelineGenerationToken
+    ports.timelineAiGenerating.value = true
+    try {
+      const [documents, chapters] = await Promise.all([
+        ports.desktop.chapterOutlines.list(),
+        ports.desktop.chapters.list()
+      ])
+      const positions = new Map(chapters.map(chapter => [chapter.id, chapter.position ?? chapter.id]))
+      const loaded = await Promise.all(documents.map(async entry => ({
+        chapterId: entry.chapterId,
+        position: positions.get(entry.chapterId) ?? entry.chapterId,
+        title: entry.title,
+        content: (await ports.desktop.chapterOutlines.get(entry.chapterId)).content || ''
+      })))
+      if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+      const scope = existingOutlineScope(loaded)
+      if (!scope.length) {
+        ports.notice('还没有可用的详细章纲；先在“谋篇 → 章纲”写下要写的章节，再起草计划纪事。')
+        return
+      }
+      const result = await ports.guard(
+        () => ports.desktop.ai.complete(planChronicleInstruction(scope), '', 'outline', undefined, 'timeline'),
+        '已按现有章纲起草计划草稿，修改后保存即生效'
+      )
+      if (!result || token !== timelineGenerationToken || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+      ports.timelineAiCandidates.value = parsePlanChronicleDrafts(result.content).map(item => ({
+        id: crypto.randomUUID(),
+        ...item,
+        _planned: true
+      }))
+      ports.expandedTimelineEntry.value = ports.timelineAiCandidates.value[0]
+        ? timelineEntryId('candidate', ports.timelineAiCandidates.value[0].id)
+        : ''
+    } catch (error) {
+      if (ports.workspaceRequests.isCurrent(request, ports.current.value))
+        ports.notice(error?.message || '计划草稿未能生成，请检查章纲和模型连接后重试。')
+    } finally {
+      if (token === timelineGenerationToken && ports.workspaceRequests.isCurrent(request, ports.current.value)) ports.timelineAiGenerating.value = false
+    }
+  }
+
   async function generateTimelineCandidates() {
     const request = ports.workspaceRequests.capture(ports.current.value)
+    const token = ++timelineGenerationToken
     ports.timelineAiGenerating.value = true
     const existing = [...ports.approvedEvents.value, ...ports.timeline.value]
       .map((item) => `${item.time}｜${timelineEventTitle(item.event, item.title)}`)
@@ -75,7 +150,7 @@ export function createTimelineEditingActions(ports) {
       plannedVolumes: Number.isSafeInteger(ports.bookProfile.value.plannedVolumes) ? ports.bookProfile.value.plannedVolumes : 0,
       chaptersPerVolume: Number.isSafeInteger(ports.bookProfile.value.chaptersPerVolume) ? ports.bookProfile.value.chaptersPerVolume : 0,
       targetWordsPerChapter: Number.isSafeInteger(ports.bookProfile.value.targetWordsPerChapter) ? ports.bookProfile.value.targetWordsPerChapter : 0,
-      materials: ports.foundation.value.sourceNotes.slice(0, 6_000),
+      materials: (ports.sourceCards?.value || []).map((source) => `${source.title}\n${source.excerpt || source.userNotes}`).join('\n\n').slice(0, 6_000),
       worldView: ports.foundation.value.worldView.slice(0, 6_000),
       totalOutline: ports.totalOutline.value.slice(0, 12_000),
       existingEvents: existing
@@ -84,17 +159,17 @@ export function createTimelineEditingActions(ports) {
       if (ports.unifiedEventMode.value) {
         const result = await ports.guard(() => ports.desktop.events.generateModelCandidates(ports.plainDto({
           operationId: crypto.randomUUID(), context
-        })), 'AI 事件候选已生成并保留模型产物；逐条采用前不会进入正式时间线')
-        if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+        })), '已按总纲整理出候选，并保留模型产物；逐条采用后才会保存')
+        if (!result || token !== timelineGenerationToken || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
         ports.timelineAiCandidates.value = result.candidates.map(item => ({ ...item,
           _modelCandidate: { taskId: result.taskId, artifactId: result.artifactId, artifactHash: result.artifactHash,
             candidateIndex: item.candidateIndex } }))
       } else {
         const result = await ports.guard(
           () => ports.desktop.ai.complete(JSON.stringify(context), '', 'outline', undefined, 'timeline'),
-          'AI 事件候选已生成；逐条采用前不会进入正式时间线'
+          '已按总纲整理出候选；逐条采用后才会保存'
         )
-        if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+        if (!result || token !== timelineGenerationToken || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
         ports.timelineAiCandidates.value = parseTimelineCandidates(result.content).map((item) => ({
           id: crypto.randomUUID(),
           ...item
@@ -106,11 +181,36 @@ export function createTimelineEditingActions(ports) {
     } catch {
       // guard has already reported the actionable model or parsing error.
     } finally {
-      if (ports.workspaceRequests.isCurrent(request, ports.current.value)) ports.timelineAiGenerating.value = false
+      if (token === timelineGenerationToken && ports.workspaceRequests.isCurrent(request, ports.current.value)) ports.timelineAiGenerating.value = false
     }
   }
 
+  function cancelTimelineCandidates() {
+    if (!ports.timelineAiGenerating.value) return
+    timelineGenerationToken += 1
+    ports.timelineAiGenerating.value = false
+    ports.notice('已停止整理，本次结果不会写入。')
+  }
+
   async function adoptTimelineCandidate(candidate) {
+    if (candidate._planned && ports.unifiedEventMode.value) {
+      if (ports.busy.value) return
+      if (hasUnifiedDrafts()) return ports.notice('请先保存当前事件编辑，再保存计划草稿。')
+      const request = ports.workspaceRequests.capture(ports.current.value)
+      const projection = ports.eventProjection.value
+      const result = await commitImmediateUnifiedOperation({
+        kind: 'create', expectedOrderId: projection.state.order.id,
+        content: eventContentFromRow(candidate),
+        granularity: 'chapter-detail'
+      })
+      if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+      applyProjection(result.projection)
+      clearEventEditSession(result.projection.workItemId)
+      ports.timelineAiCandidates.value = ports.timelineAiCandidates.value.filter(item => item.id !== candidate.id)
+      ports.expandedTimelineEntry.value = timelineEntryId('formal', result.receipt.eventId)
+      ports.notice('计划已保存；正文发生后再核对实际事件。')
+      return
+    }
     if (ports.unifiedEventMode.value) {
       if ((!candidate._unifiedCandidate && !candidate._modelCandidate) || ports.busy.value) {
         ports.notice('这条候选没有可核对的主进程来源，请重新生成或从事件提炼中选择。')
@@ -152,6 +252,22 @@ export function createTimelineEditingActions(ports) {
       ports.notice('候选已采用为统一正式事件，模型产物、候选版本和批准版本均已保留')
       return
     }
+    if (candidate._planned) {
+      if (ports.busy.value) return
+      const request = ports.workspaceRequests.capture(ports.current.value)
+      const event = {
+        id: crypto.randomUUID(), title: candidate.title, time: candidate.time,
+        characters: candidate.characters, location: candidate.location,
+        event: candidate.event, result: candidate.result
+      }
+      ports.timeline.value.push(event)
+      ports.timelineAiCandidates.value = ports.timelineAiCandidates.value.filter(item => item.id !== candidate.id)
+      ports.expandedTimelineEntry.value = timelineEntryId('direct', event.id)
+      const saved = await saveTimeline({ silent: true })
+      if (!saved || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+      ports.notice('计划已保存；正文写成后再核对实际发生的事件。')
+      return
+    }
     const event = {
       id: crypto.randomUUID(),
       title: candidate.title,
@@ -177,17 +293,18 @@ export function createTimelineEditingActions(ports) {
     ports.materialSection.value = 'events'
   }
 
-  async function saveTimeline() {
-    if (!ports.current.value || ports.busy.value) return
-    if (ports.unifiedEventMode.value) return saveUnifiedEvents()
+  async function saveTimeline(options = {}) {
+    if (!ports.current.value || ports.busy.value) return false
+    if (ports.unifiedEventMode.value) return saveUnifiedEvents(options)
     const request = ports.workspaceRequests.capture(ports.current.value)
     const submitted = ports.plainDto(ports.timeline.value)
     const result = await ports.guard(() => ports.desktop.workspace.saveTimeline(submitted))
-    if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+    if (!ports.workspaceRequests.isCurrent(request, ports.current.value) || !result) return false
     const unchanged = JSON.stringify(ports.timeline.value) === JSON.stringify(submitted)
     if (unchanged) ports.timeline.value = result.events
-    ports.notice(unchanged ? '时间线已保存' : '本次提交已保存；保存期间的新修改仍保留，请再次保存。')
+    if (!options.silent) ports.notice(unchanged ? '时间线已保存' : '本次提交已保存；保存期间的新修改仍保留，请再次保存。')
     await ports.refreshWorkflow()
+    return true
   }
 
   function persistUnifiedDraft(pending = null) {
@@ -206,6 +323,8 @@ export function createTimelineEditingActions(ports) {
   function validateUnifiedRows(rows) {
     return rows.every((row) => {
       const content = eventContentFromRow(row)
+      // 走稳定 ID 的行没有姓名文本，完整性按「时间 + 至少一个人物 + 事件经过」判断。
+      if (content.subjectIds) return Boolean(content.time && content.subjectIds.characters.length && content.event)
       return content.time && content.characters.length && content.location && content.event
     })
   }
@@ -294,12 +413,12 @@ export function createTimelineEditingActions(ports) {
     }
   }
 
-  async function saveUnifiedEvents() {
+  async function saveUnifiedEvents(options = {}) {
     const request = ports.workspaceRequests.capture(ports.current.value)
     const submitted = ports.plainDto(ports.unifiedEvents.value)
     if (!validateUnifiedRows(submitted)) {
-      ports.notice('请先补齐每个事件的时间、人物、地点和事件经过。')
-      return
+      if (!options.silent) ports.notice('请先补齐每个事件的时间、人物、地点和事件经过。')
+      return false
     }
     const result = await ports.guard(async () => {
       let projection = ports.eventProjection.value
@@ -331,17 +450,32 @@ export function createTimelineEditingActions(ports) {
       }
       return { projection, changed, submitted }
     })
-    if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return
+    if (!result || !ports.workspaceRequests.isCurrent(request, ports.current.value)) return false
     const unchangedDuringSave = JSON.stringify(ports.unifiedEvents.value) === JSON.stringify(result.submitted)
     if (unchangedDuringSave) {
       applyProjection(result.projection)
       clearEventEditSession(result.projection.workItemId)
     } else {
-      applyProjection(result.projection, ports.unifiedEvents.value)
+      const fresh = activeEventRows(result.projection)
+      const submittedById = new Map(submitted.map(row => [row.id, row]))
+      const freshById = new Map(fresh.map(row => [row.id, row]))
+      const rows = ports.unifiedEvents.value.map(row => {
+        const base = freshById.get(row.id)
+        if (!base) return row
+        const previous = submittedById.get(row.id)
+        if (!previous) return base
+        const edited = { ...base }
+        for (const field of ['title', 'time', 'characters', 'location', 'event', 'result']) {
+          if (JSON.stringify(row[field]) !== JSON.stringify(previous[field])) edited[field] = row[field]
+        }
+        return edited
+      })
+      applyProjection(result.projection, rows)
       persistUnifiedDraft()
     }
-    ports.notice(result.changed ? '统一事件版本与顺序已保存' : '事件没有需要保存的变化')
+    if (!options.silent) ports.notice(result.changed ? '统一事件版本与顺序已保存' : '事件没有需要保存的变化')
     await ports.refreshWorkflow()
+    return true
   }
 
   async function archiveTimelineEvent(id) {
@@ -419,12 +553,31 @@ export function createTimelineEditingActions(ports) {
   }
 
   async function createEventCandidate() {
-    const input = {
-      ...ports.eventDraft.value,
-      characters: ports.eventDraft.value.characters
-        .split(/[、,，]/)
-        .map((item) => item.trim())
-        .filter(Boolean)
+    const draft = ports.eventDraft.value
+    const base = {
+      time: draft.time,
+      characters: draft.characters.split(/[、,，]/).map((item) => item.trim()).filter(Boolean),
+      location: draft.location,
+      event: draft.event,
+      result: draft.result
+    }
+    /** 事件可依据多张资料卡；旧草稿只有单个 sourceId 时会自动升级成数组。 */
+    const sourceIds = Array.isArray(draft.sourceIds) && draft.sourceIds.length
+      ? draft.sourceIds
+      : draft.sourceId ? [draft.sourceId] : []
+    const input = { ...base, sourceIds }
+    const materialInput = { ...base, sourceId: sourceIds[0] || '' }
+    // 候选事件就地修改：证据只可追加，已确认事件走正式版本。
+    if (draft.editingId) {
+      const updated = await ports.guard(
+        () => ports.desktop.research.updateEventCandidate(draft.editingId, ports.plainDto({ ...input, evidenceSourceIds: sourceIds.filter((id) => !(Array.isArray(draft.originalEvidenceIds) ? draft.originalEvidenceIds : []).includes(id)) })),
+        '候选事件已更新，确认前仍不是作品事实'
+      )
+      if (!updated) return
+      const index = ports.canonicalEvents.value.findIndex((item) => item.id === updated.id)
+      if (index >= 0) ports.canonicalEvents.value.splice(index, 1, updated)
+      ports.eventDraft.value = { sourceIds: [], originalEvidenceIds: [], editingId: '', time: '', characters: '', location: '', event: '', result: '' }
+      return
     }
     if (ports.unifiedEventMode.value) {
       if (ports.busy.value) return
@@ -436,7 +589,7 @@ export function createTimelineEditingActions(ports) {
       const request = ports.workspaceRequests.capture(ports.current.value)
       const result = await ports.guard(async () => {
         const committed = await commitUnifiedOperation(null, null, () => ports.desktop.events.previewMaterialCandidate(
-          ports.plainDto({ expectedOrderId: projection.state.order.id, ...input })
+          ports.plainDto({ expectedOrderId: projection.state.order.id, ...materialInput })
         ))
         const listed = await ports.desktop.research.listEvents()
         return { ...committed, events: listed.events }
@@ -445,16 +598,31 @@ export function createTimelineEditingActions(ports) {
       applyProjection(result.projection)
       clearEventEditSession(result.projection.workItemId)
       ports.canonicalEvents.value = result.events
-      ports.eventDraft.value = { sourceId: '', time: '', characters: '', location: '', event: '', result: '' }
+      ports.eventDraft.value = { sourceIds: [], originalEvidenceIds: [], time: '', characters: '', location: '', event: '', result: '' }
       return
     }
     const created = await ports.guard(() => ports.desktop.research.createEventCandidate(ports.plainDto(input)),
       '事件候选已建立，确认前不会进入作品事实')
     if (!created) return
     ports.canonicalEvents.value = [created, ...ports.canonicalEvents.value]
-    ports.eventDraft.value = { sourceId: '', time: '', characters: '', location: '', event: '', result: '' }
+    ports.eventDraft.value = { sourceIds: [], originalEvidenceIds: [], time: '', characters: '', location: '', event: '', result: '' }
   }
 
+
+  /** 把候选事件填回四要素表单，保存时走就地修改。 */
+  function editEventCandidate(item) {
+    if (!item || item.status !== 'candidate') return
+    ports.eventDraft.value = {
+      sourceIds: (item.evidenceRefs || []).map((ref) => ref.sourceId),
+      originalEvidenceIds: (item.evidenceRefs || []).map((ref) => ref.sourceId),
+      editingId: item.id,
+      time: item.time,
+      characters: item.characters.join('、'),
+      location: item.location,
+      event: item.event,
+      result: item.result || ''
+    }
+  }
   async function approveCanonicalEvent(id) {
     if (ports.unifiedEventMode.value) {
       if (ports.busy.value) return
@@ -493,15 +661,20 @@ export function createTimelineEditingActions(ports) {
     updateChronicleField,
     removeTimelineEvent,
     moveTimelineEvent,
+    draftPlanChronicle,
+    cancelTimelineCandidates,
     generateTimelineCandidates,
     adoptTimelineCandidate,
     discardTimelineCandidate,
     reviewCanonicalEvents,
     saveTimeline,
     createEventCandidate,
+    editEventCandidate,
     approveCanonicalEvent,
     archiveTimelineEvent,
     restoreTimelineEvent,
-    recoverEventOperation
+    recoverEventOperation,
+    updateChronicleField,
+    updateEventSubjectIds
   }
 }

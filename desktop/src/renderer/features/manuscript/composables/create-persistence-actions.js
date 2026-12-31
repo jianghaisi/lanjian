@@ -34,7 +34,7 @@ export function createManuscriptPersistenceActions(ports) {
     }
   }
 
-  async function newChapter() {
+  async function newChapter(volume = null) {
     if (ports.chapterOrderIssue.value) return ports.notice('章节顺序账本待核对，暂不能新建章节')
     if (!(await ports.prepareOutlineLeave())) return
     if (!(await ports.flushPlannedChapterSave()) || !(await ports.flushChapterSaveSafely())) return
@@ -42,6 +42,13 @@ export function createManuscriptPersistenceActions(ports) {
     if (!chapter) return
     ports.chapters.value = await ports.desktop.chapters.list()
     await ports.selectChapter(chapter)
+    if (volume !== null) {
+      ports.outlinePlanning.value = await ports.guard(
+        () => ports.desktop.outlines.placeChapter(chapter.id, Number(volume)),
+        `新章节已归入第 ${volume} 卷`
+      )
+      await ports.refreshWorkflow()
+    }
   }
 
   async function saveChapter() {
@@ -191,7 +198,7 @@ export function createManuscriptPersistenceActions(ports) {
             ...(ports.lastSavedChapter.id === id && ports.lastSavedChapter.revision
               ? { expectedRevision: ports.lastSavedChapter.revision }
               : {}),
-            mergeWindowMs: Math.max(1000, Number(ports.bookProfile.value.autosaveMergeWindowMs) || 30000),
+            mergeWindowMs: Math.max(1000, Number(ports.bookProfile.value.autosaveMergeWindowMs) || 300000),
             workItemId,
             workItemPath
           })

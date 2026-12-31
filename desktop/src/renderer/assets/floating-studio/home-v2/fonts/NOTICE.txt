@@ -1,0 +1,11 @@
+Noto Serif SC: © 2017-2023 Adobe (http://www.adobe.com/).
+WOFF2 conversion renamed Lanjian Studio Serif and split it into a common and a rest layer for the common code points; every original glyph and the weight axis are retained. SIL OFL 1.1 applies; see OFL.txt.
+
+Noto Serif SC: © 2017-2023 Adobe (http://www.adobe.com/).
+WOFF2 conversion renamed Lanjian Studio Serif and split it into a common and a rest layer for the rest code points; every original glyph and the weight axis are retained. SIL OFL 1.1 applies; see OFL.txt.
+
+Noto Sans SC: © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+WOFF2 conversion renamed Lanjian Studio Sans and split it into a common and a rest layer for the common code points; every original glyph and the weight axis are retained. SIL OFL 1.1 applies; see OFL.txt.
+
+Noto Sans SC: © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+WOFF2 conversion renamed Lanjian Studio Sans and split it into a common and a rest layer for the rest code points; every original glyph and the weight axis are retained. SIL OFL 1.1 applies; see OFL.txt.

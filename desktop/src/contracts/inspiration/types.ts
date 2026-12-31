@@ -40,8 +40,16 @@ export type InspirationSearch = { query: string; kind?: 'novel' | 'video'; cardK
 export type InspirationSearchResult = { cards: InspirationCard[]; sources: InspirationSource[]; total: number; nextOffset: number }
 export type InspirationReadSource = { source: InspirationSource; segments: InspirationSegment[]; nextOffset: number }
 export type InspirationExtractionRequest = { sourceId: string; sourceVersion: string; operationId: string; profile: ModelProfile; maxCalls: number; includeAuxiliary?:boolean }
-export type InspirationSelection = { token: string; operationId: string; bookId: string; bookTitle: string; card: InspirationCard; source: InspirationSource; content: string }
-export type InspirationSelectionReceipt = { operationId: string; bookId: string; sourceId: string; sourceVersion: string; cardId: string; materialId: string; createdAt: string }
+export type InspirationSelectionItem = { sourceId: string; sourceVersion: string; cardId: string; materialId: string }
+export type InspirationSelectionCardRef = { cardId: string; sourceVersion: string }
+/** 一次可收入多张卡片：不同卡片可能来自不同参考书，因此逐卡校验来源版本。 */
+export type InspirationSelection = { token: string; operationId: string; bookId: string; bookTitle: string; cards: InspirationCard[]; sources: InspirationSource[]; content: string }
+export type InspirationSelectionReceipt = { operationId: string; bookId: string; items: InspirationSelectionItem[]; createdAt: string }
+/** 让模型在已提取的情节卡片里挑出与作者需求相关的条目；不读原文、不新建卡片。 */
+export type InspirationFindRequest = { query: string; profile: ModelProfile; cardKind?: 'scene' | 'arc'; limit?: number; operationId: string }
+export type InspirationFindHit = { card: InspirationCard; reason: string }
+export type InspirationFindResult = { hits: InspirationFindHit[]; scanned: number; notice: string }
+export type InspirationFindPreview = { operationId:string; transport:'stream'|'staged'; phase:'preparing'|'searching'|'generating'|'parsing'; message:string; content:string }
 export type InspirationCapabilities = { subtitles: boolean; videoAudio: boolean; asr: boolean; preparing: boolean; visual: boolean; notice: string }
 export type InspirationVideoJob = { id:string; url:string; status:'running'|'succeeded'|'failed'|'cancelled'|'interrupted'; stage:'subtitles'|'audio'|'transcribing'|'ready'; progress:number; notice:string; preview:InspirationImportPreview|null; createdAt:string; updatedAt:string }
 export type InspirationApi = {
@@ -66,6 +74,9 @@ export type InspirationApi = {
   listJobs(): Promise<InspirationJob[]>
   stop(id: string): Promise<InspirationJob>
   resume(input: { jobId: string; expectedRevision: number }): Promise<InspirationJob>
-  prepareSelection(input: { bookId: string; cardId: string; sourceVersion: string; operationId: string }): Promise<InspirationSelection>
+  findCards(input: InspirationFindRequest): Promise<InspirationFindResult>
+  findPreview(operationId: string): Promise<InspirationFindPreview | null>
+  cancelFind(operationId: string): Promise<boolean>
+  prepareSelection(input: { bookId: string; cards: InspirationSelectionCardRef[]; operationId: string }): Promise<InspirationSelection>
   commitSelection(token: string): Promise<InspirationSelectionReceipt>
 }

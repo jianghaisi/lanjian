@@ -7,7 +7,6 @@ import { WritingAgentApprovalService } from '../../../../desktop/src/main/module
 import { PlanningPackageService } from '../../../../desktop/src/main/modules/planning/application/planning-package-service'
 import { PlanningDraftService } from '../../../../desktop/src/main/modules/planning/application/planning-draft-service'
 import { FoundationDraftService } from '../../../../desktop/src/main/modules/planning/application/foundation-draft-service'
-import { ChapterSkeletonService } from '../../../../desktop/src/main/modules/planning/application/chapter-skeleton-service'
 import { ChapterDetailService } from '../../../../desktop/src/main/modules/planning/application/chapter-detail-service'
 import { DocumentReviewService } from '../../../../desktop/src/main/modules/document-review/application/document-review-service'
 
@@ -19,8 +18,7 @@ export function writingServices(r: BookRuntime, ai: AiClient) {
   const packages = new PlanningPackageService(r.projects, r.planning, r.documents, undefined, r.characters, r.workspace)
   const planning = new PlanningDraftService(ai, r.workspace)
   const foundation = new FoundationDraftService(ai, r.workspace)
-  const skeletons = new ChapterSkeletonService(ai, packages, r.planning, r.workspace)
   const details = new ChapterDetailService(ai, packages, r.planning, r.workspace)
   const review = new DocumentReviewService(r.projects, tasks, r.databases, root => r.manuscripts.retryMirrors(root), r.writes)
-  return { draft, agent, tasks, approvals, packages, planning, foundation, skeletons, details, review }
+  return { draft, agent, tasks, approvals, packages, planning, foundation, details, review }
 }

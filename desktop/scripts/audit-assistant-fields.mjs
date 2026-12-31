@@ -1,5 +1,5 @@
-import { readFile, writeFile, readdir } from 'node:fs/promises'
-import { resolve, relative } from 'node:path'
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
+import { dirname, resolve, relative } from 'node:path'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { parse } from '@vue/compiler-dom'
 import { tsImport } from 'tsx/esm/api'
@@ -27,14 +27,13 @@ for(const path of await files(resolve('src'))){
         let classification=adapter?'registered':ancestor?'semantic group':undefined
         if(!classification&&node.props.some(p=>p.type===6&&p.name==='readonly'))classification='protected: read-only evidence'
         if(!classification&&protectedBindings.test(expr))classification='protected: credential, path, identity, measurement or author approval'
-        if(!classification&&/\/(?:ProjectLibrary|LibraryWorksGallery|LibraryAppearanceSettings)\.vue$/.test(file))classification='protected: author confirmed library has no assistant'
+        if(!classification&&/\/(?:ProjectLibrary|LibraryWorksGallery)\.vue$/.test(file))classification='protected: author confirmed library has no assistant'
         if(!classification&&internal.test(file))classification=file.includes('DesktopPetWindow')?'auxiliary: standalone companion controls':'protected: assistant instructions, routing or candidate approval'
         if(!classification&&file.endsWith('PlainTextEditor.vue'))classification='wrapper: explicit assistant-field prop or protected prose'
         if(!classification&&file.endsWith('ManuscriptEditor.vue')&&node.tag==='PlainTextEditor')classification='prose: existing versioned writing-agent adoption'
         if(!classification&&/\/writing-plugins\/components\/(WritingPluginSettings|BookPluginComposition|PluginFilters|PersonalPlugins|PluginDraftEditor|PluginWorkflowEditor|PluginMarket)\.vue$/.test(file))classification='protected: plugin authoring, discovery, composition and permission approval'
         if(!classification&&file.endsWith('/characters/components/WorldbookEntryEditor.vue'))classification='protected: author-owned lore disclosure and private notes'
         if(!classification&&file.endsWith('SettingsWorkbench.vue')&&/^worldbook(Search|Type)$/.test(expr))classification='protected: worldbook discovery filters'
-        if(!classification&&file.endsWith('OutlineRecoveryShelf.vue'))classification='protected: recovery object identity'
         if(!classification&&file.endsWith('CompanionSettings.vue')&&expr==='projectSpecific')classification='protected: preference scope decision'
         if(!classification&&file.endsWith('AppShell.vue')&&/eventPlacementValue|selectedChapterVolume|selectedChapterStage|chapter\.(volumeId|stageId)/.test(expr))classification='protected: formal event or chapter assignment'
         inventory.push({file,line:template.loc.start.line+node.loc.start.line-1,tag:node.tag,binding:expr,classification:classification||'UNCLASSIFIED',adapter:adapter?.exp?.content||directive(ancestor||{},'assist-field')?.exp?.content,events})
@@ -49,5 +48,8 @@ const missingCapabilities=inventory.flatMap(item=>{const id=item.adapter?.match(
 const report={scannedAt:new Date().toISOString(),summary:{inputs:inventory.length,registered:inventory.filter(x=>x.classification==='registered'||x.classification==='semantic group').length,unclassified:unclassified.length,missingCapabilities:missingCapabilities.length},inventory}
 const outputFlag=process.argv.indexOf('--output')
 if(outputFlag>=0&&!process.argv[outputFlag+1])throw new Error('--output requires a report file')
-await writeFile(outputFlag>=0?process.argv[outputFlag+1]:'../.trellis/tasks/09-10-v3-workspace-consistency-and-assistant/research/input-binding-audit.json',JSON.stringify(report,null,2))
+// 默认输出落在被忽略的 desktop/artifacts/ 下：审计是临时产物，不往 .trellis/tasks 里写。
+const outputPath=outputFlag>=0?process.argv[outputFlag+1]:'artifacts/input-binding-audit.json'
+await mkdir(dirname(resolve(outputPath)),{recursive:true})
+await writeFile(outputPath,JSON.stringify(report,null,2))
 console.log(JSON.stringify(report.summary));if(unclassified.length||missingCapabilities.length){console.log(JSON.stringify({unclassified,missingCapabilities},null,2));process.exitCode=1}

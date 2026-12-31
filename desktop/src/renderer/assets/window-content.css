@@ -1,0 +1,583 @@
+/* Continuous paper surfaces. Scoped to the new workspace so classic and dialog
+   editors keep their owners. Author-selected fonts, guides and paper stay intact. */
+:root[data-ui-style=spatial] .app-frame .studio.windowed-workspace[data-destination] {
+  --color-paper:var(--canvas);--color-surface:var(--surface-raised);
+  --color-ink:var(--ink);--color-muted:var(--muted);--color-line:var(--line);
+  --color-rail:var(--surface-muted);--color-jade:var(--gold);--color-orange:var(--gold);
+  --paper:var(--surface-raised);--ink-soft:var(--muted);
+  --sheet-inset:clamp(24px,3vw,52px);
+}
+/* One spatial-mode policy, including teleported dialogs and CodeMirror. Keep
+   native overflow/caret/focus scrolling; suppress only the rail and its gutter.
+   Important outranks legacy per-editor scrollbar rules, including hover states. */
+:root[data-ui-style=spatial],
+:root[data-ui-style=spatial] * {
+  scrollbar-width:none!important;scrollbar-gutter:auto!important;
+}
+:root[data-ui-style=spatial]::-webkit-scrollbar,
+:root[data-ui-style=spatial] *::-webkit-scrollbar { display:none!important;width:0!important;height:0!important; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench {
+  container:paper-window / size;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench :is(.document-editor,.structured-editor,.profile-editor,.definition-workbench,.settings-page,.outline-editor,.timeline-editor,.research-editor) {
+  background:transparent;color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench> :is(.document-editor,.structured-editor,.definition-workbench,.review-workspace,.settings-page,.profile-editor) {
+  padding:28px var(--sheet-inset) 30px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench :is(h2,h3) {
+  text-wrap:pretty;overflow-wrap:anywhere;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench h2 {
+  font:600 30px/1.5 var(--serif);letter-spacing:.015em;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.control-button,.text-action,.ink-action,.seal-action) {
+  border-radius:6px;min-height:36px;transition:background-color 160ms,border-color 160ms,box-shadow 160ms;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.control-button,.text-action):hover:not(:disabled) {
+  box-shadow:0 2px 6px color-mix(in srgb,var(--ink) 7%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench :is(input:not([type=checkbox]):not([type=range]),textarea,select) {
+  border-radius:6px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench .worldbuilding-editor {
+  padding-top:30px;gap:18px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .worldbuilding-editor>header {
+  align-items:center;min-height:74px;padding-bottom:22px;border-bottom-color:var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .worldbuilding-editor>.longform {
+  padding:16px 0;background:transparent;box-shadow:none;border:0;font:17px/2 var(--serif);color:var(--ink-2);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .worldbuilding-editor>.longform:focus {
+  outline:none;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .worldbuilding-editor>.longform:focus-visible {
+  outline:1px solid var(--line);outline-offset:6px;
+}
+/* The manuscript is the window's paper, rather than another painted card in it.
+   Only 'follow theme' is transparent; explicit paper choices retain their color. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor {
+  padding:0 24px;background:transparent;container:manuscript-window / size;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head {
+  padding:14px 0 4px;background:transparent;border:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor .writing-layout-popover {
+  max-block-size:calc(100cqh - 138px);overscroll-behavior:contain;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find button {
+  color:var(--ink);background:var(--surface);border-color:var(--line);
+}
+/* Conflict review occupies this same paper window; the editor stays mounted. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor.has-conflict { grid-template-rows:minmax(0,1fr); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor.has-conflict>:is(.manuscript-head,.manuscript-page,.editor-foot) { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-conflict {
+  margin:0;padding:16px 0;max-height:none;height:100%;border:0;box-shadow:none;background:transparent;gap:10px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-conflict h3 { font:600 18px/1.5 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-conflict footer { gap:8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-conflict footer button {
+  padding:8px 12px;min-height:36px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--surface);font:500 12px/1.5 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-read-only {
+  display:flex;align-items:center;gap:10px;padding:8px 14px;color:var(--ink-2);
+  border-color:var(--line);background:color-mix(in srgb,var(--gold) 7%,transparent);font:12px/1.6 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-read-only b { flex:none;color:var(--gold);font-weight:500; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar {
+  padding:6px 10px;min-height:46px;border:1px solid color-mix(in srgb,var(--line) 48%,transparent);
+  border-radius:6px;background:color-mix(in srgb,var(--surface) 45%,transparent);
+  box-shadow:inset 0 1px var(--window-rim);gap:4px;flex-wrap:wrap;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .writing-tool-group {
+  flex-wrap:wrap;row-gap:4px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar button {
+  min-height:34px;border-radius:3px;font-size:13px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-page {
+  border:0;box-shadow:none;width:min(var(--manuscript-page-width),100%);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-page:not(.paper-theme) {
+  background:var(--manuscript-paper);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-page.paper-theme {
+  --manuscript-paper:var(--surface-raised);--manuscript-ink:var(--ink);
+  background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-page.paper-theme :is(.manuscript-title-row,.manuscript,.cm-editor,.cm-scroller) {
+  background-color:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:30px 44px 18px;
+  border:0;background:none;color:var(--manuscript-ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row .manuscript-chapter-label {
+  width:fit-content;padding-bottom:6px;border-bottom:1px solid var(--line-strong);
+  color:var(--muted);font:12px/1.5 var(--sans);letter-spacing:.06em;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input {
+  height:48px;font:600 32px/1.45 var(--manuscript-font-family,var(--serif));letter-spacing:.025em;
+  border-radius:0;background:none;color:var(--manuscript-ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot {
+  min-height:48px;padding:8px 0;background:transparent;border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot .save-action {
+  min-height:32px;border-radius:6px;font-weight:500;
+}
+/* The atlas tools have their own row: even a short paper window must expose
+   usable map space, not just reachable buttons floating over the entire map. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map {
+  /* Chronicle has its own legacy theme variables on the studio. Bind these
+     locally so its darker green cannot leak into the paper or popover. */
+  --color-paper:var(--surface-muted);--color-surface:var(--surface-raised);
+  --color-ink:var(--ink);--color-muted:var(--muted);--color-line:var(--line);
+  --color-jade:var(--gold);--color-orange:var(--gold);
+  background:var(--surface-raised);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-heading {
+  min-height:0;padding:12px 20px;gap:16px;flex-wrap:nowrap;background:transparent;border-color:var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-title h2 {
+  font:600 22px/1.4 var(--serif);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-search {
+  order:0;flex:1 1 140px;min-width:100px;max-width:420px;gap:8px;
+  border:1px solid var(--line);border-radius:6px;background:color-mix(in srgb,var(--surface) 35%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-search:focus-within {
+  border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-search input {
+  border:0;border-radius:0;min-height:32px;height:32px;padding:4px 0;outline:none;background:transparent;box-shadow:none;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-toolbar {
+  order:1;margin:0;gap:6px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-toolbar button {
+  padding:6px 8px;min-height:34px;border-radius:6px;background:transparent;border-color:var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-stage {
+  flex-direction:column;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-controls {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;flex:none;
+  gap:6px 12px;padding:6px 12px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map :is(.map-mode-tools,.map-view-controls) {
+  position:static;margin:0;padding:0;border:0;box-shadow:none;background:transparent;border-radius:3px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-controls button {
+  padding:4px 8px;min-width:32px;min-height:30px;font:500 11px/1.4 var(--sans);
+  border:0;border-radius:3px;color:var(--ink);background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-mode-tools button+button {
+  border-left:0!important;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-mode-tools button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--gold) 12%,transparent);box-shadow:inset 0 -1px var(--gold);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-view-controls output {
+  min-width:38px;color:var(--muted);font:11px/1.4 var(--sans);font-variant-numeric:tabular-nums;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-canvas {
+  border:0;background:radial-gradient(ellipse at 65% 30%,color-mix(in srgb,var(--surface-raised) 55%,transparent),color-mix(in srgb,var(--surface-muted) 45%,transparent));
+}
+/* A coordinate-only grid has no image aspect ratio to preserve. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-plot:not(:has(.map-background)) {
+  width:100%;height:100%;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-coordinate-label.bottom { bottom:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-canvas-caption { left:20px;right:auto;bottom:14px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-canvas-caption button { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-grid {
+  max-height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-actions button {
+  color:var(--ink);border-color:var(--line);background:var(--surface);border-radius:6px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map :is(.map-inspector,.map-inspector-scroll,.map-location-list,.map-generation-settings) {
+  scrollbar-width:none;scrollbar-gutter:auto;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector {
+  border-top-width:1px;background:var(--surface-raised);box-shadow:-8px 6px 24px color-mix(in srgb,var(--ink) 10%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector>header {
+  background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-footer {
+  padding:6px 12px;background:transparent;border-color:var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-footer button {
+  min-height:32px;padding:4px 8px;font:500 12px/1.4 var(--sans);border-radius:6px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-generation-settings {
+  inset:50% auto auto 50%;translate:-50% -50%;margin:0;width:min(390px,calc(100vw - 32px));
+  max-height:calc(100dvh - 32px);background:var(--surface-raised);color:var(--ink);
+  border:1px solid var(--line);border-radius:6px;overscroll-behavior:contain;
+}
+@container paper-window (max-width:650px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-title { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-heading { padding:8px 12px;gap:8px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-toolbar button { font-size:11px;padding-inline:6px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-toolbar :is(svg,small) { display:none; }
+}
+@container paper-window (max-height:400px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-title { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-heading { padding:4px 12px;gap:8px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-controls { padding:4px 8px;gap:4px 8px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map :is(.map-coordinate-label,.map-canvas-caption,.map-empty-symbol,.map-empty-grid>small) { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-grid { width:92%;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-grid>b { font-size:18px;letter-spacing:.03em; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-grid p { font-size:11px;line-height:1.6; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-empty-actions { margin:2px 0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-pin>span { max-width:8em;font-size:12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-beacon { height:24px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector { margin:6px;overflow:hidden; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector>header { padding:8px 12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector h3 {
+    margin:0 30px 0 0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector-close { top:3px;right:6px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector>header>:is(.map-code,p,dl) { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-inspector-scroll { padding:10px 12px;flex:1;overflow:auto; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .world-map .map-location-list { max-height:none;overflow:visible; }
+}
+
+/* Editorial hierarchy and bounded prose measure, with original editor/scroll owners. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-editor.document-editor {
+  padding:24px var(--sheet-inset) 0;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-writing-toolbar {
+  padding:0 0 20px!important;background:transparent;row-gap:16px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-document-state {
+  gap:8px;flex-wrap:wrap;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-toolbar-actions {
+  flex-wrap:wrap;gap:6px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.outline-writing-paper,.outline-statusbar) {
+  background-color:transparent;color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-writing-paper .cm-scroller {
+  background-color:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .planning-writing-help {
+  margin:16px 0 6px;padding:0 16px;border-left:2px solid color-mix(in srgb,var(--gold) 65%,transparent);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 4%,transparent),transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .outline-statusbar {
+  max-width:none;gap:12px;flex-wrap:wrap;min-height:42px;padding:10px 0;color:var(--muted);
+}
+/* Source and idea catalogs read as a directory plus a document. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .workbench>.material-workbench {
+  padding:24px var(--sheet-inset) 28px;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header {
+  display:flex;align-items:center;gap:24px;padding:0 0 22px;flex-wrap:wrap;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header>div:first-of-type {
+  order:0;flex:1;min-width:160px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header>.material-counts { order:1;flex:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header>button { order:2; }
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.material-ideas-view,.material-catalog-layout) {
+  width:100%;max-width:none;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-section { background:transparent; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog-layout {
+  gap:30px;grid-template-columns:minmax(220px,.3fr) minmax(0,1fr);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.material-catalog,.material-detail-empty,.source-detail-editor) {
+  background:transparent;border:0;border-radius:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog {
+  padding:0 24px 0 0;border-right:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog>header { padding-top:6px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty {
+  gap:18px;padding:32px 24px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty b { font:500 23px/1.5 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty p { max-width:340px;font:13px/1.85 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty i {
+  width:50px;height:50px;border:0;border-radius:50%;background:color-mix(in srgb,var(--gold) 7%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 12%,transparent);font:500 21px/1 var(--serif);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .foundation-note-card {
+  border:0;border-bottom:1px solid var(--line);background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .foundation-note-card>summary { padding-inline:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench:has([data-testid=spatial-new-source]) .material-catalog>header>button,
+:root[data-ui-style=spatial] .studio.windowed-workspace .source-reading-actions>button:first-child { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .source-reading-actions { justify-content:flex-end;padding:0 4px 8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .source-reading-page { padding:12px 16px 32px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .source-extraction-dock {
+  box-shadow:0 6px 18px color-mix(in srgb,var(--ink) 8%,transparent);margin:14px 0 4px;
+}
+/* The project landing page is part of the same window, not a second archive scene. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .book-home { background:transparent; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .book-home :is(.home-environment,.home-paper) { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-content { padding:24px var(--sheet-inset); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-heading { padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-kicker { margin:14px 0 8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-summary { margin-top:10px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-title h1 { font-size:clamp(28px,3vw,42px); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-modules { gap:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-module {
+  padding:18px 22px;min-height:190px;border:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:6px;
+  background:linear-gradient(125deg,color-mix(in srgb,var(--surface-raised) 68%,transparent),transparent);
+  box-shadow:inset 0 1px var(--window-rim);transition:border-color 180ms,box-shadow 180ms;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-module-description { min-height:2.8em;font-size:13px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-colophon { margin-top:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-module:focus-within,
+:root[data-ui-style=spatial] .studio.windowed-workspace .home-module:hover {
+  border-color:color-mix(in srgb,var(--gold) 42%,var(--line));box-shadow:inset 0 1px var(--window-rim),0 6px 14px color-mix(in srgb,var(--ink) 5%,transparent);
+}
+/* Quiet, grounded assistant. The light is a CSS material, never a bitmap. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host[data-floating-window] {
+  overflow:hidden;container:assistant-window / inline-size;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header:not(.floating-window-chrome) {
+  margin:0 22px;padding:0;border-bottom-color:var(--line);background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-panel-body,
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-agent-page,
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant {
+  background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-conversation {
+  padding:24px 22px;overscroll-behavior:contain;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-intro {
+  padding:16px 0 26px;border:0;
+}
+.assistant-welcome-light {
+  display:block;width:38px;height:38px;margin:0 0 26px;border-radius:50%;
+  background:radial-gradient(circle at 33% 29%,var(--surface-raised),transparent 48%),radial-gradient(circle at 66% 72%,var(--gold),var(--surface-muted) 68%);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 22%,var(--surface-raised)),0 0 0 5px color-mix(in srgb,var(--surface-raised) 40%,transparent),0 5px 16px color-mix(in srgb,var(--gold) 18%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-intro>span {
+  display:block;font:11px/1.6 var(--sans);color:var(--gold);letter-spacing:.03em;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-intro h3 {
+  font:500 23px/1.6 var(--serif);margin:10px 0 12px;letter-spacing:.015em;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-intro p {
+  font:13px/1.9 var(--sans);color:var(--muted);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-example {
+  display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;margin:24px 0 0;
+  padding:12px 0;border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  color:var(--ink-2);background:none;text-align:left;font:12px/1.6 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-example:hover {
+  color:var(--gold);background:color-mix(in srgb,var(--gold) 4%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer {
+  margin:0 20px 18px;padding:12px 0 0;border:0;background:transparent;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer textarea {
+  min-height:88px;border-radius:6px;border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface-muted) 24%,transparent);box-shadow:inset 0 1px 3px color-mix(in srgb,var(--ink) 4%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer textarea:focus {
+  outline:1px solid var(--gold);outline-offset:1px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer>footer {
+  padding-top:8px;gap:8px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-chat-message {
+  border-radius:8px;border:0;padding:14px 16px;line-height:1.85;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-chat-message.user {
+  margin-left:28px;background:color-mix(in srgb,var(--surface-muted) 56%,transparent);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-chat-message.assistant {
+  background:color-mix(in srgb,var(--surface-raised) 65%,transparent);
+}
+@container manuscript-window (max-width:680px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { padding:20px 24px 14px;gap:8px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input { height:42px;font-size:26px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .tool-label { display:none; }
+}
+@container paper-window (max-width:700px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench> :is(.document-editor,.structured-editor,.definition-workbench,.review-workspace,.settings-page,.profile-editor),
+  :root[data-ui-style=spatial] .studio.windowed-workspace .outline-editor.document-editor { padding-inline:24px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench h2 { font-size:25px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .workbench>.material-workbench { display:block; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-section { height:auto;min-height:0;overflow:visible;margin-top:18px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog-layout { grid-template-columns:minmax(0,1fr);gap:20px;min-height:0;height:auto;overflow:visible;align-content:start; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-catalog { border-right:0;border-bottom:1px solid var(--line);padding:0 0 16px;min-height:0;max-height:none;height:auto;overflow:visible; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-source-list { min-height:48px;max-height:180px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace :is(.spatial-source-reader,.source-detail-editor) { min-height:0;height:auto;overflow:visible; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .source-extraction-dock { position:static; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .material-detail-empty { min-height:260px; }
+}
+@media(max-height:680px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-conversation { padding:14px 18px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-intro { padding-top:0; }
+  .assistant-welcome-light { width:26px;height:26px;margin-bottom:12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer { margin:0 14px 12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer textarea { min-height:60px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { padding-block:14px 8px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace :is(.control-button,.text-action,.ink-action,.seal-action,.home-module) { transition:none; }
+}
+
+/* A resized paper window needs a reading layout based on its own height.
+   The editor is bounded by the existing window; author type and leading stay intact. */
+@container manuscript-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head { padding:4px 0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor .writing-layout-popover { max-block-size:calc(100cqh - 108px); }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head:has(.manuscript-find) .writing-toolbar,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor:has(.manuscript-find) .manuscript-title-row { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find { grid-template-columns:minmax(0,1fr) auto auto auto;padding:4px 0;gap:4px 6px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find label { grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find :is(input,button) { height:32px;min-height:32px;padding-block:2px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find .find-close { grid-column:4;grid-row:2; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find label:nth-of-type(2) { grid-column:1; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar { min-height:38px;padding:2px 6px;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .writing-tool-group { padding:0;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar button { height:32px;min-height:32px;padding-block:2px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .tool-label { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px;padding:8px 24px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row .manuscript-chapter-label { padding:0;border:0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input { height:36px;padding:0;font-size:22px;line-height:1.4; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot { display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"status actions" "metrics actions";gap:2px 12px;min-height:42px;padding:4px 0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot>.workspace-storage-status { grid-area:status;margin:0;font-size:12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-metrics { grid-area:metrics;display:flex;gap:4px;flex-wrap:wrap;white-space:normal;font-size:11px;line-height:1.4; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-actions { grid-area:actions;flex-wrap:nowrap;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot .save-action { height:32px;min-height:32px;padding:4px 8px;font-size:12px; }
+}
+
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-workbench>.chronicle-auxiliary-heading {
+ flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading>div:first-child {
+ flex:1 1 260px;align-content:start;
+}
+@container paper-window (max-height:380px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .workbench> :is(.document-editor,.structured-editor,.definition-workbench,.review-workspace,.settings-page,.profile-editor),
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-editor.document-editor { padding:14px 20px 18px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .workbench h2 { font-size:22px;line-height:1.4;margin:4px 0 8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace :is(.profile-editor,.worldbuilding-editor,.settings-page,.document-editor)>header { gap:10px;padding-bottom:12px;min-height:0;flex-wrap:wrap; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace :is(.profile-editor,.worldbuilding-editor,.settings-page,.document-editor)>header>h2 { flex:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .settings-page-header>div>p:last-child { margin-top:4px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .settings-page-header::after { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .workbench .worldbuilding-editor { gap:12px; }
+ /* The window chrome already names these pages; spend short-window height on their content. */
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-paper-heading { display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:0 4px 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-return { padding:4px 0;font-size:13px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-paper-heading>div { margin-left:auto; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-paper-heading>div>div { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-paper-heading>p { flex-basis:100%;margin:0;font-size:13px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-reading-manuscript { padding:12px 4px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .review-reading-manuscript h3 { margin:2px 0 8px;font-size:20px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-workbench>.chronicle-heading { min-height:0;padding:8px 14px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-title { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-heading-actions { width:100%; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-heading .timeline-primary-actions { justify-content:flex-start;gap:6px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-heading .timeline-primary-actions button { min-height:32px;padding:4px 8px;font-size:12px; }
+}
+@container paper-window (max-height:480px) {
+ /* The chrome supplies the page title; retain document identity and provenance. */
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header { margin:0 0 14px;padding:0 0 12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header :is(.eyebrow,h2) { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header>div { flex:1;min-width:180px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header p { font:12px/1.6 var(--sans); }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header button { min-height:32px;padding:6px 10px;font-size:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-editor:not(.preparation-editor)>header::after { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-grid { padding-block:0;background:transparent; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .profile-grid .profile-kind { padding:10px 12px;gap:8px 12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .workbench>.material-workbench { padding:14px 20px 18px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header { gap:8px 12px;padding:0 0 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header>div:first-of-type { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .material-workbench>header>button { margin-left:auto;min-height:32px;padding:6px 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .material-counts { gap:8px;font-size:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .material-section { margin-top:8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-writing-toolbar { gap:8px;min-height:0;padding:0 0 8px!important; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .spatial-outline-heading { gap:4px 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .spatial-outline-heading h2 { margin:0;font-size:16px;line-height:1.5; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-heading-kind { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-toolbar-actions { gap:6px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-toolbar-actions button { min-width:0;min-height:32px;padding:4px 8px;font-size:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .planning-writing-help { margin:6px 0;padding:0 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-workbench>.chronicle-auxiliary-heading { gap:8px 12px;min-height:0;padding:10px 16px!important;flex-wrap:wrap; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading>div:first-child { flex:1 1 180px;min-width:0; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading h2 { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading p { margin:0;font:12px/1.6 var(--sans); }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .character-atlas-view-switch { flex:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .character-atlas-view-switch button { min-height:32px;padding:4px 8px;font-size:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-shell { height:auto;min-height:0;overflow:visible;padding:8px 16px 20px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading { gap:6px 14px;flex-wrap:wrap;padding-bottom:10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading>div { display:flex;flex-wrap:wrap;gap:8px;align-items:baseline; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading b { font:500 14px/1.5 var(--sans); }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading>small { max-width:none;text-align:left;font-size:11px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-empty { padding:16px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .character-atlas { height:auto;min-height:0;overflow:visible;padding:8px 16px 20px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-heading { gap:8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-code { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-record-count b { font-size:14px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-provenance { margin:4px 0 8px;font-size:11px;line-height:1.5; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-filters { padding-bottom:10px;gap:8px; }
+}
+@container paper-window (max-height:280px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-editor.document-editor { padding:8px 14px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-writing-toolbar { flex-direction:row;align-items:center;gap:4px 10px;padding-bottom:4px!important; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-document-state { display:flex;flex-direction:row;align-items:baseline;gap:4px 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .planning-writing-help { flex:none;max-height:52px;overflow:auto;margin:4px 0; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .planning-writing-help summary { position:sticky;top:0;background:var(--surface-raised);padding-block:4px;min-height:28px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-statusbar { min-height:28px;padding:4px 0;gap:4px;font-size:11px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .outline-writing-paper .cm-content { padding-top:4px; }
+}
+@container manuscript-window (max-height:280px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { padding:2px 12px;gap:10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input { height:32px;font-size:20px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot { min-height:36px;padding-block:2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript .cm-content { padding-top:6px;background-position:center 6px; }
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .review-workspace { container:spatial-review / inline-size; }
+@container paper-window (max-width:700px) or (max-height:380px) {
+ :root[data-ui-style=spatial] .app-frame .studio.windowed-workspace[data-destination=chronicle]>.workbench>.timeline-workbench { display:block;overflow:auto; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-events { display:block;overflow:visible; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-list-pane { padding:12px 16px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-list-scroll { flex:none;min-height:120px;max-height:260px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-list-caption { padding:12px 0; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-dossier { border-left:0;border-top:1px solid var(--line); }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-dossier-scroll { overflow:visible; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-empty { min-height:120px;padding:20px 16px; }
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host[data-floating-window] { container:assistant-window / size; }
+@container assistant-window (max-height:360px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header:not(.floating-window-chrome) { height:36px;min-height:36px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header .assistant-mode-switch>button { min-height:34px;padding-block:4px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer { margin:0 12px 8px;padding-top:6px;max-height:calc(100cqh - 64px);overflow:auto; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer textarea { min-height:28px;height:30px;max-height:56px;padding:4px 2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-composer-toolbar { padding:0 2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-conversation { padding:8px 12px; }
+}
+/* At 200% zoom the input must not consume the entire reading surface. */
+@container assistant-window (max-height:300px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header:not(.floating-window-chrome) { height:32px;min-height:32px;margin-inline:14px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header .assistant-mode-switch>button { min-height:30px;padding-block:2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer { gap:4px;padding:4px 0 0;margin:0 12px 8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer textarea { height:28px;min-height:28px;max-height:48px;padding:4px 2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-composer-toolbar { margin:0;padding:0 2px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-composer-toolbar button { min-height:30px;padding-block:0; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .model-trigger-copy>small { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-chat-message { padding:8px 10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-message-caption { margin-bottom:6px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-latest { left:auto;right:10px;transform:none;padding:6px 8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-latest-label { display:none; }
+}
+@container assistant-window (min-width:700px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .assistant-conversation-content { max-width:760px;margin-inline:auto; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host .field-assistant-composer { width:min(760px,calc(100% - 44px));margin-inline:auto; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host>header:not(.floating-window-chrome) { width:min(760px,calc(100% - 44px));margin-inline:auto; }
+}

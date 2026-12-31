@@ -43,14 +43,14 @@ test('absent ledger and complete current ledger remain distinct, with no invente
   assert.deepEqual(inspect(null).findings, [])
   const result = inspect()
   assert.deepEqual(result.findings, [])
-  assert.equal(result.references.length, 4)
+  assert.equal(result.references.length, 3)
 })
 
 test('strict inspection leaves unknown fields, repeated references and raw order unchanged', () => {
   const value = { ...plan(), unknown: { nested: ['保留', '顺序'] }, volumes: [{ ...plan().volumes[0]!, eventIds: ['event-one', 'event-one'] }] }
   const before = JSON.stringify(value)
   const result = inspect(value)
-  assert.equal(result.references.length, 5)
+  assert.equal(result.references.length, 4)
   assert.ok(has(result.findings, 'duplicate-identity', 'volumes[0].eventIds'))
   assert.equal(JSON.stringify(value), before)
 })
@@ -166,13 +166,13 @@ test('confirmation mismatch is retained for review without rewriting the recorde
   assert.equal(JSON.stringify(value), before)
 })
 
-test('review issue-code lists and confirmation event lists are checked without deduplication', () => {
+test('chapter confirmations do not require planned event references', () => {
   const value = plan(); value.outlineReviewAcknowledgements[0]!.issueCodes = ['LOWER', 'LOWER', 'bad']
-  value.chapterConfirmations[0]!.eventIds.push('event-one')
+  delete (value.chapterConfirmations[0] as { eventIds?: string[] }).eventIds
   const findings = inspect(value).findings
   assert.ok(has(findings, 'invalid-field', 'outlineReviewAcknowledgements[0].issueCodes[1]'))
   assert.ok(has(findings, 'invalid-field', 'outlineReviewAcknowledgements[0].issueCodes[2]'))
-  assert.ok(has(findings, 'duplicate-identity', 'chapterConfirmations[0].eventIds[1]'))
+  assert.ok(!findings.some(item => item.path.startsWith('chapterConfirmations[0].eventIds')))
 })
 
 test('legacy optional collections may be absent without pretending that required collections exist', () => {
@@ -189,7 +189,7 @@ test('5,000 placed events preserve every edge and avoid pairwise relationship ex
   value.chapterConfirmations[0]!.eventIds = ids
   const started = performance.now(); const result = inspect(value)
   assert.deepEqual(result.findings, [])
-  assert.equal(result.references.length, 20_000)
+  assert.equal(result.references.length, 15_000)
   assert.ok(result.units < 40_000)
   context.diagnostic(`5,000 placement edges: ${Math.round(performance.now() - started)} ms; no Electron responsiveness claim`)
 })

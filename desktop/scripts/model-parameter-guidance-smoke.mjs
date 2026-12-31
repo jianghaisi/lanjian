@@ -84,25 +84,21 @@ async function settings(section) {
   await page.locator(`[data-testid="settings-nav-${section}"]`).focus(); await page.keyboard.press('Enter'); await settled()
   if (section === 'routing') await manager().locator('[data-testid="save-book-models"]').waitFor()
 }
-async function create(title, expectedRevision) {
+async function create(title) {
   if (!(await page.locator('[data-testid="create-work-item"]').isVisible())) {
     const overview = page.locator('[data-testid="library-all-works-back"]')
     if (await overview.isVisible()) await overview.click()
   }
   await page.locator('[data-testid="create-work-item"]').click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill(title)
+  await page.locator('input[placeholder="作品名"]').fill(title)
   // Only the native chooser is stubbed; the button and app create path are real.
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, books)
   await page.locator('[data-testid="choose-create-folder"]').click()
-  await page.locator('[data-testid="creation-model-defaults"]').waitFor()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="creation-model-defaults"]')?.textContent.includes('正在核对'))
-  if (expectedRevision) assert.match(await page.locator('[data-testid="creation-model-defaults"]').innerText(), /自动使用已配置的写作模型/)
-  else await page.getByRole('checkbox', { name: '这本书暂不使用 AI', exact: true }).check()
   await page.locator('.create-book-modal footer .control-button.primary').click()
   await page.getByRole('button', { name: '返回我的作品', exact: true }).waitFor()
   await page.locator('[data-testid="workspace-loading"]').waitFor({ state: 'hidden' })
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
-  if (expectedRevision) assert.equal((await readBook(title)).defaultRevision, expectedRevision)
+  await page.getByTestId('book-home').waitFor()
+  assert.equal((await readBook(title))?.defaultRevision, undefined)
   return join(books, title)
 }
 async function capture(name, width, height, zoom, focus = 'top') {
@@ -118,7 +114,7 @@ async function capture(name, width, height, zoom, focus = 'top') {
   const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows().find(w => !w.webContents.getURL().includes('pet.html')).webContents.capturePage()).toPNG().toString('base64'))
   await writeFile(join(output, `${name}.png`), Buffer.from(png, 'base64'))
 }
-const readBook = async title => JSON.parse(await readFile(join(books, title, '.webnovel', 'ai-settings.json'), 'utf8'))
+const readBook = async title => { try { return JSON.parse(await readFile(join(books, title, '.webnovel', 'ai-settings.json'), 'utf8')) } catch (error) { if (error.code === 'ENOENT') return null; throw error } }
 
 async function chooseModel(scope, model, manual = false, slot = 'shared') {
   await scope.locator(`[data-testid="routing-model-${slot}"]`).click()
@@ -243,7 +239,7 @@ try {
   assert.equal(requests.length, 1)
   await capture('01-shared-api-defaults', 1440, 1000, 1)
   console.log('global dropdown/defaults passed'); await closeLibraryManager()
-  await create('Adaptive-A', 1); await shelf(); await create('Adaptive-B', 1); await settings('routing')
+  await create('Adaptive-A'); await shelf(); await create('Adaptive-B'); await settings('routing')
   const aBefore = await readBook('Adaptive-A')
   await manager().locator('[data-testid="fetch-models-shared"]').click(); await manager().getByText(/目录 4 个型号/).waitFor()
   await chooseModel(manager(), 'writer-beta'); await manager().locator('[data-testid="save-book-models"]').click(); await settled(); await alertFree()
@@ -436,8 +432,8 @@ try {
   await openBook('Adaptive-B'); await settings('routing')
   assert.equal(await manager().locator('[data-testid="routing-model-shared"]').getAttribute('data-model'), 'manual-unlisted')
   assert.deepEqual(await readFile(join(globalModelData, 'global-model-connections.json')), globalBytes)
-  await shelf(); await create('Adaptive-C', 1)
-  assert.equal((await readBook('Adaptive-C')).shared.model, 'writer-alpha')
+  await shelf(); await create('Adaptive-C')
+  assert.equal((await readBook('Adaptive-C')), null)
   assert.deepEqual(await readBook('Adaptive-A'), aBefore)
   // A no-default book retains the real legacy document path; exercise transfer
   // against that authority, without overwriting a formal SQLite mirror fixture.
@@ -461,7 +457,7 @@ try {
   assert.equal((await readBook('Legacy-D')).shared.parameterPolicy.mode, 'auto')
   // Choose the real IPC receipt through the UI. Editing parameters revokes the
   // old result; saving the newly tested choice must not send another request.
-  const existingBooks = await Promise.all(['Adaptive-A', 'Adaptive-B', 'Adaptive-C', 'Legacy-D'].map(async title => ({ title, bytes: await readFile(join(books, title, '.webnovel', 'ai-settings.json')) })))
+  const existingBooks = await Promise.all(['Adaptive-A', 'Adaptive-B', 'Legacy-D'].map(async title => ({ title, bytes: await readFile(join(books, title, '.webnovel', 'ai-settings.json')) })))
   await shelf(); await openLibraryManager()
   const beforeTestedDefault = await page.evaluate(() => window.novelDesktop.modelConnections.defaults())
   const beforePanel = requests.length
@@ -521,9 +517,8 @@ try {
   assert.equal(requests.length, beforePanel + 6, 'saving the passed choice never sends another model request')
   assert.deepEqual(JSON.parse(await readFile(join(globalModelData, 'global-model-connections.json'), 'utf8')).connections, JSON.parse(globalBytes).connections)
   for (const book of existingBooks) assert.deepEqual(await readFile(join(books, book.title, '.webnovel', 'ai-settings.json')), book.bytes)
-  await closeLibraryManager(); await create('Adaptive-E', testedDefault.revision)
-  assert.deepEqual((await readBook('Adaptive-E')).shared.parameterPolicy, testedPolicy)
-  assert.equal((await readBook('Adaptive-E')).shared.model, 'writer-beta')
+  await closeLibraryManager(); await create('Adaptive-E')
+  assert.equal((await readBook('Adaptive-E')), null)
   console.log('tested-default receipt, invalidation and unchanged existing books passed')
   assert.deepEqual(errors, [])
   await writeFile(join(output, 'results.json'), JSON.stringify({ ok: true, root, output, requests, errors, geometries, liveModelCalls: 0,

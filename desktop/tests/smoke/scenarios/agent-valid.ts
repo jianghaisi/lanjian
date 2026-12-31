@@ -54,16 +54,8 @@ export function runAgentValidScenario({ window }: { window: BrowserWindow }) {
               const composerDock = document.querySelector('[data-testid="agent-composer-dock"]')
               const input = document.querySelector('[data-testid="writing-agent-input"]')
               const send = document.querySelector('[data-testid="run-writing-agent"]')
-              const modelSelect = document.querySelector('[data-testid="writing-agent-model"]')
-              if (!thread || !composerDock || !input || !send || modelSelect?.tagName !== 'BUTTON' || modelSelect.getAttribute('aria-haspopup') !== 'dialog') return { ok: false, reason: 'agent-thread-composer-or-model-missing' }
-              modelSelect.click()
-              await wait(80)
-              const modelChoice = document.querySelector('.model-choice-list button[data-model="gemini-smoke-model"]')
-              if (!modelChoice || !modelChoice.getAttribute('data-connection-id')) return { ok: false, reason: 'agent-model-option-missing' }
-              modelChoice.click()
-              await wait(80)
-              if (modelSelect.getAttribute('data-model') !== 'gemini-smoke-model'
-                || modelSelect.getAttribute('data-connection-id') !== modelChoice.getAttribute('data-connection-id')) return { ok: false, reason: 'agent-model-route-selection-failed' }
+              if (!thread || !composerDock || !input || !send || document.querySelector('[data-testid="writing-agent-model"]')) return { ok: false, reason: 'agent-thread-composer-or-model-control-invalid' }
+              if (send.getAttribute('aria-label') !== '发送给智能助笔' && send.getAttribute('aria-label') !== '核对依据后发送') return { ok: false, reason: 'agent-send-label-missing' }
               const openSkills = document.querySelector('[data-testid="open-agent-skills"]')
               if (!openSkills) return { ok: false, reason: 'agent-operation-entry-missing' }
               openSkills.click()
@@ -75,6 +67,7 @@ export function runAgentValidScenario({ window }: { window: BrowserWindow }) {
               else skill.click()
               await wait(80)
               if (!document.querySelector('[data-testid="writing-agent-input"]') || document.querySelector('[data-testid="agent-skills-view"]')) return { ok: false, reason: 'agent-skill-selection-did-not-return-to-composer' }
+              if (document.querySelector('[data-testid="writing-agent-model"]')) return { ok: false, reason: 'agent-model-control-reappeared' }
               const manuscript = document.querySelector('[data-testid="manuscript-input"]')
               const manuscriptText = window.__smokeEditorText()
               if (!manuscript || !manuscriptText || manuscriptText !== (await window.novelDesktop.chapters.get(1)).content) return { ok: false, reason: 'agent-anchor-rendered-fixture-incomplete' }

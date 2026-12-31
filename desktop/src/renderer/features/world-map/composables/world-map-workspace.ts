@@ -83,7 +83,7 @@ export function createWorldMapWorkspace(
     } catch {
       if (!isCurrent()) return
       // Retain an existing local draft; an unreadable map is not an empty map.
-      error.value = '地图读取失败，原有定位未被覆盖。请重试；仍失败时检查作品数据。'
+      error.value = '地图读取失败。'
     } finally {
       if (isCurrent()) loading.value = false
     }

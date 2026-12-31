@@ -261,7 +261,7 @@ test('mirror-plan filters avoid materializing unrelated file-authoritative manus
   } finally { database.close() }
 })
 
-test('file-first service commits one current document, renames safely, stages immediately and restores through a new version', async t => {
+test('file-first service commits one current document, renames safely, stages an immutable draft and restores through a new version', async t => {
   const { project, factory } = await migratedFixture(t)
   const { SqliteManuscriptService } = await import('../../../src/main/modules/manuscript/application/sqlite-manuscript-service')
   const service = new SqliteManuscriptService(factory)
@@ -274,9 +274,13 @@ test('file-first service commits one current document, renames safely, stages im
   db.close()
   assert.equal(await readFile(join(project.path, chapter.mirrorRelativePath), 'utf8'), edited.content)
   const stage = await service.stageAutosave(project.path, 1, { title: '换名', content: '马上可读的自动保存。', clientOperationId: randomUUID() })
+  // A stage is durable as an immutable draft object, but the author-facing
+  // Markdown and the current version only advance when the window finalizes.
+  assert.equal(await readFile(join(project.path, chapter.mirrorRelativePath), 'utf8'), '当前文件正文。')
+  assert.equal((await service.chapters(project.path))[0].content, '当前文件正文。')
+  const staged = await service.finalizeAutosave(project.path, stage.checkpoint!.id)
+  assert.equal(staged.chapter.content, '马上可读的自动保存。')
   assert.equal(await readFile(join(project.path, chapter.mirrorRelativePath), 'utf8'), '马上可读的自动保存。')
-  assert.equal((await service.chapters(project.path))[0].content, '马上可读的自动保存。')
-  await service.finalizeAutosave(project.path, stage.checkpoint!.id)
   const revisions = await service.revisions(project.path, 1)
   const previous = revisions.find(item => item.content === '当前文件正文。')!
   assert.ok(previous)
@@ -321,14 +325,16 @@ test('failure after Markdown replacement preserves new text and replays its exac
   } finally { db.close() }
 })
 
-test('reopened autosave uses current file revision for manual save and cannot be mislabeled as an old history version', async t => {
+test('reopened autosave keeps its draft out of the current version and blocks version-bound operations', async t => {
   const { project, factory } = await migratedFixture(t)
   const { SqliteManuscriptService } = await import('../../../src/main/modules/manuscript/application/sqlite-manuscript-service')
   const service = new SqliteManuscriptService(factory)
   const initial = (await service.chapters(project.path))[0]
   await service.stageAutosave(project.path, 1, { title: '新标题', content: '退出前已保存的最新输入。', clientOperationId: randomUUID() })
   const reopened = (await service.chapters(project.path))[0]
-  assert.notEqual(reopened.revision, initial.revision)
+  // The staged draft is not the current version yet, but every operation that
+  // needs a fixed version must still refuse to run on the stale baseline.
+  assert.equal(reopened.revision, initial.revision)
   const db = await factory.openExisting(project.path)
   assert.ok(db)
   try {
@@ -345,19 +351,26 @@ test('reopened autosave uses current file revision for manual save and cannot be
   try { assert.equal(check.formalBodyVersion(1, saved.bodyVersionId!).content, saved.content) } finally { check.close() }
 })
 
-test('finalizing an older idle window never replaces the newer current autosave file', async t => {
+test('finalizing an older idle window never replaces the newer staged draft or its file', async t => {
   let time = Date.parse('2026-09-18T00:00:00.000Z')
   const { project, factory } = await migratedFixture(t, () => new Date(time))
   const { SqliteManuscriptService } = await import('../../../src/main/modules/manuscript/application/sqlite-manuscript-service')
   const service = new SqliteManuscriptService(factory)
   const base = (await service.chapters(project.path))[0]
+  const mirror = await factory.openExisting(project.path)
+  assert.ok(mirror)
+  const mirrorRelativePath = mirror.formalChapter(1)!.mirrorRelativePath
+  mirror.close()
   const first = await service.stageAutosave(project.path, 1, { title: base.title, content: '第一窗口。', clientOperationId: randomUUID(), mergeWindowMs: 1000 })
   time += 2000
   const second = await service.stageAutosave(project.path, 1, { title: base.title, content: '第二窗口，最新正文。', clientOperationId: randomUUID(), mergeWindowMs: 1000 })
   assert.notEqual(first.checkpoint!.id, second.checkpoint!.id)
   const finalized = await service.finalizeAutosave(project.path, first.checkpoint!.id)
-  assert.equal(finalized.chapter.content, '第二窗口，最新正文。')
-  assert.equal((await service.chapters(project.path))[0].content, '第二窗口，最新正文。')
+  // The older window becomes history, but it must not publish its text over the
+  // visible file while a newer draft still owns that document.
+  assert.equal(finalized.insertedVersion, true)
+  assert.equal(await readFile(join(project.path, mirrorRelativePath), 'utf8'), base.content)
+  assert.equal((await service.chapters(project.path))[0].content, base.content)
   const final = await service.finalizeAutosave(project.path, second.checkpoint!.id)
   assert.equal(final.chapter.content, '第二窗口，最新正文。')
   assert.ok((await service.revisions(project.path, 1)).some(revision => revision.content === '第一窗口。'))

@@ -15,7 +15,7 @@ export async function consumeToolStream(response: Response, signal: AbortSignal,
   function event(raw: string) {
     const data = raw.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n').trim()
     if (!data) return
-    if (data === '[DONE]') { if (!finished) invalid(); terminated = true; return }
+    if (data === '[DONE]') { terminated = true; return }
     let payload: Chunk
     try { payload = JSON.parse(data) } catch { return invalid('模型返回了无法解析的流式回复。请重试；反复出现时请联系服务商检查回复格式。') }
     if (!payload || payload.error) return invalid()
@@ -63,7 +63,13 @@ export async function consumeToolStream(response: Response, signal: AbortSignal,
       for (const raw of events) { if(raw.length>200000)return invalid(); event(raw); if (terminated) break }
       if (done) { if (buffer.trim() && !terminated) event(buffer); break }
     }
-    if (!finished || !content && !calls.size) return invalid()
+    // A number of compatible gateways omit finish_reason but do send the
+    // protocol's [DONE] terminator. Complete tool arguments are still parsed
+    // and validated below before they can reach the dispatcher.
+    // A DONE-only response without a terminal reason is accepted only when it
+    // contains a complete tool call. Plain text still needs an explicit stop;
+    // otherwise a truncated answer could be presented as complete.
+    if ((!finished && (!terminated || !calls.size)) || !content && !calls.size) return invalid()
     const toolCalls = [...calls].sort(([a], [b]) => a-b).map(([, call]) => call)
     if (toolCalls.some(call => !call.id || !call.function.name || !call.function.arguments) || new Set(toolCalls.map(call => call.id)).size !== toolCalls.length) return invalid()
     for (const call of toolCalls) { try { JSON.parse(call.function.arguments) } catch { return invalid() } }

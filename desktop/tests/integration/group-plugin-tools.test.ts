@@ -218,7 +218,7 @@ test('canonical source change during an SDK model response blocks its late sugge
  let entered!:()=>void,release!:()=>void;const called=new Promise<void>(r=>{entered=r}),hold=new Promise<void>(r=>{release=r})
  t.after(()=>release?.());f.setComplete(async()=>{entered();await hold;return 'UNPUBLISHED_CHANGED_SOURCE'})
  await f.successful('send',{...command(view),operationId:randomUUID(),message:'只核对元数据。'});await Promise.race([called,f.service().drain(view.id).then(()=>assert.fail('SDK model callback was never reached'))])
- await f.workspace.saveFoundation({...await f.workspace.foundation(true),sourceNotes:'CHANGED_SYNTHETIC_SOURCE'})
+ await f.workspace.saveFoundation({...await f.workspace.foundation(true)})
  release();await f.service().drain(view.id)
  const saved=await f.files.read(view.id);assert.equal(saved.view.status,'failed');assert.equal(saved.effects.length,0);assert.equal(saved.jobs.length,0);assert.equal(f.counters().starts,0)
  assert.ok(!JSON.stringify(saved).includes('UNPUBLISHED_CHANGED_SOURCE'));assert.deepEqual(await f.documents.chapter(1),before)
@@ -236,3 +236,4 @@ test('equal provider call IDs from distinct members and author goals never reuse
  const calls=Object.values(s.histories).flat().flatMap(m=>m.tool_calls??[]).filter(c=>c.function.name===modelToolName(f.draft.pluginId,'inspect'))
  assert.deepEqual(calls.map(c=>c.id),['sdk-call-1','sdk-call-1'])
 })
+

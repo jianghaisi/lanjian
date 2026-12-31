@@ -28,14 +28,14 @@ function instrument() {
     if (target instanceof AudioDestinationNode) {
       const tap = this.context.createAnalyser(); tap.fftSize = 512
       connect.call(this, tap); connect.call(tap, target)
-      p.taps.push({ tap, speech: this.context.sampleRate === 24000, peak: 0 })
+      p.taps.push({ tap, speech: this.context.sampleRate === 48000, peak: 0 })
       return target
     }
     return connect.call(this, target, ...args)
   }
   const start = AudioBufferSourceNode.prototype.start
   AudioBufferSourceNode.prototype.start = function(...args) {
-    const entry = { speech: this.context.sampleRate === 24000, state: this.context.state, ended: false }
+    const entry = { speech: this.context.sampleRate === 48000, state: this.context.state, ended: false }
     p.sources.push(entry); this.addEventListener('ended', () => { entry.ended = true }, { once: true })
     return start.apply(this, args)
   }
@@ -88,12 +88,14 @@ try {
   console.log('PASS real speech preload during cinematic boot')
 
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.getByTestId('library-settings-sound').click()
+  await page.getByTestId('library-settings-appearance').click()
   const before = await page.evaluate(() => window.companionSettings.get())
-  await page.getByTestId('companion-voice-check').locator('summary').click()
   await page.getByTestId('sound-preview-brand').click()
+  await page.getByTestId('library-settings-sound').click()
+  await page.getByTestId('companion-voice-check').locator('summary').click()
   await page.getByTestId('voice-check-start').click()
   await page.waitForFunction(() => window.__voiceSound.overlap, undefined, { timeout: 60000 })
+  await page.getByTestId('library-settings-appearance').click()
   await page.getByTestId('sound-enabled').uncheck()
   await completeCheck()
   evidence.first = await page.getByTestId('companion-voice-check').locator('li').allTextContents()

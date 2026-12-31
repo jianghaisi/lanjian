@@ -31,8 +31,8 @@ export type SourceCard = {
 export type SourceCardCreateInput = Pick<SourceCard, 'title' | 'excerpt' | 'userNotes'> &
   Partial<Pick<SourceCard, 'url' | 'author' | 'publishedAt' | 'sourceType' | 'provider' | 'references'>>
 
-export type SourceCardUpdateInput = Pick<SourceCard, 'title' | 'userNotes'> &
-  Partial<Pick<SourceCard, 'url' | 'excerpt' | 'author' | 'publishedAt'>>
+export type SourceCardUpdateInput = Pick<SourceCard, 'title'> &
+  Partial<Pick<SourceCard, 'userNotes' | 'url' | 'excerpt' | 'author' | 'publishedAt'>>
 
 export type ResearchResult = {
   query: string
@@ -86,17 +86,43 @@ export type FoundationDraftProposal = {
 
 export type RealmLevel = { id: string; name: string; description: string }
 
+export type FoundationDraftSection = 'worldView' | 'characters' | 'realms' | 'systemTemplate'
+export type FoundationCharacter = { id: string; name: string; introduction: string }
+
+/** 按块起草：只填该块字段，其余留空；作者逐块接受后才进编辑器。 */
+export type FoundationSectionDraft = {
+  section: FoundationDraftSection
+  rationale: string
+  worldView: string
+  useRealms: boolean
+  realms: RealmLevel[]
+  useSystem: boolean
+  systemTemplate: string
+  characters?: FoundationCharacter[]
+}
+
+/** 仅在进程内存在的 AI 生成预览；不会写入书稿或候选存储。 */
+export type FoundationGenerationPreview = {
+  operationId: string
+  workItemId: string
+  kind: 'text' | 'named-items' | 'structured'
+  transport: 'stream' | 'staged'
+  streamUnavailable: boolean
+  phase: 'preparing' | 'generating' | 'parsing'
+  message: string
+  content: string
+}
+
 export type PowerSystemData = { overview: string }
 
 export type CheatSystemData = { overview: string }
 
 export type FoundationData = {
-  /** @deprecated Legacy display preference. Material origin is now recorded per SourceCard. */
   creationPath: 'research' | 'materials'
-  sourceNotes: string
   worldView: string
   useRealms: boolean
   useSystem: boolean
+  characters?: FoundationCharacter[]
 }
 
 export type FoundationStatus = {

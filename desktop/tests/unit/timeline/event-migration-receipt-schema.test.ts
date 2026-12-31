@@ -12,6 +12,7 @@ import { assertEventMigrationReceiptSchema, eventMigrationReceiptTables } from '
 import { canonicalDirectory } from '../../../src/main/platform/storage/project-path'
 import { rebuildSqliteTable } from '../../../src/main/platform/storage/sqlite-table-rebuild'
 import { SqliteWorkspaceDatabaseFactory, workspaceDatabaseMigrations } from '../../../src/main/platform/storage/workspace-database'
+import { ideaEvidenceGuardSql, ideaEvidenceRefsSql, ideaPromotionScopeSql, ideaTableSql } from '../../fixtures/idea-evidence-schema-expectations'
 
 const stamp = '2026-09-12T10:00:00.000Z'
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -112,17 +113,40 @@ test('current schema retains empty v40 receipt structures, legacy rows and origi
     const after = allState(db)
     assert.equal(after.version, WORKSPACE_DATABASE_SCHEMA_VERSION)
     for (const [table, rows] of Object.entries(before.rows)) {
+      // schema 55 退役别名：表本身不再存在。
+      if (table === 'character_aliases') { assert.equal(after.rows[table], undefined, table); continue }
       const actual = table === 'schema_migrations' ? after.rows[table]!.filter(row => Number(row.version) <= 39) : after.rows[table]
-      const expected = table === 'projects' ? rows.map(row => ({ ...row, current_schema_version: WORKSPACE_DATABASE_SCHEMA_VERSION, text_authority: 'legacy-sqlite' })) : ['body_versions', 'outline_versions'].includes(table) ? rows.map(row => ({ ...row, review_application_id: null })) : rows
+      const expected = table === 'projects' ? rows.map(row => ({ ...row, current_schema_version: WORKSPACE_DATABASE_SCHEMA_VERSION, text_authority: 'legacy-sqlite', autosave_merge_window_ms: Number(row.autosave_merge_window_ms) === 30_000 ? 300_000 : row.autosave_merge_window_ms })) : ['body_versions', 'outline_versions'].includes(table) ? rows.map(row => ({ ...row, review_application_id: null })) : table === 'canonical_event_evidence_refs' ? rows.map(row => ({ ...row, idea_id: null })) : table === 'resource_ledger' ? rows.map(row => ({ ...row, chapter_id: null, source: 'manual' })) : rows
       assert.deepEqual(actual?.map(row => ({ ...row })), expected.map(row => ({ ...row })), table)
     }
-    for (const item of before.schema.filter(row => row.name !== 'projects_schema_version_v39_after_insert')) {
+    // schema 56 给资料对象加了命名状态、类别与自定义属性，按新语义单独断言。
+    const archiveEntitiesSql = String(after.schema.find(row => row.name === 'entities')?.sql)
+    assert.ok(archiveEntitiesSql.includes("name_status TEXT NOT NULL DEFAULT 'named'"), 'schema 56 资料对象命名状态')
+    assert.ok(archiveEntitiesSql.includes("attributes_json TEXT NOT NULL DEFAULT '{}'"), 'schema 56 资料对象自定义属性')
+    assert.ok(after.schema.some(row => row.name === 'entity_refs'), 'schema 56 建立资料引用表')
+    // schema 60 退役阶段纲：kind 守卫触发器被改写（不再把 stage 当 volume 别名），单独断言。
+    for (const item of before.schema.filter(row => !['projects_schema_version_v39_after_insert', 'entities', 'resource_ledger', 'workspace_config_documents', 'outline_node_metadata_kind_guard', 'outline_node_metadata_kind_update_guard', 'outline_nodes_planning_kind_guard', 'resource_ledger_balance_guard', 'resource_ledger_no_update', 'resource_ledger_no_delete'].includes(String(row.name)))) {
       const expected = item.name === 'projects' ? { ...item,
-        sql: String(item.sql).replace(/\)$/, ", text_authority TEXT NOT NULL DEFAULT 'legacy-sqlite'\n  CHECK(text_authority IN ('legacy-sqlite', 'files-v1')))") } : item
+        sql: String(item.sql).replace(/\)$/, ", text_authority TEXT NOT NULL DEFAULT 'legacy-sqlite'\n  CHECK(text_authority IN ('legacy-sqlite', 'files-v1')))") } : { ...item }
       if (['body_versions', 'outline_versions'].includes(String(item.name))) expected.sql = String(item.sql).replace(',\n  UNIQUE', ', review_application_id TEXT REFERENCES document_review_applications(id),\n  UNIQUE')
       if (item.name === 'body_versions_ai_task_reference_guard') expected.sql = String(item.sql).replace('BEFORE INSERT ON body_versions\nBEGIN', 'BEFORE INSERT ON body_versions\nWHEN NEW.review_application_id IS NULL\nBEGIN')
+      // schema 49/50/51 对 ideas 与事件证据表的改写见 fixtures/idea-evidence-schema-expectations。
+      if (item.name === 'canonical_event_evidence_refs') expected.sql = ideaEvidenceRefsSql
+      if (item.name === 'canonical_event_evidence_scope_guard') expected.sql = ideaEvidenceGuardSql
+      if (item.name === 'ideas') expected.sql = ideaTableSql
+      if (item.name === 'ideas_promotion_scope_insert' || item.name === 'ideas_promotion_scope_update') {
+        expected.sql = ideaPromotionScopeSql(String(item.name), String(item.sql))
+      }
+      // schema 55 退役别名：旧表、校验触发器与索引都不再存在。
+      if (['character_aliases', 'character_aliases_scope_guard', 'idx_character_aliases_project_normalized'].includes(String(item.name))) {
+        assert.equal(after.schema.find(row => row.name === item.name), undefined, String(item.name))
+        continue
+      }
       assert.deepEqual({ ...after.schema.find(row => row.name === item.name) }, { ...expected })
     }
+    // schema 58 只扩了作品配置的 kind 白名单（新增 automation 档）。
+    assert.ok(String(after.schema.find(row => row.name === 'workspace_config_documents')?.sql).includes("'world_map', 'automation'"),
+      'schema 58 作品配置允许 automation 档')
     for (const table of eventMigrationReceiptTables) assert.equal(after.rows[table]!.length, 0)
     assert.equal(db.prepare('SELECT canonical_events_ready FROM projects').get()?.canonical_events_ready, 0)
     assertEventMigrationReceiptSchema(db); assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])

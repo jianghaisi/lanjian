@@ -272,9 +272,8 @@ test('annotations persist unsaved text separately, map edits, retain history and
 test('all outline kinds share stable annotation identity and do not force a formal save', async t => {
   const { db, snapshot } = await fixture(t)
   db.writeFormalOutline({ legacyKey: 'volume-1', parentLegacyKey: 'total', nodeType: 'volume', seq: 1, title: '一卷', content: '卷纲。', sourceType: 'manual' })
-  db.writeFormalOutline({ legacyKey: 'stage-1', parentLegacyKey: 'volume-1', nodeType: 'stage', seq: 1, title: '阶段', content: '阶段纲。', sourceType: 'manual' })
-  db.writeFormalOutline({ legacyKey: 'chapter-900', parentLegacyKey: 'stage-1', nodeType: 'chapter', seq: 900, title: '独立章', content: '章纲。', sourceType: 'manual' })
-  for (const kind of ['total', 'volume', 'stage', 'chapter-outline'] as const) {
+  db.writeFormalOutline({ legacyKey: 'chapter-900', parentLegacyKey: 'volume-1', nodeType: 'chapter', seq: 900, title: '独立章', content: '章纲。', sourceType: 'manual' })
+  for (const kind of ['total', 'volume', 'chapter-outline'] as const) {
     const doc = db.documentReviewSnapshot({ workItemId: snapshot.ref.workItemId, kind, ...(kind === 'total' ? {} : { legacyId: kind === 'chapter-outline' ? 900 : 1 }) })
     const item = db.createDocumentAnnotation({ document: doc.ref, operationId: randomUUID(), expectedRevision: doc.revision, expectedDraftRevision: null,
       title: doc.title, draftText: doc.content + '待保存稿。', start: 0, end: 2, body: `${kind} 修改意见` })

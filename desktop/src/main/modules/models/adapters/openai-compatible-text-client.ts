@@ -1,6 +1,6 @@
-import { modelHttpError, readModelError, rethrowModelTransport } from './model-service-errors'
+import { isRetryableModelError, modelHttpError, readModelError, rethrowModelTransport, retryDelayMs } from './model-service-errors'
 import { chatToolHistory } from './chat-tool-history'
-import { generationDiagnostics, providerScope, assertSuccessfulStop, consumeProviderResponse, readProviderJson } from './provider-transport'
+import { generationDiagnostics, providerScope, assertSuccessfulStop, consumeProviderResponse, readProviderJson, outputLimitSuggestion } from './provider-transport'
 import type { GeneratedText } from '../../../../contracts/models/generation-diagnostics'
 import { providerInvalid } from '../../../../contracts/models/provider-tool-content'
 import { consumeToolStream } from './openai-tool-stream'
@@ -10,7 +10,10 @@ import { compileGeneration } from '../../../../contracts/models/generation-param
 import type { AiConnectionDraft, AiConnectionTestResult, AiTask } from '../../../../contracts/index'
 import { AppError } from '../../../core/errors/app-error'
 import type { RemoteModelConnection, RemoteModelSettings, TextCompletionInput } from '../domain/model-provider'
-import type { AiFunctionTool, AiToolCall, AiToolMessage, AiToolStep } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool, AiToolCall, AiToolMessage, AiToolStep, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
+
+// 非流式重试是整次重发，没有进度可续；网关持续超时（如 Cloudflare 524）时不能无限重试。
+const NON_STREAM_RETRY_LIMIT = 2
 
 export type PreparedAiCompletion = {
   readonly model: string
@@ -106,12 +109,12 @@ export class OpenAiCompatibleTextClient {
   /** Real function calling; tools execute only in the bounded application dispatcher. */
   async prepareToolConversation(task:AiTask,modelOverride?:string,connectionIdOverride?:string) {
     const resolved=await this.settings.resolve(task,connectionIdOverride),config=compileRemoteConfig(resolved,task,modelOverride,'tools'),model=config.profile.model
-    return {model,connectionId:config.connectionId,step:async(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal,onDelta?:(content:string)=>void):Promise<AiToolStep>=>{
-      const response=await this.request('/chat/completions',task,{method:'POST',body:JSON.stringify({model,messages:chatToolHistory(config,messages),tools,tool_choice:'auto',parallel_tool_calls:false,...config.generation.parameters,...(onDelta?{stream:true}:{})})},undefined,signal,generationTimeoutMs(JSON.stringify(messages).length,config.profile.maxTokens),config)
+    return {model,connectionId:config.connectionId,step:async(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal,onDelta?:(content:string)=>void,image?:AssistantImageInput):Promise<AiToolStep>=>{
+      const response=await this.request('/chat/completions',task,{method:'POST',body:JSON.stringify({model,messages:chatToolHistory(config,messages,image),tools,tool_choice:'auto',parallel_tool_calls:false,...config.generation.parameters,...(onDelta?{stream:true}:{})})},undefined,signal,generationTimeoutMs(JSON.stringify(messages).length,config.profile.maxTokens),config)
       if(onDelta&&response.headers.get('content-type')?.includes('text/event-stream'))return consumeToolStream(response,signal,onDelta,config)
       const payload=await readProviderJson(response,signal) as {choices?:Array<{finish_reason?:string;message?:{content?:unknown;tool_calls?:unknown;reasoning_content?:unknown}}>},message=payload.choices?.[0]?.message
-      assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason)
-      const content=typeof message?.content==='string'?message.content:''
+      assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason, outputLimitSuggestion(config))
+      const content=openAiTextContent(message?.content)
       const raw=message?.tool_calls??[]
       if(!Array.isArray(raw)||raw.length>8||content.length>50000)throw new AppError('AI_RESPONSE_INVALID','模型返回的工具调用无法识别，请重试。',{recoverable:true})
       const toolCalls:AiToolCall[]=raw.map(call=>{
@@ -119,7 +122,10 @@ export class OpenAiCompatibleTextClient {
         return {id:call.id,type:'function',function:{name:call.function.name,arguments:call.function.arguments}}
       })
       if(!content&&!toolCalls.length)throw new AppError('AI_RESPONSE_INVALID','模型没有返回对话或工具调用，请检查接口是否支持工具调用。',{recoverable:true})
-      if(config.generation.policyVersion===2)assertSuccessfulStop(payload.choices?.[0]?.finish_reason,[toolCalls.length?'tool_calls':'stop'])
+      // Some OpenAI-compatible gateways return a complete JSON response without
+      // finish_reason. The response body is already complete; validate the full
+      // tool-call envelope below, while still rejecting explicit failure reasons.
+      if(config.generation.policyVersion===2&&payload.choices?.[0]?.finish_reason)assertSuccessfulStop(payload.choices[0].finish_reason,toolCalls.length?['tool_calls','stop']:['stop'],outputLimitSuggestion(config))
       const reasoning = message?.reasoning_content
       if (reasoning !== undefined && (typeof reasoning !== 'string' || reasoning.length > 131072)) return providerInvalid()
       return {content,toolCalls,diagnostics:generationDiagnostics(config,payload,payload.choices?.[0]?.finish_reason),
@@ -131,7 +137,24 @@ export class OpenAiCompatibleTextClient {
     return this.completeMessagesWithConfig([{role:'system',content:systemContext},{role:'user',content:`${instruction.trim()}${draft ? `\n\n当前正文：\n${draft}` : ''}`}],task,signal,model,config)
   }
 
+  // 非流式没有中间态，不能断点续写：重试就是把整次请求原样重发。
+  // 判定与 streamComplete 一致：只重试可自愈的故障（超时/断网/429/5xx），作者取消立刻停。
+  // 整次重发没有进度可续，网关持续超时（如 524）会让界面一直停在“生成中”，因此设上限并把原因交还作者。
   private async completeMessagesWithConfig(messages:TextCompletionInput['messages'],task:AiTask,signal:AbortSignal|undefined,model:string,config:CompiledRemoteConfig):Promise<GeneratedText> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.completeMessagesOnce(messages, task, signal, model, config)
+      } catch (error) {
+        if (signal?.aborted || !isRetryableModelError(error)) throw error
+        if (attempt >= NON_STREAM_RETRY_LIMIT) throw new AppError('FEATURE_UNAVAILABLE',
+          `模型请求连续 ${attempt} 次失败，已停止自动重试：${error instanceof Error ? error.message : String(error)}`,
+          { recoverable: true, details: { attempts: attempt }, cause: error })
+        await retryDelayMs(attempt, signal)
+      }
+    }
+  }
+
+  private async completeMessagesOnce(messages:TextCompletionInput['messages'],task:AiTask,signal:AbortSignal|undefined,model:string,config:CompiledRemoteConfig):Promise<GeneratedText> {
     const { profile } = config
     const response = await this.request('/chat/completions', task, {
       method: 'POST',
@@ -142,10 +165,10 @@ export class OpenAiCompatibleTextClient {
       })
     }, undefined, signal, generationTimeoutMs(messages.reduce((sum,item)=>sum+item.content.length,0), profile.maxTokens), config)
     const payload = await readProviderJson(response, signal) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }
-    assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason)
-    if (config.generation.policyVersion === 2) assertSuccessfulStop(payload.choices?.[0]?.finish_reason, ['stop'])
-    const content = payload.choices?.[0]?.message?.content
-    if (!content) throw new Error('AI API 未返回正文内容')
+    assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason, outputLimitSuggestion(config))
+    if (config.generation.policyVersion === 2 && payload.choices?.[0]?.finish_reason) assertSuccessfulStop(payload.choices[0].finish_reason, ['stop'], outputLimitSuggestion(config))
+    const content = openAiTextContent(payload.choices?.[0]?.message?.content)
+    if (!content.trim()) throw new AppError('AI_RESPONSE_INVALID', '模型接口已响应，但没有返回可显示的正文内容。请检查网关的模型路由和回复格式。', { recoverable: true })
     return { content, diagnostics: generationDiagnostics(config,payload,payload.choices?.[0]?.finish_reason) }
   }
 
@@ -163,10 +186,21 @@ export class OpenAiCompatibleTextClient {
     const config = compileRemoteConfig(taskConfig, task, modelOverride)
     const { profile } = config
     const model = modelOverride?.trim() || profile.model
+    // 无限重试 + 断点续写：重试时不从头重写，而是把已生成的部分当作“当前正文”接着写。
+    // 这样既不会让“只能追加”的流式片段回退（否则报 CONFLICT），也能把慢速服务的多次生成拼成一整章。
+    let accumulated = ''
+    let retryCount = 0
+    for (;;) {
+    let attemptContent = ''
+    try {
+    const effectiveDraft = `${draft}${accumulated}`
     const messages: TextCompletionInput['messages'] = [
       { role: 'system', content: systemContext },
-      { role: 'user', content: `${instruction.trim()}${draft ? `\n\n当前正文：\n${draft}` : ''}` }
+      { role: 'user', content: `${instruction.trim()}${effectiveDraft ? `\n\n当前正文：\n${effectiveDraft}` : ''}` }
     ]
+    const streamDelta = onDelta
+      ? (delta: string, content: string) => { attemptContent = content; return onDelta(delta, accumulated + content) }
+      : undefined
     let response: Response
     try {
       response = await this.request('/chat/completions', task, {
@@ -178,27 +212,34 @@ export class OpenAiCompatibleTextClient {
           ...config.generation.parameters,
           stream: true
         })
-      }, undefined, signal, generationTimeoutMs(systemContext.length, profile.maxTokens), config)
+      }, undefined, signal, generationTimeoutMs(systemContext.length + effectiveDraft.length, profile.maxTokens), config)
     } catch (error) {
       if (!isExplicitStreamServerFailure(error)) throw error
       const fallback = await this.completeMessagesWithConfig(messages, task, signal, model, config)
-      await onDelta?.(fallback.content, fallback.content)
-      return fallback
+      await streamDelta?.(fallback.content, fallback.content)
+      return { ...fallback, content: accumulated + fallback.content }
     }
     const contentType = response.headers.get('content-type')?.toLowerCase() || ''
     if (contentType.includes('application/json')) {
       const payload = await readProviderJson(response, signal) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }
-      assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason)
-      if (config.generation.policyVersion === 2) assertSuccessfulStop(payload.choices?.[0]?.finish_reason, ['stop'])
-      const content = payload.choices?.[0]?.message?.content
-      if (!content) throw new Error('AI API 未返回正文内容')
-      await onDelta?.(content, content)
-      return { content, diagnostics: generationDiagnostics(config,payload,payload.choices?.[0]?.finish_reason) }
+      assertOpenAiFinishReason(payload.choices?.[0]?.finish_reason, outputLimitSuggestion(config))
+      if (config.generation.policyVersion === 2 && payload.choices?.[0]?.finish_reason) assertSuccessfulStop(payload.choices[0].finish_reason, ['stop'], outputLimitSuggestion(config))
+      const content = openAiTextContent(payload.choices?.[0]?.message?.content)
+      if (!content.trim()) throw new AppError('AI_RESPONSE_INVALID', '模型接口已响应，但没有返回可显示的正文内容。请检查网关的模型路由和回复格式。', { recoverable: true })
+      await streamDelta?.(content, content)
+      return { content: accumulated + content, diagnostics: generationDiagnostics(config,payload,payload.choices?.[0]?.finish_reason) }
     }
     let lastPayload: Record<string, unknown> = {}, lastReason: string | undefined
-    const content = await consumeOpenAiStream(response, onDelta, (payload, reason) => { lastPayload = { ...lastPayload, ...payload }; if(reason) lastReason = reason }, signal)
+    const content = await consumeOpenAiStream(response, streamDelta, (payload, reason) => { lastPayload = { ...lastPayload, ...payload }; if(reason) lastReason = reason }, signal)
     if (!content) throw new Error('AI API 未返回正文内容')
-    return { content, diagnostics: generationDiagnostics(config,lastPayload,lastReason) }
+    return { content: accumulated + content, diagnostics: generationDiagnostics(config,lastPayload,lastReason) }
+    } catch (error) {
+      if (signal?.aborted || !isRetryableModelError(error)) throw error
+      accumulated += attemptContent
+      retryCount += 1
+      await retryDelayMs(retryCount, signal)
+    }
+    }
   }
 
   private async request(
@@ -251,7 +292,21 @@ export class OpenAiCompatibleTextClient {
 export function generationTimeoutMs(contextCharacters: number, maxOutputTokens: number): number {
   const contextAllowance = Math.ceil(Math.max(0, contextCharacters) / 1_000) * 1_000
   const outputAllowance = Math.ceil(Math.max(0, maxOutputTokens) / 1_000) * 3_000
-  return Math.min(300_000, Math.max(120_000, 120_000 + contextAllowance + outputAllowance))
+  return Math.min(900_000, Math.max(120_000, 120_000 + contextAllowance + outputAllowance))
+}
+
+/** OpenAI-compatible gateways may encode text as either a string or text parts. */
+function openAiTextContent(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (!Array.isArray(value) || value.length > 256) return ''
+  let text = ''
+  for (const part of value) {
+    if (!part || typeof part !== 'object' || Array.isArray(part)) return ''
+    const item = part as Record<string, unknown>
+    if ((item.type === 'text' || item.type === 'output_text') && typeof item.text === 'string') text += item.text
+    else if (item.type !== 'refusal') return ''
+  }
+  return text
 }
 
 export async function consumeOpenAiStream(
@@ -292,7 +347,7 @@ function isExplicitStreamServerFailure(error: unknown): boolean {
   return error instanceof AppError && error.code === 'FEATURE_UNAVAILABLE' && error.message.startsWith('模型服务返回 500')
 }
 
-function assertOpenAiFinishReason(reason: string | undefined) {
-  if (reason === 'content_filter' || reason === 'refusal') assertSuccessfulStop(reason, [])
-  if (reason === 'length') throw new AppError('AI_RESPONSE_INVALID', '输出达到预算上限，内容未完整返回。请提高输出预算后重试。', { recoverable: true })
+function assertOpenAiFinishReason(reason: string | undefined, suggestion?: number) {
+  // 统一走 assertSuccessfulStop，让「建议填多少」只在一处维护。
+  if (reason === 'content_filter' || reason === 'refusal' || reason === 'length') assertSuccessfulStop(reason, [], suggestion)
 }

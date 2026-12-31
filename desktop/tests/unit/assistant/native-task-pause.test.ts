@@ -10,6 +10,7 @@ import { taskRunCanTransition, taskRunHasLegacyPause, taskRunIsTerminal } from '
 import type { LegacyWorkspaceSnapshot, WorkspaceDatabasePort, WorkspaceTaskRunCreateInput } from '../../../src/main/core/ports/workspace-database'
 import { WORKSPACE_DATABASE_SCHEMA_VERSION } from '../../../src/main/core/ports/workspace-database'
 import { SqliteWorkspaceDatabaseFactory, workspaceDatabaseMigrations } from '../../../src/main/platform/storage/workspace-database'
+import { ideaEvidenceRefsSql, ideaTableSql } from '../../fixtures/idea-evidence-schema-expectations'
 
 const timestamp = '2026-09-08T12:00:00.000Z'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -202,7 +203,40 @@ test('v35 rebuild preserves all incoming foreign keys, task/contracts/artifacts 
             ? { ...entry, sql: String(entry.sql).replace(/\)$/, ", text_authority TEXT NOT NULL DEFAULT 'legacy-sqlite'\n  CHECK(text_authority IN ('legacy-sqlite', 'files-v1')))") }
             : ['body_versions', 'outline_versions'].includes(String(entry.name))
               ? { ...entry, sql: String(entry.sql).replace(',\n  UNIQUE', ', review_application_id TEXT REFERENCES document_review_applications(id),\n  UNIQUE') }
-              : entry
+              : entry.name === 'canonical_event_evidence_refs'
+                ? { ...entry, sql: ideaEvidenceRefsSql }
+                : entry.name === 'ideas'
+                  ? { ...entry, sql: ideaTableSql }
+                  : entry
+      // schema 55 退役别名：旧表在升级时被清掉。
+      // schema 56 只给资料对象追加了命名状态、类别与自定义属性，其余定义应保持不变。
+      if (entry.name === 'entities') {
+        const actualEntitiesSql = String(raw.prepare('SELECT sql FROM sqlite_schema WHERE name=?').get('entities')?.sql)
+        for (const column of ["name_status TEXT NOT NULL DEFAULT 'named'", "kind TEXT NOT NULL DEFAULT ''", "attributes_json TEXT NOT NULL DEFAULT '{}'"]) {
+          assert.ok(actualEntitiesSql.includes(column), `schema 56 资料对象缺少 ${column}`)
+        }
+        const withoutArchiveColumns = actualEntitiesSql.replace(", name_status TEXT NOT NULL DEFAULT 'named', kind TEXT NOT NULL DEFAULT '', attributes_json TEXT NOT NULL DEFAULT '{}'", '')
+        assert.equal(withoutArchiveColumns, String(entry.sql), 'schema 56 只追加资料对象字段')
+        continue
+      }
+      // schema 57 给账目加了章节与来源列，SQLite 会把新列拼进建表语句。
+      if (entry.name === 'resource_ledger') {
+        const actualLedgerSql = String(raw.prepare('SELECT sql FROM sqlite_schema WHERE name=?').get('resource_ledger')?.sql)
+        assert.ok(actualLedgerSql.includes('chapter_id TEXT NULL REFERENCES chapters(id) ON DELETE CASCADE'), 'schema 57 账目章节列')
+        assert.ok(actualLedgerSql.includes("source TEXT NOT NULL DEFAULT 'manual'"), 'schema 57 账目来源列')
+        continue
+      }
+      // schema 58 只给作品配置的 kind 白名单再加 automation 档，其余定义保持原样。
+      if (entry.name === 'workspace_config_documents') {
+        const actualConfigSql = String(raw.prepare('SELECT sql FROM sqlite_schema WHERE name=?').get('workspace_config_documents')?.sql)
+        assert.ok(actualConfigSql.includes("'world_map', 'automation'"), 'schema 58 作品配置允许 automation 档')
+        assert.equal(actualConfigSql.replace(", 'automation'", ''), String(expected.sql), 'schema 58 只扩作品配置的 kind 白名单')
+        continue
+      }
+      if (entry.name === 'character_aliases') {
+        assert.equal(raw.prepare('SELECT name FROM sqlite_schema WHERE name=?').get(entry.name), undefined)
+        continue
+      }
       assert.deepEqual({ ...raw.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name=?').get(entry.name) }, { ...expected }, 'incoming foreign-key definitions must remain verbatim')
     }
     assert.deepEqual(raw.prepare('PRAGMA foreign_key_check').all(), []); assert.equal(raw.prepare('PRAGMA quick_check').get()?.quick_check, 'ok')

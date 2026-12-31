@@ -1,0 +1,42 @@
+/* A spread lays out against its actual card, including the opening's shared face. */
+:root[data-ui-style=spatial] .project-library .spatial-work-record.is-current{container-type:inline-size}
+:root[data-ui-style=spatial] .project-library .spatial-work-record .spatial-record-title{position:absolute;left:7%;top:7%;width:36%;bottom:8%;min-width:0;gap:0}
+:root[data-ui-style=spatial] .project-library .spatial-record-title>strong{font:600 clamp(22px,7cqi,38px)/1.35 var(--serif);margin:14px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+:root[data-ui-style=spatial] .project-library .spatial-record-title>span{font:clamp(12px,2.8cqi,16px)/1.6 var(--serif);margin-top:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+:root[data-ui-style=spatial] .project-library .spatial-work-record .spatial-record-resume{position:absolute;left:52%;right:6%;top:10%;bottom:7%;min-width:0;padding:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:clamp(8px,2cqi,14px);border-left:0}
+:root[data-ui-style=spatial] .project-library .spatial-record-resume>b{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 clamp(18px,5cqi,28px)/1.5 var(--serif);padding-bottom:12px;white-space:nowrap}
+:root[data-ui-style=spatial] .project-library .spatial-record-resume>b svg{flex:none;width:1em;height:1em}
+:root[data-ui-style=spatial] .project-library .spatial-record-resume>.spatial-resume-chapter{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font:clamp(12px,2.8cqi,16px)/1.7 var(--serif);max-height:3.4em;align-self:start;min-width:0}
+:root[data-ui-style=spatial] .project-library .spatial-record-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0;padding-top:12px;min-width:0}
+:root[data-ui-style=spatial] .project-library .spatial-record-counts>span{min-width:0;gap:4px}
+:root[data-ui-style=spatial] .project-library .spatial-record-counts>span+span{padding-left:12px}
+:root[data-ui-style=spatial] .project-library .spatial-record-counts strong{min-width:0;max-width:100%;font:500 clamp(15px,3.6cqi,22px)/1.4 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-ui-style=spatial] .project-library .spatial-record-counts small{font:clamp(10px,2.1cqi,12px)/1.4 var(--sans);white-space:nowrap}
+:root[data-ui-style=spatial] .project-library .spatial-record-resume>.spatial-record-modified{min-width:0;font:clamp(9px,2cqi,11px)/1.5 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Titles have an explicit text budget; navigation keeps its own uncompressed space. */
+:root[data-ui-style=spatial] .spatial-workspace-heading>div:first-child{min-width:0;max-width:min(55vw,700px)}
+:root[data-ui-style=spatial] .spatial-workspace-heading>div:first-child>p{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-ui-style=spatial] .spatial-view-actions{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+:root[data-ui-style=spatial] .spatial-view-actions button{white-space:nowrap;min-width:0}
+:root[data-ui-style=spatial] .book-tabs .title-actions{gap:6px;min-width:0}
+:root[data-ui-style=spatial] .book-tabs .labeled-title-action{white-space:nowrap;flex-shrink:0}
+
+/* Home is a real guarded location, with no hidden editor or archive under the dashboard. */
+:root[data-ui-style=spatial] .narrative-terminal.redesigned-studio .manuscript-title-row input{height:calc(1.5em + 10px);box-sizing:border-box;text-overflow:ellipsis}
+:root[data-ui-style=spatial] .narrative-terminal.redesigned-studio .manuscript-title-row input:focus{text-overflow:clip}
+@media(max-width:1099px),(max-height:679px){
+  :root[data-ui-style=spatial] .narrative-terminal.redesigned-studio .manuscript-title-row{padding:12px 24px;gap:12px}
+  :root[data-ui-style=spatial] .narrative-terminal.redesigned-studio .manuscript-title-row input{font-size:22px}
+}
+
+.app-frame .studio:not(.windowed-workspace)[data-page=book-home]{display:block!important;position:relative;overflow:hidden;padding:0!important}
+.app-frame .studio:not(.windowed-workspace)[data-page=book-home]>.workbench{position:relative!important;inset:auto!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;min-width:0;min-height:0;margin:0!important;padding:0!important;overflow:hidden!important;background:none;border:0;box-shadow:none;border-radius:0}
+.app-frame .studio:not(.windowed-workspace)[data-page=book-home]>.assistant-resizer{display:none}
+.app-frame .studio:not(.windowed-workspace)[data-page=book-home]:not(.assistant-collapsed)>.workbench{width:calc(100% - clamp(280px,var(--assistant-width,320px),360px))!important}
+:root[data-ui-style=spatial] .app-frame .studio:not(.windowed-workspace)[data-page=book-home]>.assistant-panel{position:absolute;inset:0 0 0 auto;width:clamp(280px,var(--assistant-width,320px),360px);height:100%;margin:0}
+
+@media(max-width:1100px){
+  :root[data-ui-style=spatial] .spatial-workspace-heading>div:first-child{max-width:50vw}
+  :root[data-ui-style=spatial] .book-tabs [data-testid=open-quick-chapter]>span{display:none}
+}

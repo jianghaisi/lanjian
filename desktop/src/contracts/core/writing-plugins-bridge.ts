@@ -37,6 +37,11 @@ export function createWritingPluginsBridge(invokeValidated: <T>(channel: string,
     uninstall: input => invokeValidated('writing-plugins:uninstall', plain(input)),
     previewComposition: input => invokeValidated('writing-plugins:preview-composition', plain(input)),
     previewLibraryComposition: input => invokeValidated('writing-plugins:preview-library-composition', plain(input)),
-    applyComposition: token => invokeValidated('writing-plugins:apply-composition', token)
+    applyComposition: token => invokeValidated('writing-plugins:apply-composition', token),
+    discoverCatalog: withBook => invokeValidated('writing-plugins:discover-catalog', withBook),
+    getRegistryFeeds: () => invokeValidated('writing-plugins:registry-feeds-get'),
+    saveRegistryFeeds: feeds => invokeValidated('writing-plugins:registry-feeds-save', plain(feeds)),
+    refreshRegistryFeeds: () => invokeValidated('writing-plugins:registry-feeds-refresh'),
+    previewUrlInstall: input => invokeValidated('writing-plugins:preview-url-install', plain(input))
   }
 }

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "targetWords": 15000,
+  "genreText": "悬疑",
+  "audienceScale": "悬疑推理与海港群像读者",
+  "defaultPov": "第三人称限知（贴近林栖迟视角）",
+  "writingStyle": "海港潮湿冷峻质感，线索前后呼应，人物对话简练有潜台词",
+  "chapterTargetWords": 2500,
+  "autosaveEnabled": true,
+  "autosaveDelayMs": 1500,
+  "autosaveMergeWindowMs": 300000,
+  "extensions": {
+    "genre": "悬疑",
+    "subgenre": "奇诡悬疑",
+    "coreIdea": "一封迟到七年、盖着早已停航的“白鸥号”潮汐邮戳的旧信寄到雾港邮政所，代班档案员林栖迟与海事修复师沈知微循着退潮石阶与半枚铜钥匙，揭开百年白礁灯塔在秋分大雾夜停转十七分钟的真相。",
+    "plannedVolumes": 2,
+    "chaptersPerVolume": 3,
+    "targetWordsPerChapter": 2500,
+    "targetWords": 15000,
+    "audienceScale": "悬疑推理与海港群像读者",
+    "defaultPov": "第三人称限知（贴近林栖迟视角）",
+    "narrativeDistance": "近景感官细节与克制心理描写结合",
+    "writingStyle": "海港潮湿冷峻质感，线索前后呼应，人物对话简练有潜台词",
+    "proseExpansionMode": "balanced",
+    "reviewStrictness": "balanced",
+    "chapterGenerationMode": "reviewed",
+    "autosaveEnabled": true,
+    "autosaveDelayMs": 1500,
+    "autosaveMergeWindowMs": 300000,
+    "foundation": {
+      "creationPath": "materials",
+      "worldView": "# 雾港与白礁水道\n\n雾港位于东海北纬三十二度的半封闭海湾，外海被一列灰白色暗礁环抱。每逢白露至霜降，暖湿海风撞上沿岸冷流，海雾能在港内连绵数日不散。\n\n## 核心地理与旧规\n- **白礁灯塔**：建于清末光绪年间的八角花岗岩灯塔，矗立在外海水道咽喉，采用老式水银浮槽菲涅尔旋转透镜，每十二秒闪白光一次。\n- **潮汐石阶与旧邮政所**：港内老街依山面海，旧邮政所后墙直通退潮栈道；只有在每月朔望大退潮的两个时辰里，通往老航标局水下缆井的十七级石阶才会露出水面。\n- **七年前的秋分雾夜**：七年前九月二十三日夜，“白鸥号”交通邮船在进港途中失联，船上随行的见习航标员林砚舟与一袋封有航标局火漆的急件下落不明；当晚白礁灯塔曾异常熄灯停转十七分钟。",
+      "useRealms": false,
+      "useSystem": false,
+      "characters": [
+        {
+          "id": "char-lin-qichi",
+          "name": "林栖迟",
+          "introduction": "26岁，雾港旧邮政所代班档案员。沉静细致，擅长辨认受潮纸张纤维、旧邮戳油墨与海图折痕。七年前兄长林砚舟随“白鸥号”失踪后留在雾港整理死信档案，始终不信兄长死于寻常触礁。"
+        },
+        {
+          "id": "char-shen-zhiwei",
+          "name": "沈知微",
+          "introduction": "25岁，海事博物志特聘器物修复师。行事果决克制，精通近代钟表齿轮与菲涅尔灯器机械结构，受命在老航标局仓库拆迁前清点封存遗物。"
+        },
+        {
+          "id": "char-zhou-shouren",
+          "name": "周守仁（周伯）",
+          "introduction": "68岁，白礁灯塔退休守塔人。右耳因早年雾炮走火微聋，独居灯塔脚下的石屋四十年，话少而守旧规，一直替某人保管着秋分夜的值班副簿。"
+        }
+      ]
+    }
+  }
+}

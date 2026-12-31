@@ -29,11 +29,27 @@ test('a complete multi-character candidate is corrected once without replacing e
   assert.match(f.calls[2], /完整旧候选/)
 })
 
+test('clear references are accepted without rewriting the outline', async () => {
+  const candidate = { storyContent: '程见微打开活动室。她把自己的手机放在桌上，随后开始整理拍摄器材。' }
+  const f = run([candidate, { issues: [] }])
+  assert.deepEqual(await f.result, candidate)
+  assert.equal(f.calls.length, 2)
+  assert.match(f.calls[1], /清晰的他、她、自己、昵称不是问题/)
+})
+
+test('a corrected name finding cannot block a second review using its vanished quote', async () => {
+  const old = { storyContent: '程见微和姜听澜停下，她拿过手机。' }
+  const corrected = { storyContent: '程见微和姜听澜停下，姜听澜拿过手机。' }
+  const f = run([old, finding('她拿过手机'), corrected, finding('她拿过手机')])
+  assert.deepEqual(await f.result, corrected)
+  assert.equal(f.calls.length, 4)
+})
+
 test('ambiguous actors stop before repair and retain the actual source and failed candidate', async () => {
   const candidate = { storyContent: '程见微和姜听澜停下，她拿过手机。' }
   const f = run([candidate, finding('她拿过手机', true)])
   await assert.rejects(f.result, error => error instanceof StructuredResponseFailure
-    && error.originalContent === JSON.stringify(candidate) && error.lastContent.includes('full-names-v1')
+    && error.originalContent === JSON.stringify(candidate) && error.lastContent.includes('clear-references-v2')
     && error.lastContent.includes('指代不能确定'))
   assert.equal(f.calls.length, 2)
 })
@@ -49,11 +65,11 @@ test('name review checks a character list and a reconstructed outline, including
 })
 
 test('ordinary words, fixed titles, an incomplete roster and unnamed extras survive unchanged', async () => {
-  const candidate = { title: '《我的邻居都是发明家》', content: '周子昂在他乡买了吉他，店员请其他成员搬箱子。',
+  const candidate = { title: '《我家美少女都是怪物》', content: '周子昂在他乡买了吉他，店员请其他成员搬箱子。',
     characters: ['周子昂', '店员'], id: '她-id', quote: '她曾说过' }
   const f = run([candidate, { issues: [] }], parent)
   assert.deepEqual(await f.result, candidate)
-  for (const quote of ['其他', '吉他', '他乡', '《我的邻居都是发明家》', '她-id', '她曾说过']) {
+  for (const quote of ['其他', '吉他', '他乡', '《我家美少女都是怪物》', '她-id', '她曾说过']) {
     const falseFinding = run([candidate, finding(quote)])
     await assert.rejects(falseFinding.result, error => error instanceof StructuredResponseFailure
       && error.originalContent === JSON.stringify(candidate), 'invalid name evidence must not cause a story rewrite')
@@ -63,7 +79,7 @@ test('ordinary words, fixed titles, an incomplete roster and unnamed extras surv
 
 test('pure execution extraction cannot silently request renaming the source story', async () => {
   const f = run([{ beats: ['她走到门口'] }, finding('她走到门口')], parent, false)
-  await assert.rejects(f.result, /证据与候选或父级不符/)
+  await assert.rejects(f.result, /不允许提出 character-name 改名问题/)
   assert.equal(f.calls.length, 2)
 })
 
@@ -85,7 +101,7 @@ test('blueprint story fields and character roles participate in the same bounded
 })
 
 test('same names in different books retain their own source instead of sharing a name cache', async () => {
-  for (const source of ['周文衡在现代高中，看见私人怪物视觉。', '周文衡从四岁开始成长，按本书境界提升。']) {
+  for (const source of ['李远明在现代高中，看见私人怪物视觉。', '李远明从四岁开始成长，按本书境界提升。']) {
     const candidate = { content: source }
     const f = run([candidate, { issues: [] }], source)
     assert.deepEqual(await f.result, candidate)

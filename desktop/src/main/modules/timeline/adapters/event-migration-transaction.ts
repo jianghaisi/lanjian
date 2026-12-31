@@ -4,7 +4,7 @@ import type { WorkspaceCanonicalEventRecord, WorkspaceEventReadPort, WorkspaceMa
 import type { ClaimedEventMigrationReview } from '../domain/event-migration-commit'
 import { prepareEventMigrationPayloads } from '../domain/event-migration-payloads'
 import { eventMigrationDisplayOrder } from '../domain/event-migration-decisions'
-import { assertStoryIdentifier } from '../domain/story-event-version'
+import { assertStoryIdentifier, storyEventNamedContent } from '../domain/story-event-version'
 import { CanonicalEventVersions } from './canonical-event-versions'
 import { encodeEventMigrationReceiptEvidence, eventReceiptHash, timestamp } from './event-migration-receipt-evidence'
 import { readEventMigrationReceipt } from './event-migration-receipt-reader'
@@ -62,7 +62,7 @@ export function writeReviewedEventMigration(database: DatabaseSync, read: Worksp
     if (row.kind === 'direct') {
       const eventId = owners.id()
       assertStoryIdentifier(eventId)
-      owners.insertEvent({ ...row.payload.content, id: eventId, status: row.payload.status, createdAt: committedAt,
+      owners.insertEvent({ ...storyEventNamedContent(row.payload.content), id: eventId, status: row.payload.status, createdAt: committedAt,
         ...(row.payload.status === 'approved' ? { approvedAt: committedAt } : {}) })
       const version = versions.append(eventId, null, row.payload, committedAt)
       targets.set(row.rowIndex, { eventId, versionId: version.id })

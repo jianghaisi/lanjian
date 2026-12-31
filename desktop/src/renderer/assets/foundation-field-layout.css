@@ -1,0 +1,186 @@
+/* 设定页的长文本直接按内容展开；总述与固定模板使用同一种纸面输入样式。 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) > .archive-page-heading {
+  min-height: 74px;
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line-strong);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) .inline-preference {
+  font: 400 14px/1.6 var(--sans);
+  letter-spacing: 0;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) :is(.power-system-overview label, .system-template-editor) {
+  font: 600 14px/1.6 var(--sans);
+  letter-spacing: 0;
+}
+/* 与“作品定义”卡片同一套标题和边缘：标题左侧主题竖条、内容分隔线、底部色边。 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) :is(.power-system-overview, .system-template-workbench) {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-height: 0;
+  padding: 20px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--studio-paper-material, var(--surface-raised));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--jade) 42%, transparent), var(--studio-shadow-soft, none);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) .power-system-overview::before,
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-workbench::before {
+  display: block;
+  margin: 0 0 12px;
+  padding-inline-start: .75rem;
+  border-inline-start: 3px solid var(--jade);
+  color: var(--ink);
+  font: 600 16px/1.5 var(--sans);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .structured-editor[data-testid="realm-config-page"] .power-system-overview::before {
+  content: '力量体系总述';
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .power-system-overview::before {
+  content: '金手指 / 特殊优势总述';
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-workbench::before {
+  content: '系统界面固定模板';
+  flex: 0 0 100%;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) .power-system-overview > label,
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-editor {
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  font-size: 0;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] {
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  container-type: inline-size;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-workbench {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 20px;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] :is(.system-template-editor, .system-template-preview) {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  min-width: 0;
+  align-self: stretch;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-editor {
+  position: relative;
+  min-height: 0;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-editor > small {
+  position: absolute;
+  inset: 12px 0 auto auto;
+  margin: 0;
+  color: var(--muted);
+  font: 400 12px/1.6 var(--sans);
+  letter-spacing: 0;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-editor::before,
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-preview > header {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  min-height: 22px;
+  padding: 0 0 12px;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 600 14px/1.6 var(--sans);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-editor::before {
+  content: '模板编辑';
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-preview {
+  min-height: 0;
+  padding: 12px 0 0 20px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-preview > header span {
+  font: 600 14px/1.6 var(--sans);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-preview > header small {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: 400 12px/1.6 var(--sans);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] :is(.system-template-preview pre, .system-template-editor textarea) {
+  flex: 1 1 auto;
+  min-height: 44px !important;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px/1.8 var(--sans);
+}
+/* 两栏采用同一标题行与内容行，输入框、预览框的四边随之同时对齐。 */
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] :is(.system-template-editor, .system-template-preview) {
+  display: grid;
+  grid-template-rows: 46px minmax(44px, 1fr);
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] :is(.system-template-editor::before, .system-template-preview > header) {
+  grid-row: 1;
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] :is(.system-template-editor textarea, .system-template-preview pre) {
+  grid-row: 2;
+  align-self: stretch;
+}
+@container (max-width: 660px) {
+  :is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) .system-config-editor[data-testid="system-ui-config-page"] .system-template-preview {
+    flex-basis: 100%;
+    padding: 20px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+:is(.vsc-workbench-shell, .narrative-terminal.redesigned-studio.archive-workspace) :is(.structured-editor[data-testid="realm-config-page"], .system-config-editor[data-testid="system-ui-config-page"]) :is(.power-system-overview textarea, .system-template-editor textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto !important;
+  min-height: 44px !important;
+  max-height: none !important;
+  field-sizing: content;
+  overflow-y: hidden;
+  resize: none;
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px/1.8 var(--sans);
+}
+
+/* 聚焦框沿控件自身边缘显示；搜索框由外层统一负责高亮。 */
+:focus-visible {
+  outline-offset: -2px !important;
+}
+:is(.idea-search, .chronicle-plans-search, .inspiration-search label, .map-search, .planning-search, .material-search, .chapter-tree-search, .chapter-explorer-search, .atlas-search, .store-search, .model-catalog-search, .settings-search, .assistant-history-search, .assistant-conversation-search, .reference-search, .materials-search, .search-input) :is(input, textarea):focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 搜索便签突出整只控件；联网采风的关键词则突出输入框本身。 */
+.idea-search:focus-within {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+.research-compose > label > input:focus {
+  outline: 2px solid var(--jade) !important;
+  outline-offset: -2px;
+}

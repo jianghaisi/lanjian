@@ -64,30 +64,7 @@ export function runResearchLedgerPassedScenario({ window }: { window: BrowserWin
             editableNotes.dispatchEvent(new Event('input', { bubbles: true }))
             Array.from(detail.querySelectorAll('button')).find((item) => item.textContent?.includes('保存修改'))?.click()
             await wait(320)
-            Array.from(detail.querySelectorAll('button')).find((item) => item.textContent?.includes('提炼为事件候选'))?.click()
-            await wait(120)
-            const candidate = document.querySelector('.event-candidate-form')
-            const eventInputs = candidate?.querySelectorAll('.event-fields input')
-            const eventTextareas = candidate?.querySelectorAll('.event-fields textarea')
-            if (!candidate || !eventInputs || eventInputs.length < 3 || !eventTextareas || eventTextareas.length < 2) return { ok: false, step: 'event-form' }
-            ;['成名前夜', '落魄歌手、平行世界的自己', '旧录音棚'].forEach((value, index) => {
-              eventInputs[index].value = value
-              eventInputs[index].dispatchEvent(new Event('input', { bubbles: true }))
-            })
-            eventTextareas[0].value = '两人在停电时透过旧录音设备短暂对话。'
-            eventTextareas[0].dispatchEvent(new Event('input', { bubbles: true }))
-            eventTextareas[1].value = '落魄歌手决定重新登台。'
-            eventTextareas[1].dispatchEvent(new Event('input', { bubbles: true }))
-            await wait(80)
-            Array.from(candidate.querySelectorAll('button')).find((item) => item.textContent?.includes('保存为候选事件'))?.click()
-            await wait(450)
-            const event = Array.from(document.querySelectorAll('.candidate-events article')).find((item) => item.textContent?.includes('旧录音设备'))
-            const approve = event?.querySelector('button')
-            if (!event || !approve) return { ok: false, step: 'event-candidate' }
-            approve.click()
-            await wait(450)
-            const approved = Array.from(document.querySelectorAll('.candidate-events article.approved')).some((item) => item.textContent?.includes('已确认'))
-            if (!approved) return { ok: false, step: 'event-approval' }
+            // 素材只作总纲/卷纲参考，不再从资料提炼事件；这里只验证资料编辑可持久化。
             document.querySelector('[data-testid="material-tab-manual"]')?.click()
             await wait(80)
             const reopened = Array.from(document.querySelectorAll('.material-source-list button')).find((item) => item.textContent?.includes('烟测人物资料'))

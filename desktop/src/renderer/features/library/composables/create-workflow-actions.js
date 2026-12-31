@@ -102,7 +102,6 @@ export function createLibraryWorkflowActions(ports) {
         chapterPlacements: [],
         eventChapterPlacements: []
       }
-      ports.planningSkeletonStatus.value = { exists: false, stale: true, chapterCount: 0, volumeCount: 0 }
       ports.planningDetailStatuses.value = []
       return
     }
@@ -118,7 +117,7 @@ export function createLibraryWorkflowActions(ports) {
           id: 'materials',
           label: '素材',
           target: 'research',
-          complete: Boolean(ports.foundation.value.sourceNotes?.trim() || ports.sourceCards.value.length)
+          complete: Boolean(ports.sourceCards.value.length)
         },
         {
           id: 'foundation',
@@ -185,17 +184,13 @@ export function createLibraryWorkflowActions(ports) {
         chapterPlacements: [],
         eventChapterPlacements: []
       }
-      ports.planningSkeletonStatus.value = { exists: false, stale: true, chapterCount: 0, volumeCount: 0 }
       ports.planningDetailStatuses.value = []
       return
     }
     if (ports.characterStateIssue.value) {
-      const [workflow, planning, skeleton, details] = await Promise.all([
+      const [workflow, planning, details] = await Promise.all([
         ports.desktop.workspace.getWorkflowStatus(requestedChapterId || undefined),
         ports.desktop.outlines.planningStatus(requestedChapterId || undefined),
-        ports.planningDraft.value
-          ? ports.desktop.planning.chapterSkeletonStatus(ports.planningDraft.value.id)
-          : Promise.resolve({ exists: false, stale: false, chapterCount: 0, volumeCount: 0 }),
         ports.planningDraft.value
           ? ports.desktop.planning.chapterDetailStatuses(ports.planningDraft.value.id)
           : Promise.resolve([])
@@ -217,15 +212,11 @@ export function createLibraryWorkflowActions(ports) {
       ports.contextFactPack.value = null
       ports.factBatches.value = []
       ports.contextFactPackKey = ''
-      ports.planningSkeletonStatus.value = skeleton
       ports.planningDetailStatuses.value = details
       return
     }
-    const [projection, skeleton, details, chapterFactBatches, chapterFactTasks] = await Promise.all([
+    const [projection, details, chapterFactBatches, chapterFactTasks] = await Promise.all([
       ports.desktop.workspace.getChapterProjection(requestedChapterId || undefined),
-      ports.planningDraft.value
-        ? ports.desktop.planning.chapterSkeletonStatus(ports.planningDraft.value.id)
-        : Promise.resolve({ exists: false, stale: false, chapterCount: 0, volumeCount: 0 }),
       ports.planningDraft.value
         ? ports.desktop.planning.chapterDetailStatuses(ports.planningDraft.value.id)
         : Promise.resolve([]),
@@ -259,7 +250,6 @@ export function createLibraryWorkflowActions(ports) {
       ports.factExtractionRetryId.value = recoverableFactTask?.id || ''
       ports.factExtractionRawResult.value = recoverableFactTask?.rawResult || ''
     }
-    ports.planningSkeletonStatus.value = skeleton
     ports.planningDetailStatuses.value = details
     const nextFactPackKey = JSON.stringify([
       ports.current.value.path,
@@ -279,15 +269,20 @@ export function createLibraryWorkflowActions(ports) {
       !ports.characterStateIssue.value &&
       nextFactPackKey !== ports.contextFactPackKey
     ) {
-      const factPack = await ports.desktop.workspace.getContextFactPack(requestedChapterId)
-      if (
-        ports.workspaceRequests.isCurrent(request, ports.current.value) &&
-        refreshGeneration === ports.workspaceRefreshGeneration &&
-        ports.selectedId.value === requestedChapterId && unchangedManuscript()
-      ) {
-        ports.contextFactPack.value = factPack
-        ports.contextFactPackKey = nextFactPackKey
-      }
+      void ports.desktop.workspace
+        .getContextFactPack(requestedChapterId)
+        .then((factPack) => {
+          if (
+            ports.workspaceRequests.isCurrent(request, ports.current.value) &&
+            refreshGeneration === ports.workspaceRefreshGeneration &&
+            ports.selectedId.value === requestedChapterId &&
+            unchangedManuscript()
+          ) {
+            ports.contextFactPack.value = factPack
+            ports.contextFactPackKey = nextFactPackKey
+          }
+        })
+        .catch(() => undefined)
     }
   }
 

@@ -12,6 +12,7 @@ function workflow(readyForProse: boolean, missingForProse: string[] = []): Workf
     creationPath: 'materials', completed: readyForProse ? 6 : 4, total: 6,
     currentStep: readyForProse ? null : 'chapterPlan',
     steps: [{ id: 'foundation', label: '设定', state: 'complete', detail: '世界边界与启用的体系已具备', missing: [], target: 'world' }],
+    readyForOutline: true, missingForOutline: [],
     readyForChapterOutline: true,
     readyForProse, missingForChapterOutline: [], missingForProse
   }
@@ -22,7 +23,7 @@ function planning(): OutlinePlanningStatus {
     totalRevision: 3, totalOutlineExists: true, externalChangeDetected: false,
     totalReview: { scope: 'total', status: 'clear', issues: [], metrics: { characterCount: 500, sectionCount: 5, causalCueCount: 4, eventCount: 1, chapterCount: 1 }, fingerprint },
     totalApproval: { scope: 'total', status: 'confirmed', canConfirm: false, reason: '本版正式确认', fingerprint, confirmedAt: '2026-08-27T00:00:00.000Z' },
-    assignedEventIds: ['event-1'], unplacedEventIds: [], volumes: [], chapterPlacements: [],
+    assignedEventIds: ['event-1'], unplacedEventIds: [], volumes: [], chapterPlacements: [], deletedVolumes: [], deletedPlannedChapters: [],
     eventChapterPlacements: [{ eventId: 'event-1', chapterId: 7 }],
     chapter: {
       chapterId: 7, hasContent: true, basedOnTotalRevision: 3, stale: false, reason: 'current',

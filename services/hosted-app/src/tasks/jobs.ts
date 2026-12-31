@@ -201,7 +201,7 @@ export class HostedJobs {
         let result: unknown
         if (job.kind === 'foundation') result = await services.foundation.generate()
         else if (job.kind === 'planning') result = await services.packages.save(await services.planning.generate(r.root, controller.signal))
-        else if (job.kind === 'skeleton') result = await services.skeletons.generate(String(job.request.proposalId), controller.signal)
+        else if (job.kind === 'skeleton') fail('invalid-request')
         else result = await services.details.generate(String(job.request.proposalId), Number(job.request.volume), controller.signal)
         controller.signal.throwIfAborted()
         this.db.run('UPDATE jobs SET result_json=?,updated_at=? WHERE id=?', JSON.stringify(result), this.db.now(), job.id)

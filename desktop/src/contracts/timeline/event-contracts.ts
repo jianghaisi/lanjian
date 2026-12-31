@@ -6,10 +6,21 @@ export type EventMirrorFeedbackDto =
   | { status: 'conflict'; issue: 'external-change' }
   | { status: 'failed'; issue: 'storage-error' }
 
+/** 事件的本书对象身份：一律是实体稳定 ID；地点允许为空（null = 本次事件没有地点）。 */
+export type EventSubjectIdsDto = {
+  characters: string[]
+  location: string | null
+  items: string[]
+  organizations: string[]
+}
+
 export type EventContentDto = {
   time: string
-  characters: string[]
-  location: string
+  /** 历史姓名身份；与 `subjectIds` 互斥。新版本只写稳定 ID。 */
+  characters?: string[]
+  location?: string
+  /** 稳定 ID 身份：人物、地点、物品、组织都按档案 ID 引用（PRD R8）。 */
+  subjectIds?: EventSubjectIdsDto
   event: string
   result?: string
   evidenceRefs: Array<{ sourceId: string; excerpt: string }>
@@ -240,7 +251,6 @@ export type DesktopEventsApi = import('./prose-event-settlement-contracts').Sett
   generateModelCandidates(input: EventModelCandidateGenerationInput): Promise<EventModelCandidateBatchDto>
   previewModelCandidate(input: EventModelCandidatePreviewInput): Promise<EventOperationPreviewDto>
   commitOperation(token: string): Promise<EventOperationCommitDto>
-  cancelOperation(): Promise<boolean>
   operationReceipt(operationId: string): Promise<EventOperationReceiptDto | null>
 }
 
@@ -521,21 +531,43 @@ export const eventIpcValueDecoders: Readonly<Record<string, (value: unknown) => 
   'events:model-candidates-generate': decodeEventModelCandidateBatch,
   'events:model-candidate-preview': decodeEventOperationPreview,
   'events:operation-commit': decodeEventOperationCommit,
-  'events:operation-cancel': boolean,
   'events:operation-receipt': (value: unknown) => value === null ? null : decodeEventOperationReceipt(value)
 })
 
+/**
+ * 事件内容：身份只认一套——显式 `subjectIds`（稳定 ID）或历史姓名文本，二者不得同时出现。
+ * 新版本走 ID 身份，因此姓名不是必填，而 `subjectIds` 里四类对象 ID 都会被逐个校验。
+ */
 function eventContent(value: unknown): EventContentDto {
-  const result = object(value, ['time', 'characters', 'location', 'event', 'evidenceRefs', 'confidence'], ['title', 'rawCharacters', 'result'])
+  const result = object(value, ['time', 'event', 'evidenceRefs', 'confidence'],
+    ['title', 'rawCharacters', 'result', 'characters', 'location', 'subjectIds'])
+  const hasSubjectIds = Object.hasOwn(result, 'subjectIds')
+  const hasNames = Object.hasOwn(result, 'characters') || Object.hasOwn(result, 'location')
+  // 两套身份同时出现会让「谁是谁」变得不可判定，直接在边界拒绝。
+  if (hasSubjectIds === hasNames) invalid()
   const output: EventContentDto = {
     time: boundedText(result.time, 500, false),
-    characters: array(result.characters, item => boundedText(item, 200, false), 100, 1),
-    location: boundedText(result.location, 500, false), event: boundedText(result.event, 20_000, false),
+    event: boundedText(result.event, 20_000, false),
     evidenceRefs: array(result.evidenceRefs, evidence => {
       const item = object(evidence, ['sourceId', 'excerpt'])
       return { sourceId: identifier(item.sourceId), excerpt: boundedText(item.excerpt, 2_000, false) }
     }, 100),
     confidence: finite(result.confidence, 0, 1)
+  }
+  if (hasSubjectIds) {
+    const ids = object(result.subjectIds, ['characters', 'location', 'items', 'organizations'])
+    output.subjectIds = {
+      characters: array(ids.characters, identifier, 100, 1),
+      location: ids.location === null ? null : identifier(ids.location),
+      items: array(ids.items, identifier, 100),
+      organizations: array(ids.organizations, identifier, 100)
+    }
+    const all = [...output.subjectIds.characters, ...output.subjectIds.items, ...output.subjectIds.organizations,
+      ...(output.subjectIds.location ? [output.subjectIds.location] : [])]
+    if (new Set(all).size !== all.length) invalid()
+  } else {
+    output.characters = array(result.characters, item => boundedText(item, 200, false), 100, 1)
+    output.location = boundedText(result.location, 500, false)
   }
   if (Object.hasOwn(result, 'title')) output.title = boundedText(result.title, 200, true)
   if (Object.hasOwn(result, 'rawCharacters')) output.rawCharacters = boundedText(result.rawCharacters, 20_000, true)

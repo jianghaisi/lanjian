@@ -213,6 +213,8 @@ export type WorkflowStatus = {
   total: number
   currentStep: WorkflowStepId | null
   steps: WorkflowStep[]
+  readyForOutline: boolean
+  missingForOutline: string[]
   readyForChapterOutline: boolean
   readyForProse: boolean
   missingForChapterOutline: string[]
@@ -274,3 +276,30 @@ export type WorkspaceBootstrapIssue = WorkspaceBootstrapIssueBase &
     | { id: 'chapterOrderUnreadable'; area: 'chapterOrder'; recovery: 'manualReview' }
     | { id: 'modelSettingsUnreadable'; area: 'aiSettings'; recovery: 'manualReview' }
   )
+
+export type MirrorLayoutMigrationItemDto = {
+  kind: 'body' | 'outline'
+  sourceId: string
+  identityKey: string
+  title: string
+  fromRelativePath: string
+  toRelativePath: string
+  status: 'already-migrated' | 'ready' | 'missing-recreate' | 'external-conflict' | 'target-collision'
+  contentHash: string
+}
+
+export type MirrorLayoutMigrationPreviewDto = {
+  workItemId: string
+  required: boolean
+  canMigrate: boolean
+  previewDigest: string
+  items: MirrorLayoutMigrationItemDto[]
+  conflicts: MirrorLayoutMigrationItemDto[]
+}
+
+export type MirrorLayoutMigrationResultDto = {
+  migrated: boolean
+  backupRelativeDirectory: string | null
+  relocatedCount: number
+  preview: MirrorLayoutMigrationPreviewDto
+}

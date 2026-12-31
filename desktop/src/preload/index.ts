@@ -1,16 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { exposeDesktopPetBridge } from './desktop-pet-bridge'
-import { createCompanionVoiceBridge } from './companion-voice-bridge'
-import { exposeCompanionSettingsBridge } from './companion-settings-bridge'
-import { exposeCompanionAsrBridge } from './companion-asr-bridge'
-import { exposeCompanionCareBridge } from './companion-care-bridge'
 import { createDesktopApi } from '../contracts/core/create-desktop-api'
 import { unwrapValidatedIpcResponse } from '../contracts/core/ipc-response'
-
-exposeDesktopPetBridge(true)
-exposeCompanionSettingsBridge(true)
-exposeCompanionAsrBridge()
-exposeCompanionCareBridge()
 
 const invokeValidated = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
   const response: unknown = await ipcRenderer.invoke(channel, ...args)
@@ -40,6 +30,26 @@ const desktopApi = createDesktopApi(invokeValidated, {
       ipcRenderer.on('app:before-close', callback)
       return () => ipcRenderer.removeListener('app:before-close', callback)
     },
+    onWindowActivity: (listener) => {
+      const callback = (_event: Electron.IpcRendererEvent, active: unknown) => {
+        if (typeof active === 'boolean') listener(active)
+      }
+      ipcRenderer.on('app:window-activity', callback)
+      return () => ipcRenderer.removeListener('app:window-activity', callback)
+    },
+    ...(process.platform === 'win32' ? { windowControls: {
+      minimize: () => ipcRenderer.send('app:window-control', 'minimize'),
+      toggleMaximize: () => ipcRenderer.send('app:window-control', 'toggle-maximize'),
+      close: () => ipcRenderer.send('app:window-control', 'close'),
+      onMaximized: (listener: (maximized: boolean) => void) => {
+        const callback = (_event: Electron.IpcRendererEvent, maximized: unknown) => {
+          if (typeof maximized === 'boolean') listener(maximized)
+        }
+        ipcRenderer.on('app:window-maximized', callback)
+        ipcRenderer.send('app:window-state-request')
+        return () => ipcRenderer.removeListener('app:window-maximized', callback)
+      }
+    } } : {}),
     readyToClose: (success) => ipcRenderer.send('app:close-ready', success),
     showSelectionAiMenu: () => ipcRenderer.send('app:show-selection-ai-menu'),
     onSelectionAiAction: (listener) => {
@@ -49,9 +59,40 @@ const desktopApi = createDesktopApi(invokeValidated, {
       }
       ipcRenderer.on('app:selection-ai-action', callback)
       return () => ipcRenderer.removeListener('app:selection-ai-action', callback)
+    },
+    toolBusEvents: {
+      onUiRequest: (listener) => {
+        const callback = (_event: Electron.IpcRendererEvent, envelope: unknown) => {
+          if (envelope && typeof envelope === 'object' && !Array.isArray(envelope)) {
+            listener(envelope as import('../contracts/mcp/tool-bus-contracts').WorkbenchUiToolRequestEnvelope)
+          }
+        }
+        ipcRenderer.on('tool-bus:ui-request', callback)
+        return () => ipcRenderer.removeListener('tool-bus:ui-request', callback)
+      },
+      respondUiRequest: (response) => {
+        ipcRenderer.send('tool-bus:ui-response', JSON.parse(JSON.stringify(response)))
+      },
+      onWorkspaceMutated: (listener) => {
+        const callback = (_event: Electron.IpcRendererEvent, info: unknown) => {
+          if (info && typeof info === 'object' && typeof (info as { tool?: unknown }).tool === 'string') {
+            listener({ tool: String((info as { tool: string }).tool) })
+          }
+        }
+        ipcRenderer.on('tool-bus:workspace-mutated', callback)
+        return () => ipcRenderer.removeListener('tool-bus:workspace-mutated', callback)
+      },
+      onConfirmationsChanged: (listener) => {
+        const callback = (_event: Electron.IpcRendererEvent, items: unknown) => {
+          if (Array.isArray(items)) {
+            listener(items as import('../contracts/mcp/tool-bus-contracts').LanjianToolPendingConfirmation[])
+          }
+        }
+        ipcRenderer.on('tool-bus:confirmations-changed', callback)
+        return () => ipcRenderer.removeListener('tool-bus:confirmations-changed', callback)
+      }
     }
-  },
-  companionVoice: createCompanionVoiceBridge()
+  }
 })
 
 contextBridge.exposeInMainWorld('novelDesktop', desktopApi)

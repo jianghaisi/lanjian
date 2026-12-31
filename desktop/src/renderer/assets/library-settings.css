@@ -64,12 +64,23 @@ dialog.local-appearance-dialog.library-preferences-dialog[open]::backdrop {
   background: var(--surface);
   font: .875rem/1.6 var(--sans);
 }
-.library-settings-content :is(.theme-settings, .library-appearance-settings) {
+/* 外观子卡片在弹窗里也保留边框与内边距，标题操作位于卡片内部。 */
+.library-settings-content .appearance-visual>.appearance-block {
+  box-sizing:border-box;min-inline-size:0;margin:0 0 16px;padding:24px;
+  border:1px solid var(--line);border-radius:12px;
+  background:var(--studio-paper-material,var(--surface-raised));box-shadow:var(--studio-shadow-soft);
+}
+@container library-settings (max-width: 42rem) {
+  .library-settings-content .appearance-visual>.appearance-block { padding:16px; }
+  .library-settings-content .appearance-segmented { grid-template-columns:minmax(0,1fr); }
+  .library-settings-content .appearance-reading-controls { grid-template-columns:minmax(0,1fr); }
+}
+.library-settings-content :is(.theme-settings) {
   margin: 0;
   padding: 0;
   border: 0;
 }
-.library-settings-content :is(.library-appearance-settings, .pet-settings, .microphone-settings, .companion-voice-settings, .dialogue-settings, .loader-preferences, .library-settings-links) {
+.library-settings-content :is(.pet-settings, .microphone-settings, .companion-voice-settings, .dialogue-settings, .loader-preferences, .library-settings-links) {
   margin-block: 1.75rem 0;
   padding-block: 1.5rem 0;
   border-block-start: 1px solid var(--line);
@@ -82,7 +93,7 @@ dialog.local-appearance-dialog.library-preferences-dialog[open]::backdrop {
   font: 600 1rem/1.4 var(--sans);
   letter-spacing: normal;
 }
-.library-settings-content :is(.theme-settings, .library-appearance-settings, .companion-voice-settings) > header {
+.library-settings-content :is(.theme-settings, .companion-voice-settings) > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -130,7 +141,7 @@ dialog.local-appearance-dialog.library-preferences-dialog[open]::backdrop {
 }
 .library-settings-content :is(.pet-settings, .microphone-settings, .companion-voice-settings, .dialogue-settings) :is(button, select) {
   min-block-size: 2.375rem;
-  padding: .45rem .75rem;
+  padding: 0.375rem .75rem;
   border: 1px solid var(--line);
   border-radius: 2px;
   color: var(--ink);

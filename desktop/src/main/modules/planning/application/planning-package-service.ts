@@ -1,15 +1,12 @@
 import { mkdir, readFile, rename, unlink } from 'node:fs/promises'
-import { createHash, randomUUID } from 'node:crypto'
-import { assertChapterEventAdoption, chapterEventOutputItems, type ChapterEventAdoption, type ChapterEventInput, type ChapterEventOutput } from '../domain/chapter-event-adoption'
+import { createHash } from 'node:crypto'
 import type { ChapterStoryConstraints } from '../../../../contracts/planning/chapter-story-contract'
-import type { ChapterEventDraft, ChapterEventAdoptionPreview, ChapterEventAdoptionResult, ChapterEventReplacementImpact } from '../../../../contracts/planning/types'
-import { decodeChapterEventAdoptionArgs } from '../../../../contracts/planning/ipc'
-import type { ChapterEventPreview, ChapterEventReference, FormalSkeletonPreview, FormalSkeletonView, PlanningChapterSkeletonEntry } from '../../../../contracts/planning/types'
 import { join, relative } from 'node:path'
 import { AppError } from '../../../core/errors/app-error'
-import { renderPlanningChapterDetail, chapterDetailFingerprint } from '../domain/planning-chapter-detail'
+import { renderPlanningChapterDetail, chapterDetailFingerprint, withReviewMark } from '../domain/planning-chapter-detail'
+import { renderVolumeOutline } from './volume-generation-job-service'
 import { projectDirectory } from '../../../platform/storage/project-path'
-import type { CharacterStateView, CheatSystemData, FoundationData, OutlineDocument, OutlinePlanningStatus, OutlineUpdateResult, PlanningChapterDetailAdoptionPreview, PlanningChapterDetailAdoptionResult, PlanningChapterDetailStatus, PlanningChapterDetailVolumeProposal, PlanningChapterSkeletonProposal, PlanningChapterSkeletonStatus, PlanningCharacterSeed, PlanningCharacterSeedPreview, PlanningCharacterSeedResult, PlanningCheatSystemPreview, PlanningCheatSystemResult, PlanningDraftRecoveryResult, PlanningPackageProposal, PlanningPowerSystemPreview, PlanningPowerSystemResult, PlanningTotalAdoptionPreview, PlanningTotalAdoptionResult, PlanningVolumeOutlinePreview, PlanningVolumeOutlineResult, PlanningVolumeProposal, PlanningVolumeStructurePreview, PlanningVolumeStructureResult, PlanningWorldSeedPreview, PlanningWorldSeedResult, PowerSystemData, ProjectSummary, RealmLevel } from '../../../../contracts/index'
+import type { BookProfile, CharacterStateView, CheatSystemData, FoundationData, OutlineDocument, OutlinePlanningStatus, OutlineUpdateResult, PlanningChapterDetailAdoptionPreview, PlanningChapterDetailAdoptionResult, PlanningChapterDetailStatus, PlanningChapterDetailVolumeProposal, PlanningCharacterSeed, PlanningCharacterSeedPreview, PlanningCharacterSeedResult, PlanningCheatSystemPreview, PlanningCheatSystemResult, PlanningDraftRecoveryResult, PlanningPackageProposal, PlanningPowerSystemPreview, PlanningPowerSystemResult, PlanningTotalAdoptionPreview, PlanningTotalAdoptionResult, PlanningVolumeOutlinePreview, PlanningVolumeOutlineResult, PlanningVolumeProposal, PlanningVolumeStructurePreview, PlanningVolumeStructureResult, PlanningWorldSeedPreview, PlanningWorldSeedResult, PowerSystemData, ProjectSummary, RealmLevel } from '../../../../contracts/index'
 import { decodePlanningPackageArgs } from '../../../../contracts/ipc'
 import { writeJson } from '../../../platform/storage/json-store'
 
@@ -20,12 +17,6 @@ type CurrentProject = {
 
 type StoredPlanningDraft = { version: 1; proposal: PlanningPackageProposal; updatedAt: string }
 type OutlinePlanningPort = {
-  recoverChapterEvent?: (operationId: string) => Promise<{ output: ChapterEventOutput; mirrorsPending: boolean }>
-  prepareChapterEvent?: (chapterId: number, volume: number, title: string, content: string, event: ChapterEventInput | ChapterEventInput[], constraints?: ChapterStoryConstraints) => Promise<{ root: string; command: ChapterEventAdoption; replacementImpact?: ChapterEventReplacementImpact }>
-  commitChapterEvent?: (root: string, command: ChapterEventAdoption, guard?: () => Promise<void>) => Promise<{ output: ChapterEventOutput; mirrorsPending: boolean; planningMirrorsPending: boolean }>
-  inspectChapterEvents?: (chapterId: number) => Promise<ChapterEventReference[]>
-  inspectFormalSkeleton?: (entries: PlanningChapterSkeletonEntry[], volume: number) => Promise<FormalSkeletonView>
-  adoptFormalSkeleton?: (entries: PlanningChapterSkeletonEntry[], volume: number, fingerprint: string) => Promise<FormalSkeletonView>
   status: (chapterId?: number) => Promise<OutlinePlanningStatus>
   updateOutline: (volume: 'total' | number, content: string) => Promise<OutlineUpdateResult>
   initializeVolumeStructure: (input: Array<{ order: number; title: string }>) => Promise<OutlinePlanningStatus>
@@ -41,6 +32,7 @@ type CharacterStatePort = {
   adoptPlanningSeeds: (input: { proposalId: string; seeds: PlanningCharacterSeed[]; candidateFingerprint: string; currentFingerprint: string }) => Promise<{ state: CharacterStateView; anchorFingerprint: string }>
 }
 type FoundationPort = {
+  bookProfile?: () => Promise<BookProfile>
   foundationSnapshot: () => Promise<{ data: FoundationData; fingerprint: string }>
   adoptPlanningWorldView: (input: { worldView: string; currentFingerprint: string }) => Promise<{ data: FoundationData; fingerprint: string }>
   powerSystemSnapshot: () => Promise<{ data: PowerSystemData; fingerprint: string }>
@@ -53,8 +45,6 @@ type FoundationPort = {
 
 export class PlanningPackageService {
   private mutation: Promise<void> = Promise.resolve()
-  private chapterEventPreviews = new Map<string, { root: string; proposalId: string; candidate: string; command: ChapterEventAdoption; expires: number }>()
-  private skeletonPreviews = new Map<string, { root: string; proposalId: string; volume: number; candidate: string; fingerprint: string; expires: number }>()
 
   constructor(
     private readonly projects: CurrentProject,
@@ -65,81 +55,20 @@ export class PlanningPackageService {
     private readonly foundation?: FoundationPort
   ) {}
 
-  previewChapterEventAdoption(proposalId: string, chapterId: number, event: ChapterEventDraft | ChapterEventDraft[]): Promise<ChapterEventAdoptionPreview> {
-    return this.serialize(async () => {
-      ;[proposalId, chapterId, event] = decodeChapterEventAdoptionArgs([proposalId, chapterId, event])
-      const root = await this.projects.currentPath(), proposal = await this.requiredProposal(proposalId)
-      await this.chapterDetailAdoptionPreview(proposal, chapterId)
-      const detail = this.chapterDetailEntry(proposal, chapterId), planning = this.requirePlanning()
-      if (!planning.prepareChapterEvent || !planning.commitChapterEvent) throw new AppError('FEATURE_UNAVAILABLE', '联合采用暂不可用。', { recoverable: true })
-      const candidate = fingerprint(JSON.stringify(proposal))
-      const events = Array.isArray(event) ? event : [event]
-      const prepared = await planning.prepareChapterEvent(chapterId, detail.volume, detail.title, renderPlanningChapterDetail(detail), events.map(e => ({ ...e, evidenceRefs: [], confidence: 1 })), detail.storyContent !== undefined ? detailConstraints(detail) : undefined)
-      if (prepared.root !== root || await this.projects.currentPath() !== root
-        || fingerprint(JSON.stringify(await this.requiredProposal(proposalId))) !== candidate) throw new AppError('CONFLICT', '候选或作品在读取中变化，请重新核对。', { recoverable: true })
-      for (const [token, p] of this.chapterEventPreviews) if (p.expires <= this.now().getTime() || (p.root === root && p.command.chapterId === chapterId)) this.chapterEventPreviews.delete(token)
-      if (this.chapterEventPreviews.size >= 32) this.chapterEventPreviews.delete(this.chapterEventPreviews.keys().next().value!)
-      const token = randomUUID(), command = prepared.command
-      assertChapterEventAdoption(command)
-      this.chapterEventPreviews.set(token, { root, proposalId, candidate, command, expires: this.now().getTime() + 300_000 })
-      return { token, operationId: command.operationId, proposalId, chapterId, event: events[0], ...(events.length > 1 ? { events } : {}), chapterContent: command.content,
-        replacesChapter: command.expectedOutlineRevision !== null, existingEventCount: command.eventHeads.length,
-        ...(prepared.replacementImpact ? { replacementImpact: prepared.replacementImpact } : {}) }
-    })
-  }
-
-  adoptChapterEvent(token: string): Promise<ChapterEventAdoptionResult> {
-    const grant = this.chapterEventPreviews.get(token)
-    this.chapterEventPreviews.delete(token)
-    return this.serialize(async () => {
-      if (!grant) throw new AppError('CONFLICT', '核对已失效或已使用，请重新预览。', { recoverable: true })
-      const guard = async () => {
-        if (this.now().getTime() >= grant.expires || await this.projects.currentPath() !== grant.root
-          || fingerprint(JSON.stringify(await this.requiredProposal(grant.proposalId))) !== grant.candidate) throw new AppError('CONFLICT', '候选、作品或核对期限已变化，未执行采用。', { recoverable: true })
-      }
-      await guard()
-      const proposal = await this.requiredProposal(grant.proposalId)
-      await this.chapterDetailAdoptionPreview(proposal, grant.command.chapterId)
-      const planning = this.requirePlanning()
-      if (!planning.commitChapterEvent) throw new AppError('FEATURE_UNAVAILABLE', '联合采用暂不可用。', { recoverable: true })
-      const committed = await planning.commitChapterEvent(grant.root, grant.command, guard)
-      const chapterId = grant.command.chapterId, detail = this.chapterDetailEntry(proposal, chapterId)
-      let candidateReceiptPending = false
-      try {
-        await guard()
-        proposal.adoption = { ...(proposal.adoption || {}), chapterOutlines: [
-          ...(proposal.adoption?.chapterOutlines ?? []).filter(item => item.chapter !== chapterId),
-          { chapter: chapterId, candidateFingerprint: chapterDetailFingerprint(detail), adoptedAt: this.now().toISOString(),
-            totalFingerprint: fingerprint(renderPlanningTotalOutline(proposal)),
-            volumeFingerprint: fingerprint(renderPlanningVolumeOutline(proposal.volumes.find(v => v.order === detail.volume)!)) }
-        ].sort((a, b) => a.chapter - b.chapter) }
-        await this.writeStored(proposal)
-      } catch { candidateReceiptPending = true }
-      return { chapterId, eventId: committed.output.eventId, eventVersionId: committed.output.eventVersionId,
-        ...(committed.output.additionalEvents ? { events: chapterEventOutputItems(committed.output).map(({ eventId, eventVersionId }) => ({ eventId, eventVersionId })) } : {}),
-        mirrorsPending: committed.mirrorsPending, candidateReceiptPending }
-    })
-  }
-
-  async recoverChapterEvent(operationId: string): Promise<ChapterEventAdoptionResult> {
-    const planning = this.requirePlanning()
-    if (!planning.recoverChapterEvent) throw new AppError('FEATURE_UNAVAILABLE', '联合采用恢复暂不可用。', { recoverable: true })
-    const { output, mirrorsPending } = await planning.recoverChapterEvent(operationId)
-    return { chapterId: output.chapterId, eventId: output.eventId, eventVersionId: output.eventVersionId,
-      ...(output.additionalEvents ? { events: chapterEventOutputItems(output).map(({ eventId, eventVersionId }) => ({ eventId, eventVersionId })) } : {}), mirrorsPending, candidateReceiptPending: true }
-  }
-
   get(): Promise<PlanningPackageProposal | null> {
     return this.serialize(async () => {
       return this.readStored()
     })
   }
 
-  save(input: PlanningPackageProposal, guard?: (existing: PlanningPackageProposal | null) => Promise<void>): Promise<PlanningPackageProposal> {
+  save(input: PlanningPackageProposal): Promise<PlanningPackageProposal> {
     return this.serialize(async () => {
       const [proposal] = decodePlanningPackageArgs([input])
       await this.assertOwner(proposal)
       const existing = await this.readStored()
+      if (existing && existing.id !== proposal.id) throw new AppError('CONFLICT', '本书已有谋篇候选，请先核对或明确放弃旧候选，不能自动覆盖。', { recoverable: true })
+      if (existing?.id === proposal.id && existing.volumes.some(item => item.outlinePending && !proposal.volumes.find(volume => volume.order === item.order)?.outlinePending))
+        throw new AppError('CONFLICT', '待生成状态只能在逐卷生成候选后解除。', { recoverable: true })
       const claimedAdoption = proposal.adoption?.totalOutline
       const storedAdoption = existing?.id === proposal.id ? existing.adoption?.totalOutline : undefined
       if (claimedAdoption && (JSON.stringify(claimedAdoption) !== JSON.stringify(storedAdoption) || claimedAdoption.fingerprint !== fingerprint(renderPlanningTotalOutline(proposal)))) {
@@ -193,9 +122,41 @@ export class PlanningPackageService {
         throw new AppError('CONFLICT', '金手指或特殊优势采用状态只能由正式采用事务更新，已阻止候选伪造状态。', { recoverable: true })
       }
       const stored: StoredPlanningDraft = { version: 1, proposal, updatedAt: this.now().toISOString() }
-      await guard?.(existing)
-      await writeJson(await this.path(), stored, guard ? async () => guard(await this.readStored()) : undefined)
+      await writeJson(await this.path(), stored)
       return structuredClone(proposal)
+    })
+  }
+
+  mergeVolumePlan(input: PlanningPackageProposal): Promise<PlanningPackageProposal> {
+    return this.serialize(async () => {
+      const existing = await this.readStored()
+      if (!this.planning || !this.documents) throw new AppError('FEATURE_UNAVAILABLE', '正式卷目录服务暂不可用。', { recoverable: true })
+      await this.assertOwner(input)
+      if (existing && existing.workItemId !== input.workItemId) throw new AppError('CONFLICT', '规划候选不属于当前作品。', { recoverable: true })
+      const currentTotal = (await this.documents.outline('total')).content.trim()
+      if (!currentTotal || currentTotal !== input.totalOutline.content.trim()) throw new AppError('CONFLICT', '生成期间总纲已变化；没有写入卷名，请重新生成。', { recoverable: true })
+      const currentStatus = await this.planning.status()
+      const preview = volumeStructurePreview(input, currentStatus, fingerprint(currentTotal))
+      if (preview.conflicts.length) throw new AppError('CONFLICT', preview.conflicts[0], { recoverable: true })
+
+      // Volume names and their short directions become the visible volume outlines immediately.
+      const currentByOrder = new Map(currentStatus.volumes.map(item => [item.volume, item]))
+      await this.planning.initializeVolumeStructure(input.volumes.map(({ order, title }) => ({ order, title })))
+      for (const volume of input.volumes) {
+        if (!currentByOrder.get(volume.order)?.outlineExists) {
+          await this.planning.updateOutline(volume.order, renderVolumeOutline({ summary: volume.summary, storyContent: undefined }))
+        }
+      }
+      const base = existing || input
+      const { volumeStructure: _volumeStructure, volumeOutlines: _volumeOutlines, chapterOutlines: _chapterOutlines, ...adoption } = base.adoption || {}
+      const merged: PlanningPackageProposal = {
+        ...base,
+        volumes: input.volumes,
+        basedOn: { ...base.basedOn, inputFingerprint: input.basedOn.inputFingerprint, totalOutlineFingerprint: fingerprint(currentTotal) },
+        adoption: adoption && Object.keys(adoption).length ? adoption : undefined
+      }
+      await this.writeStored(merged)
+      return structuredClone(merged)
     })
   }
 
@@ -232,116 +193,14 @@ export class PlanningPackageService {
     })
   }
 
-  chapterSkeletonStatus(proposalId: string): Promise<PlanningChapterSkeletonStatus> {
-    return this.serialize(async () => {
-      const proposal = await this.requiredProposal(proposalId)
-      const skeleton = proposal.chapterSkeleton
-      if (!skeleton) return { exists: false, stale: false, chapterCount: 0, volumeCount: 0 }
-      const stale = skeleton.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-        || skeleton.basedOn.volumePlanFingerprint !== fingerprint(renderPlanningVolumePlan(proposal))
-      return {
-        exists: true,
-        stale,
-        chapterCount: skeleton.chapters.length,
-        volumeCount: new Set(skeleton.chapters.map((item) => item.volume)).size,
-        ...(stale ? { reason: '总纲或篇卷候选已在章节骨架生成后变化，请重新生成骨架。' } : {})
-      }
-    })
-  }
-
-  previewFormalSkeleton(proposalId: string, volume: number): Promise<FormalSkeletonPreview> {
-    return this.serialize(async () => {
-      const root = await this.projects.currentPath()
-      const proposal = await this.requiredProposal(proposalId)
-      const entries = this.formalSkeletonCandidate(proposal, volume)
-      const planning = this.requirePlanning()
-      if (!planning.inspectFormalSkeleton) throw new AppError('FEATURE_UNAVAILABLE', '正式骨架服务不可用。', { recoverable: true })
-      const view = await planning.inspectFormalSkeleton(entries, volume)
-      if (root !== await this.projects.currentPath()) throw new AppError('CONFLICT', '作品已切换，请重新预览。', { recoverable: true })
-      for (const [key, value] of this.skeletonPreviews) if (value.expires <= Date.now() || (value.root === root && value.volume === volume)) this.skeletonPreviews.delete(key)
-      if (this.skeletonPreviews.size >= 32) this.skeletonPreviews.delete(this.skeletonPreviews.keys().next().value!)
-      const token = randomUUID()
-      this.skeletonPreviews.set(token, { root, proposalId, volume, candidate: fingerprint(JSON.stringify(entries)), fingerprint: view.fingerprint, expires: Date.now() + 300_000 })
-      return { ...view, proposalId, token }
-    })
-  }
-
-  adoptFormalSkeleton(token: string): Promise<FormalSkeletonView> {
-    return this.serialize(async () => {
-      const grant = this.skeletonPreviews.get(token)
-      this.skeletonPreviews.delete(token)
-      if (!grant || grant.expires <= Date.now() || grant.root !== await this.projects.currentPath()) throw new AppError('CONFLICT', '骨架预览已失效，请重新预览。', { recoverable: true })
-      const proposal = await this.requiredProposal(grant.proposalId)
-      const entries = this.formalSkeletonCandidate(proposal, grant.volume)
-      if (fingerprint(JSON.stringify(entries)) !== grant.candidate) throw new AppError('CONFLICT', '候选已修改，请重新预览后采用。', { recoverable: true })
-      const planning = this.requirePlanning()
-      if (!planning.adoptFormalSkeleton) throw new AppError('FEATURE_UNAVAILABLE', '正式骨架服务不可用。', { recoverable: true })
-      return planning.adoptFormalSkeleton(entries, grant.volume, grant.fingerprint)
-    })
-  }
-
-  assertFormalSkeletonForDetails(proposalId: string, volume: number): Promise<string> {
-    return this.serialize(async () => this.formalSkeletonForDetails(await this.requiredProposal(proposalId), volume))
-  }
-
-  private async formalSkeletonForDetails(proposal: PlanningPackageProposal, volume: number): Promise<string> {
-    const entries = this.formalSkeletonCandidate(proposal, volume)
-    const planning = this.requirePlanning()
-    if (!planning.inspectFormalSkeleton) throw new AppError('FEATURE_UNAVAILABLE', '正式骨架服务不可用。', { recoverable: true })
-    const view = await planning.inspectFormalSkeleton(entries, volume)
-    if (!view.canAdopt || view.entries.some(e => e.status !== 'current')) {
-      throw new AppError('CONFLICT', '请先在章节安排中核对并采用本卷骨架，再生成详细章纲。', { recoverable: true })
-    }
-    return fingerprint(JSON.stringify(view.entries.map(e => [e.chapter, e.revision])))
-  }
-
-  private async assertDetailSources(proposal: PlanningPackageProposal, detail: PlanningChapterDetailVolumeProposal): Promise<void> {
-    if (!this.planning?.inspectFormalSkeleton) return // Compatibility adapters; production always supplies the reader.
-    const current = await this.formalSkeletonForDetails(proposal, detail.volume)
-    if (current !== detail.basedOn.formalSkeletonFingerprint) {
-      throw new AppError('CONFLICT', '详细章纲未绑定当前正式骨架版本，请重新生成本卷候选。', { recoverable: true })
-    }
-  }
-
-  private formalSkeletonCandidate(proposal: PlanningPackageProposal, volume: number): PlanningChapterSkeletonEntry[] {
-    const skeleton = proposal.chapterSkeleton
-    if (!skeleton || skeleton.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-      || skeleton.basedOn.volumePlanFingerprint !== fingerprint(renderPlanningVolumePlan(proposal))) {
-      throw new AppError('CONFLICT', '章节安排候选的上游已变化，请先重新生成并核对。', { recoverable: true })
-    }
-    const entries = skeleton.chapters.filter(entry => entry.volume === volume)
-    if (!entries.length) throw new AppError('NOT_FOUND', '当前卷没有章节安排候选。', { recoverable: true })
-    return entries
-  }
-
-  storeChapterSkeleton(proposalId: string, skeleton: PlanningChapterSkeletonProposal): Promise<PlanningPackageProposal> {
-    return this.serialize(async () => {
-      const proposal = await this.requiredProposal(proposalId)
-      if (skeleton.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-        || skeleton.basedOn.volumePlanFingerprint !== fingerprint(renderPlanningVolumePlan(proposal))) {
-        throw new AppError('CONFLICT', '总纲或篇卷候选在章节骨架生成期间发生变化，本次结果没有保存。', { recoverable: true })
-      }
-      const [validated] = decodePlanningPackageArgs([{ ...proposal, chapterSkeleton: skeleton }])
-      await this.writeStored(validated)
-      return structuredClone(validated)
-    })
-  }
-
   chapterDetailStatuses(proposalId: string): Promise<PlanningChapterDetailStatus[]> {
     return this.serialize(async () => {
       const proposal = await this.requiredProposal(proposalId)
       return Promise.all(proposal.volumes.map(async (volume) => {
         const detail = proposal.chapterDetails?.find((item) => item.volume === volume.order)
         if (!detail) return { volume: volume.order, exists: false, stale: false, chapterCount: 0 }
-        let stale = !proposal.chapterSkeleton
-          || detail.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-          || detail.basedOn.volumeOutlineFingerprint !== fingerprint(renderPlanningVolumeOutline(volume))
-          || detail.basedOn.skeletonFingerprint !== fingerprint(renderPlanningChapterSkeletonVolume(proposal, volume.order))
-        if (!stale) {
-          try { await this.assertDetailSources(proposal, detail) }
-          catch (error) { if (error instanceof AppError && error.code === 'CONFLICT') stale = true; else throw error }
-        }
-        return { volume: volume.order, exists: true, stale, chapterCount: detail.chapters.length, ...(stale ? { reason: '总纲、卷纲或正式骨架版本已变化，请重新生成本卷详细章纲。' } : {}) }
+        const stale = !(await this.detailSourcesCurrent(proposal, volume, detail))
+        return { volume: volume.order, exists: true, stale, chapterCount: detail.chapters.length, ...(stale ? { reason: '总纲或卷纲已变化，请重新生成本卷详细章纲。' } : {}) }
       }))
     })
   }
@@ -350,13 +209,9 @@ export class PlanningPackageService {
     return this.serialize(async () => {
       const proposal = await this.requiredProposal(proposalId)
       const volume = proposal.volumes.find((item) => item.order === detail.volume)
-      if (!volume || !proposal.chapterSkeleton
-        || detail.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-        || detail.basedOn.volumeOutlineFingerprint !== fingerprint(renderPlanningVolumeOutline(volume))
-        || detail.basedOn.skeletonFingerprint !== fingerprint(renderPlanningChapterSkeletonVolume(proposal, detail.volume))) {
-        throw new AppError('CONFLICT', '总纲、卷纲或章节骨架在生成期间发生变化，本卷详细章纲没有保存。', { recoverable: true })
+      if (!volume || !(await this.detailSourcesCurrent(proposal, volume, detail))) {
+        throw new AppError('CONFLICT', '本卷已保存章纲与当前作品定义或卷序不一致（例如每卷章数已修改、章序错位或超出本卷范围），本次没有保存。请核对作品定义的每卷章数后重新生成。', { recoverable: true })
       }
-      await this.assertDetailSources(proposal, detail)
       const regeneratedChapters = new Set(detail.chapters.map((item) => item.chapter))
       const next = {
         ...proposal,
@@ -417,6 +272,32 @@ export class PlanningPackageService {
       } }
       await this.writeStored(proposal)
       return { proposal: structuredClone(proposal), planning: status }
+    })
+  }
+
+  /** Persist the generated volume text and compare the entire source to avoid racing author edits. */
+  storeGeneratedVolume(proposalId: string, order: number, source: PlanningVolumeProposal, generated: PlanningVolumeProposal, total: PlanningPackageProposal['totalOutline']): Promise<PlanningPackageProposal> {
+    return this.serialize(async () => {
+      const proposal = await this.requiredProposal(proposalId)
+      const previous = proposal.volumes.find(item => item.order === order)
+      if (JSON.stringify(proposal.totalOutline) !== JSON.stringify(total)) throw new AppError('CONFLICT', '总纲候选在生成中变化，本次结果未保存。', { recoverable: true })
+      if (!previous || JSON.stringify(previous) !== JSON.stringify(source)) throw new AppError('CONFLICT', '分卷候选在生成中已修改；本次结果未保存。', { recoverable: true })
+      const adoption = proposal.adoption && { ...proposal.adoption,
+        volumeOutlines: (proposal.adoption.volumeOutlines || []).filter(item => item.order !== order),
+        chapterOutlines: (proposal.adoption.chapterOutlines || []).filter(item => !proposal.chapterDetails?.some(group => group.volume === order && group.chapters.some(chapter => chapter.chapter === item.chapter))) }
+      const [validated] = decodePlanningPackageArgs([{ ...proposal, adoption, volumes: proposal.volumes.map(item => item.order === order ? { ...generated, outlinePending: undefined } : item) }])
+      await this.writeStored(validated)
+      return structuredClone(validated)
+    })
+  }
+
+  writeGeneratedVolumeOutline(proposalId: string, order: number, generated: PlanningVolumeProposal): Promise<void> {
+    return this.serialize(async () => {
+      const proposal = await this.requiredProposal(proposalId)
+      const volume = proposal.volumes.find(item => item.order === order)
+      if (!volume || volume.title !== generated.title || volume.storyContent !== generated.storyContent)
+        throw new AppError('CONFLICT', '卷纲生成结果与已保存的卷内容不一致。', { recoverable: true })
+      await this.requirePlanning().updateOutline(order, renderPlanningVolumeOutline(generated))
     })
   }
 
@@ -523,51 +404,7 @@ export class PlanningPackageService {
     return this.serialize(async () => this.chapterDetailAdoptionPreview(await this.requiredProposal(proposalId), chapterId))
   }
 
-  previewChapterEvents(proposalId: string, chapterId: number): Promise<ChapterEventPreview> {
-    return this.serialize(async () => {
-      const root = await this.projects.currentPath()
-      const planning = this.requirePlanning()
-      if (!planning.inspectChapterEvents || !planning.inspectFormalSkeleton) throw new AppError('FEATURE_UNAVAILABLE', '章纲事件核对服务不可用。', { recoverable: true })
-      const read = async () => {
-        const proposal = await this.requiredProposal(proposalId)
-        const detail = this.chapterDetailEntry(proposal, chapterId)
-        const volume = proposal.chapterDetails!.find(item => item.volume === detail.volume)!
-        const entries = proposal.chapterSkeleton!.chapters.filter(item => item.volume === detail.volume)
-        const skeleton = entries.find(item => item.chapter === chapterId)!
-        const formal = await planning.inspectFormalSkeleton!(entries, detail.volume)
-        const events = await planning.inspectChapterEvents!(chapterId)
-        return { proposal, detail, volume, skeleton, formal, events }
-      }
-      const first = await read()
-      const digest = fingerprint(JSON.stringify(first))
-      if (root !== await this.projects.currentPath() || digest !== fingerprint(JSON.stringify(await read())) || root !== await this.projects.currentPath()) {
-        throw new AppError('CONFLICT', '作品、候选或正式来源在读取中发生变化，请重新核对。', { recoverable: true })
-      }
-      const { proposal, detail, volume, skeleton, formal, events } = first
-      const heads = fingerprint(JSON.stringify(formal.entries.map(entry => [entry.chapter, entry.revision])))
-      const stale = !formal.canAdopt || formal.entries.some(entry => entry.status !== 'current')
-        || volume.basedOn.formalSkeletonFingerprint !== heads
-        || volume.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-        || volume.basedOn.volumeOutlineFingerprint !== fingerprint(renderPlanningVolumeOutline(proposal.volumes[detail.volume - 1]))
-        || volume.basedOn.skeletonFingerprint !== fingerprint(renderPlanningChapterSkeletonVolume(proposal, detail.volume))
-        || proposal.chapterSkeleton!.basedOn.volumePlanFingerprint !== fingerprint(renderPlanningVolumePlan(proposal))
-        || proposal.chapterSkeleton!.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-      const freshness = !volume.basedOn.formalSkeletonFingerprint ? 'untracked' : stale ? 'stale' : 'current'
-      const findings: ChapterEventPreview['findings'] = [
-        { code: 'TIME_UNSPECIFIED', message: '本章候选没有独立的时间字段；关联事件的时间不能自动当成本章新增事件的时间。' },
-        { code: 'SEMANTIC_REVIEW_REQUIRED', message: '请核对节拍与骨架、关联事件的因果和先后关系。来源版本有效不代表语义没有矛盾。' }
-      ]
-      if (freshness !== 'current') findings.unshift(freshness === 'untracked'
-        ? { code: 'UNTRACKED_CANDIDATE', message: '旧候选未绑定正式骨架版本，保留供核对；重新生成后才能建立可靠来源。' }
-        : { code: 'SOURCE_CHANGED', message: '候选依据已变化或上游尚未确认，请重新核对正式骨架并生成详细章纲。' })
-      return { workItemId: proposal.workItemId, proposalId, chapterId, fingerprint: digest, freshness,
-        candidate: { title: detail.title, time: null, characters: [...skeleton.characters], location: skeleton.location,
-          coreEvent: skeleton.coreEvent, plannedResult: skeleton.result, entryState: detail.entryState, beats: [...detail.beats], exitState: detail.exitState },
-        formalEvents: events, findings }
-    })
-  }
-
-  adoptChapterDetail(input: { proposalId: string; chapterId: number; upstreamFingerprint: string; candidateFingerprint: string; currentFingerprint: string }): Promise<PlanningChapterDetailAdoptionResult> {
+  adoptChapterDetail(input: { proposalId: string; chapterId: number; upstreamFingerprint: string; candidateFingerprint: string; currentFingerprint: string; reviewNote?: string }): Promise<PlanningChapterDetailAdoptionResult> {
     return this.serialize(async () => {
       const proposal = await this.requiredProposal(input.proposalId)
       const preview = await this.chapterDetailAdoptionPreview(proposal, input.chapterId)
@@ -577,7 +414,8 @@ export class PlanningPackageService {
       const detail = this.chapterDetailEntry(proposal, input.chapterId)
       const planning = this.requirePlanning()
       if (!planning.updateChapterOutline) throw new AppError('INVALID_PROJECT_STATE', '正式章纲写入服务尚未就绪。', { recoverable: true })
-      await planning.updateChapterOutline(input.chapterId, renderPlanningChapterDetail(detail), detail.volume, detail.storyContent !== undefined ? detailConstraints(detail) : undefined)
+      const rendered = renderPlanningChapterDetail(detail)
+      await planning.updateChapterOutline(input.chapterId, input.reviewNote?.trim() ? withReviewMark(rendered, input.reviewNote.trim()) : rendered, detail.volume, detail.storyContent !== undefined ? detailConstraints(detail) : undefined)
       const status = await planning.status(input.chapterId)
       const previous = proposal.adoption?.chapterOutlines || []
       proposal.adoption = { ...(proposal.adoption || {}), chapterOutlines: [
@@ -636,7 +474,7 @@ export class PlanningPackageService {
         changes: candidate !== current.data.worldView,
         current: { exists: Boolean(current.data.worldView), excerpt: excerpt(current.data.worldView), characterCount: current.data.worldView.length },
         candidate: { excerpt: excerpt(candidate), characterCount: candidate.length },
-        preserved: { sourceNotes: Boolean(current.data.sourceNotes), useRealms: current.data.useRealms, useSystem: current.data.useSystem }
+        preserved: { useRealms: current.data.useRealms, useSystem: current.data.useSystem }
       }
     })
   }
@@ -753,30 +591,42 @@ export class PlanningPackageService {
   }
 
   private assertFoundationAdoptions(proposal: PlanningPackageProposal): void {
-    const adoption = proposal.adoption
-    const missing = [
-      !adoption?.characterSeeds && '人物种子',
-      !adoption?.worldSeed && '世界种子',
-      !adoption?.powerSystem && '力量体系',
-      !adoption?.cheatSystem && '金手指或特殊优势'
-    ].filter((item): item is string => Boolean(item))
-    if (missing.length) {
-      throw new AppError('CONFLICT', `请先逐项核对并采用前置设定：${missing.join('、')}。设定明确后才能采用总纲。`, { recoverable: true })
-    }
+    // Direct outline generation no longer requires the legacy four-part
+    // foundation adoption checklist. Author-approved work context is read
+    // directly from the current project when the outline is generated.
   }
 
   private assertVolumeOutlineReady(proposal: PlanningPackageProposal, status: OutlinePlanningStatus, order: number): PlanningVolumeProposal {
     const volume = proposal.volumes.find((item) => item.order === order)
     if (!volume) throw new AppError('NOT_FOUND', '候选中没有这一卷。', { recoverable: true })
-    const structure = proposal.adoption?.volumeStructure
-    const structureCurrent = proposal.volumes.every((item) => status.volumes.find((current) => current.volume === item.order)?.title === item.title.trim())
-    if (!structure || structure.fingerprint !== fingerprint(renderPlanningVolumeStructure(proposal)) || !structureCurrent) {
-      throw new AppError('CONFLICT', '篇卷目录已经变化，请先重新预览并建立目录。', { recoverable: true })
-    }
-    if (status.totalApproval.status !== 'confirmed') {
-      throw new AppError('CONFLICT', '请先复核并正式确认当前总纲，再逐卷采用候选卷纲。', { recoverable: true })
-    }
+    const formalVolume = status.volumes.find((current) => current.volume === order)
+    if (!formalVolume || formalVolume.title !== volume.title.trim())
+      throw new AppError('CONFLICT', '目标卷名已经变化，请重新读取卷纲候选。', { recoverable: true })
     return volume
+  }
+
+  private async detailSourcesCurrent(
+    proposal: PlanningPackageProposal,
+    volume: PlanningPackageProposal['volumes'][number],
+    detail: PlanningChapterDetailVolumeProposal,
+    profile?: BookProfile
+  ): Promise<boolean> {
+    // Detailed chapter plans remain usable after an author edits an upstream
+    // outline. The author has already chosen to continue; structural identity
+    // and chapter allocation still need to be valid, but historical fingerprints
+    // are informational and must not become a writing gate.
+    const { basedOn } = detail
+    const currentProfile = profile ?? await this.foundation?.bookProfile?.()
+    if (!currentProfile) return true
+    if (basedOn.bookProfileFingerprint !== profileFingerprint(currentProfile)) return false
+    // 章数由逐批校验保证（每批章序连续、循环覆盖整卷区间），这里再要求
+    // “已保存章数恰好等于每卷章数”会让分批保存的中间态永远不成立，
+    // 也会把“生成中途失败后先采用已完成部分”误判成上游变化。
+    const chapterCount = currentProfile.chaptersPerVolume
+    if (!detail.chapters.length || detail.chapters.length > chapterCount) return false
+    const firstChapter = (volume.order - 1) * chapterCount + 1
+    return detail.chapters.every((chapter, index) => chapter.chapter === firstChapter + index
+      && chapter.volume === volume.order && chapter.volumeChapter === index + 1)
   }
 
   private chapterDetailEntry(proposal: PlanningPackageProposal, chapterId: number) {
@@ -789,21 +639,15 @@ export class PlanningPackageService {
     const detail = this.chapterDetailEntry(proposal, chapterId)
     const volume = proposal.volumes.find((item) => item.order === detail.volume)
     const detailVolume = proposal.chapterDetails?.find((item) => item.volume === detail.volume)
-    const adoptedVolume = proposal.adoption?.volumeOutlines?.find((item) => item.order === detail.volume)
-    if (!volume || !detailVolume || detailVolume.basedOn.totalOutlineFingerprint !== fingerprint(renderPlanningTotalOutline(proposal))
-      || detailVolume.basedOn.volumeOutlineFingerprint !== fingerprint(renderPlanningVolumeOutline(volume))
-      || detailVolume.basedOn.skeletonFingerprint !== fingerprint(renderPlanningChapterSkeletonVolume(proposal, detail.volume))) {
-      throw new AppError('CONFLICT', '这章详细章纲的上游已经变化，请先重新生成本卷候选。', { recoverable: true })
+    if (!volume || !detailVolume || !(await this.detailSourcesCurrent(proposal, volume, detailVolume))) {
+      throw new AppError('CONFLICT', '这章详细章纲候选无法对应当前卷纲，请重新生成本卷详细章纲。', { recoverable: true })
     }
-    await this.assertDetailSources(proposal, detailVolume)
     const planning = this.requirePlanning()
     const documents = this.requireDocuments()
     if (!documents.chapterOutline) throw new AppError('INVALID_PROJECT_STATE', '正式章纲读取服务尚未就绪。', { recoverable: true })
     const status = await planning.status(chapterId)
     const formalVolume = status.volumes.find((item) => item.volume === detail.volume)
-    if (!adoptedVolume || adoptedVolume.fingerprint !== fingerprint(renderPlanningVolumeOutline(volume)) || formalVolume?.approval.status !== 'confirmed') {
-      throw new AppError('CONFLICT', '目标卷纲必须已采用并正式确认，才能逐章写入详细章纲。', { recoverable: true })
-    }
+    if (!formalVolume) throw new AppError('CONFLICT', '目标卷纲尚未建立，请先确认卷名。', { recoverable: true })
     const currentContent = (await documents.chapterOutline(chapterId)).content
     const candidateContent = renderPlanningChapterDetail(detail)
     const upstreamFingerprint = fingerprint(JSON.stringify({
@@ -823,7 +667,7 @@ export class PlanningPackageService {
       changes: candidateContent !== currentContent,
       current: { exists: Boolean(currentContent.trim()), excerpt: excerpt(currentContent), characterCount: currentContent.length, confirmed: status.chapter?.review.status === 'confirmed' },
       candidate: { title: detail.title, excerpt: excerpt(candidateContent), characterCount: candidateContent.length, beatCount: detail.beats.length },
-      affected: { confirmation: status.chapter?.review.status === 'confirmed', formalEvents: status.eventChapterPlacements.filter((item) => item.chapterId === chapterId).length }
+      affected: { confirmation: status.chapter?.review.status === 'confirmed' }
     }
   }
 
@@ -893,24 +737,9 @@ export function renderPlanningVolumeStructure(proposal: PlanningPackageProposal)
   return JSON.stringify(proposal.volumes.map((item) => ({ order: item.order, title: item.title.trim() })))
 }
 
-export function renderPlanningVolumePlan(proposal: PlanningPackageProposal): string {
-  return JSON.stringify(proposal.volumes.map((item) => ({
-    order: item.order,
-    title: item.title.trim(),
-    goal: item.goal.trim(),
-    summary: item.summary.trim(),
-    ending: item.ending.trim(),
-    ...(item.storyContent !== undefined ? { storyContent: item.storyContent.trim() } : {})
-  })))
-}
-
 export function renderPlanningVolumeOutline(volume: PlanningVolumeProposal): string {
   if (volume.storyContent !== undefined) return `# 第 ${volume.order} 卷 · ${volume.title.trim()}\n\n${volume.storyContent.trim()}\n`
   return `# 第 ${volume.order} 卷 · ${volume.title.trim()}\n\n> 本卷目标：${volume.goal.trim()}\n\n## 事件链\n\n${volume.summary.trim()}\n\n## 卷末状态\n\n${volume.ending.trim()}\n`
-}
-
-export function renderPlanningChapterSkeletonVolume(proposal: PlanningPackageProposal, volume: number): string {
-  return JSON.stringify(proposal.chapterSkeleton?.chapters.filter((item) => item.volume === volume) || [])
 }
 
 export function renderPlanningCharacterSeeds(proposal: PlanningPackageProposal): string {
@@ -973,6 +802,9 @@ function volumeStructurePreview(proposal: PlanningPackageProposal, status: Outli
 }
 
 function fingerprint(content: string): string { return createHash('sha256').update(content).digest('hex') }
+function profileFingerprint(profile: BookProfile): string {
+  return fingerprint(JSON.stringify({ plannedVolumes: profile.plannedVolumes, chaptersPerVolume: profile.chaptersPerVolume, targetWordsPerChapter: profile.targetWordsPerChapter }))
+}
 function excerpt(content: string): string { return content.trim().slice(0, 800) }
 
 function invalidState(): AppError {

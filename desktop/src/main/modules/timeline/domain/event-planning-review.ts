@@ -80,7 +80,7 @@ export function inspectEventPlanningLedger(
       if (collection === 'assignments' || collection === 'eventChapterPlacements') {
         eventReference({ source: 'planning', ordinal, path: `${path}.eventId` }, item.eventId)
       }
-      if (collection === 'volumes' || collection === 'chapterConfirmations') {
+      if (collection === 'volumes') {
         const refs: Ref[] = []; eventLists.set(row, refs)
         if (!Array.isArray(item.eventIds)) invalid('eventIds', 'invalid-collection')
         else for (let index = 0; index < item.eventIds.length; index++) {

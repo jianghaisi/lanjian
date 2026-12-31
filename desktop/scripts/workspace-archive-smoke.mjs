@@ -74,13 +74,11 @@ try {
     checks.push('Library computed styles match before; source protection is checked separately')
   }
   await page.getByTestId('create-work-item').click()
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('霁川纪事 · 界面验证')
+  await page.locator('input[placeholder="作品名"]').fill('霁川纪事 · 界面验证')
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, books)
   await page.getByTestId('choose-create-folder').click()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="creation-model-defaults"]')?.textContent.includes('正在核对'))
-  await page.getByTestId('creation-model-defaults').locator('input[type=checkbox]').check()
   await page.locator('.create-book-modal footer .control-button.primary').click()
-  await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' }); await page.getByTestId('new-project-guide').waitFor()
+  await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' }); await page.getByTestId('book-home').waitFor()
   await capture('01-definition-new')
   await page.getByTestId('book-genre').selectOption({ index: 1 })
   await page.locator('.profile-premise textarea').fill('霁川城的抄书人发现失落的河流图志，沿古驿道寻找消失的城池。')
@@ -91,8 +89,8 @@ try {
     ['materials', 'manual-sources', '03-sources'], ['materials', 'web-research', '04-research'], ['materials', 'event-extraction', '05-material-events'],
     ['foundation', 'characters', '06-worldbook'], ['foundation', 'world', '07-world'], ['foundation', 'realms', '08-realms'], ['foundation', 'system-template', '09-system'],
     ['chronicle', 'event-timeline', '10-chronicle'], ['chronicle', 'world-map', '11-map'],
-    ['planning', 'total-outline', '12-outline'], ['planning', 'chapter-skeleton', '13-skeleton'],
-    ['manuscript', 'chapters', '14-manuscript-empty']
+    ['planning', 'total-outline', '12-outline'],
+    ['manuscript', 'chapters', '13-manuscript-empty']
   ]) { await nav(group, leaf); await capture(name) }
   await page.getByTestId('archive-new-chapter').click()
   const editor = page.getByTestId('manuscript-input')
@@ -191,12 +189,8 @@ try {
     await size(1100, 1.25); await theme('moye'); await description.scrollIntoViewIfNeeded(); await capture('compact-worldbook-edit')
     checks.push('Idea remains a candidate; worldbook IME composition, explicit save and reload preserve Chinese text')
     await size(); await theme('qingzhou'); await nav('definition')
-    const disclosure = page.getByTestId('profile-save-disclosure')
-    await disclosure.locator('summary').focus(); await page.keyboard.press('Enter')
-    assert.equal(await disclosure.getAttribute('open'), '')
-    await page.getByTestId('book-autosave-delay').fill('2')
-    await page.getByTestId('profile-alias-disclosure').locator('summary').click()
-    await capture('definition-advanced')
+    await page.getByTestId('book-target-total-words').waitFor()
+    await capture('definition')
     await page.getByRole('button', { name: '保存作品定义', exact: true }).click()
     await nav('manuscript', 'chapters')
     await page.getByTestId('manuscript-layout').focus(); await page.keyboard.press('Enter')

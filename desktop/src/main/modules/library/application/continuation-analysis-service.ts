@@ -471,8 +471,8 @@ export class ContinuationAnalysisService {
       currentFoundationFingerprint: foundation.fingerprint,
       evidence: structuredClone(section?.evidence || []),
       preserved: [
-        `作者札记：${foundation.data.sourceNotes ? '原样保留' : '当前为空'}`,
-        `素材路径：${foundation.data.creationPath === 'research' ? '采风为主' : '自备素材为主'}`,
+        '旧版全书备注字段已废弃；资料以“我的资料”卡片为准。',
+        `素材路径：${foundation.data.creationPath === 'research' ? '采风为主' : '我的资料为主'}`,
         `境界开关：${foundation.data.useRealms ? '保持启用' : '保持关闭'}`,
         `系统开关：${foundation.data.useSystem ? '保持启用' : '保持关闭'}`,
         '力量体系、境界表与特殊优势：全部保留'

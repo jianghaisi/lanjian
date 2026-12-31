@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { AppError } from '../../../core/errors/app-error'
 import { decodeEventOperation, decodeEventOperationAuthority, type EventOperationReceipt } from '../domain/event-operations'
-import { assertStoryIdentifier } from '../domain/story-event-version'
+import { assertStoryIdentifier, sameStoryEventContent } from '../domain/story-event-version'
 import { CanonicalEventVersions } from './canonical-event-versions'
 import { eventReceiptHash, isHash, timestamp } from './event-migration-receipt-evidence'
 import { readEventState } from './event-state-reader'
@@ -55,7 +55,7 @@ export function readEventOperationReceipt(database: DatabaseSync, schemaVersion:
           || Number(artifact.schema_valid) !== 1 || artifact.artifact_type !== EVENT_MODEL_CANDIDATE_ARTIFACT
           || artifact.task_status !== 'succeeded' || artifact.task_type !== EVENT_MODEL_CANDIDATE_TASK) throw invalid()
         const selected = decodeEventModelCandidateArtifact(artifact.content).candidates[authority.candidateIndex]
-        if (!selected || JSON.stringify(eventModelCandidateContent(selected)) !== JSON.stringify(version.content)) throw invalid()
+        if (!selected || !sameStoryEventContent(eventModelCandidateContent(selected), version.content)) throw invalid()
       }
       const candidateAuthority = authority?.kind === 'verified-material-candidate' || authority?.kind === 'verified-model-candidate'
       if ((['edit', 'adopt'].includes(command.kind) || command.kind === 'create' && !candidateAuthority) && version.status !== 'approved') throw invalid()
@@ -73,7 +73,7 @@ export function readEventOperationReceipt(database: DatabaseSync, schemaVersion:
           || version.phase !== (authority?.kind === 'verified-manuscript' ? 'realized' : 'planned')
           || (expectedSources !== null && JSON.stringify(version.sources) !== JSON.stringify(expectedSources))
           || version.granularity !== command.granularity || JSON.parse(String(order.event_ids_json)).at(-1) !== row.event_id
-          || JSON.stringify(version.content) !== JSON.stringify(command.content)) throw invalid()
+          || !sameStoryEventContent(version.content, command.content)) throw invalid()
       } else if (command.kind === 'archive' || command.kind === 'restore') {
         if (version.id !== command.expectedVersionId || lifecycle.state !== (command.kind === 'archive' ? 'archived' : 'active')
           || (row.no_op ? lifecycle.id !== command.expectedLifecycleId : lifecycle.previous_id !== command.expectedLifecycleId)) throw invalid()
@@ -84,10 +84,10 @@ export function readEventOperationReceipt(database: DatabaseSync, schemaVersion:
           || !version.sources.some(edge => edge.relation === 'supersedes' && edge.source.kind === 'event'
             && edge.source.id === row.event_id && edge.source.revision === command.expectedVersionId))) throw invalid()
         if (command.kind === 'edit' && ((!row.no_op && version.phase !== 'planned') || version.granularity !== command.granularity
-          || JSON.stringify(version.content) !== JSON.stringify(command.content))) throw invalid()
+          || !sameStoryEventContent(version.content, command.content))) throw invalid()
         if (command.kind === 'adopt') {
           const candidate = versions.find(item => item.id === command.expectedVersionId)
-          if (!candidate || candidate.status !== 'candidate' || JSON.stringify(candidate.content) !== JSON.stringify(version.content)) throw invalid()
+          if (!candidate || candidate.status !== 'candidate' || !sameStoryEventContent(candidate.content, version.content)) throw invalid()
           if (version.phase !== candidate.phase || version.granularity !== candidate.granularity
             || JSON.stringify(version.sources) !== JSON.stringify([...candidate.sources,
               { source: { kind: 'event', id: candidate.eventId, revision: candidate.id }, relation: 'supersedes' }])) throw invalid()

@@ -26,9 +26,9 @@ defineEmits<{ undo: []; redo: []; find: []; format: [] }>()
 </template>
 
 <style scoped>
-.editor-common-tools, .history-tool-group { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; min-width: 0; }
+.editor-common-tools, .history-tool-group { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
 .editor-common-tools { flex: 0 1 auto; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; min-height: 32px; border: 0; background: transparent; color: var(--ink); font: 500 12px/1.4 var(--sans); cursor: pointer; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; min-height: 32px; border: 0; background: transparent; color: var(--ink); font: 500 12px/1.4 var(--sans); cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface-muted); }
 button:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
 button:disabled { opacity: .38; cursor: default; }

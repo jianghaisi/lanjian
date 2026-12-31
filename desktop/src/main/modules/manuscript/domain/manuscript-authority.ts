@@ -1,4 +1,4 @@
-import type { Chapter, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, DeletedChapterSummary, OutlineList, OutlineUpdateResult, OutlineVolume, StageOutlineUpdateResult, PlannedChapterOutline, PlannedChapterOutlineUpdate } from '../../../../contracts/index'
+import type { Chapter, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, DeletedChapterSummary, OutlineList, OutlineUpdateResult, OutlineVolume, PlannedChapterOutline, PlannedChapterOutlineUpdate } from '../../../../contracts/index'
 
 import type { PlannedChapterStartInput, PlannedChapterStartResult } from '../../../../contracts/index'
 
@@ -82,8 +82,11 @@ export interface ManuscriptAuthority {
   createChapter(workItemId: string, minimumId?: number): Promise<Chapter>
   chapterOutlines(workItemId: string): Promise<ChapterOutlineDocument[]>
   updateOutline(workItemId: string, volume: OutlineVolume, content: string): Promise<OutlineUpdateResult>
+  stageOutlineAutosave?(workItemId: string, input: import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveStageInput): Promise<{ checkpoint: import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveCheckpoint; merged: boolean; idempotent: boolean }>
+  finalizeOutlineAutosave?(workItemId: string, id: string): Promise<{ checkpoint: import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveCheckpoint; outline: import('../../../core/ports/workspace-database').WorkspaceOutlineRecord | null; insertedVersion: boolean }>
+  outlineAutosaveRecoveries?(workItemId: string, legacyKey?: string): Promise<import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveCheckpoint[]>
+  discardOutlineAutosaveRecovery?(workItemId: string, id: string): Promise<import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveCheckpoint>
+  outlineHistory?(workItemId: string, legacyKey: string): Promise<import('../../../core/ports/workspace-database').WorkspaceOutlineHistoryEntry[]>
+  restoreOutlineHistory?(workItemId: string, legacyKey: string, versionId: string, expectedCurrentVersionId: string): Promise<import('../../../core/ports/workspace-database').WorkspaceOutlineRecord>
   updateChapterOutline(workItemId: string, chapterId: number, content: string, plannedVolume?: number): Promise<ChapterOutlineDocument>
-  createStage(workItemId: string, volume: number, title: string): Promise<StageOutlineUpdateResult>
-  updateStage(workItemId: string, stage: number, title: string, content: string): Promise<StageOutlineUpdateResult>
-  placeChapterInStage(workItemId: string, chapterId: number, stage: number | null, volume: number | null): Promise<StageOutlineUpdateResult | { success: true; stage: null; storageMode: 'sqlite' }>
 }

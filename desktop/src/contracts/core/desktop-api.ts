@@ -12,6 +12,8 @@ import type { DesktopPlanningApi } from '../planning/planning-api'
 import type { DesktopResearchApi } from '../worldbuilding/research-api'
 import type { DesktopWorkspaceApi } from './workspace-api'
 import type { DesktopEventsApi } from '../timeline/event-contracts'
+import type { DesktopMcpApi, DesktopToolBusApi } from '../mcp/tool-bus-contracts'
+import type { DesktopVoiceApi } from '../assistant/voice-contracts'
 
 export type DesktopApi = {
   inspiration: import('../inspiration/types').InspirationApi
@@ -20,8 +22,10 @@ export type DesktopApi = {
   writingPlugins: import('../writing-plugins/management-contracts').WritingPluginsApi
   events: DesktopEventsApi
   modelConnections: ModelConnectionsApi
-  companionVoice: import('../companion/companion-voice-contracts').CompanionVoiceApi
   fieldAssistant: import('../assistant/field-assistant-contracts').FieldAssistantApi
+  toolBus: DesktopToolBusApi
+  mcp: DesktopMcpApi
+  voice: DesktopVoiceApi
   app: DesktopAppApi
   projects: DesktopProjectsApi
   chapters: DesktopChaptersApi

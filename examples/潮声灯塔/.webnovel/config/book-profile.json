@@ -1,0 +1,19 @@
+{
+  "genre": "悬疑",
+  "subgenre": "奇诡悬疑",
+  "coreIdea": "一封迟到七年、盖着早已停航的“白鸥号”潮汐邮戳的旧信寄到雾港邮政所，代班档案员林栖迟与海事修复师沈知微循着退潮石阶与半枚铜钥匙，揭开百年白礁灯塔在秋分大雾夜停转十七分钟的真相。",
+  "plannedVolumes": 2,
+  "chaptersPerVolume": 3,
+  "targetWordsPerChapter": 2500,
+  "targetWords": 15000,
+  "audienceScale": "悬疑推理与海港群像读者",
+  "defaultPov": "第三人称限知（贴近林栖迟视角）",
+  "narrativeDistance": "近景感官细节与克制心理描写结合",
+  "writingStyle": "海港潮湿冷峻质感，线索前后呼应，人物对话简练有潜台词",
+  "proseExpansionMode": "balanced",
+  "reviewStrictness": "balanced",
+  "chapterGenerationMode": "reviewed",
+  "autosaveEnabled": true,
+  "autosaveDelayMs": 1500,
+  "autosaveMergeWindowMs": 300000
+}

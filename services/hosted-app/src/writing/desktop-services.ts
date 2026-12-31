@@ -1,4 +1,4 @@
-import { PlanningRecoveryStore } from '../../../../desktop/src/main/modules/planning/application/planning-recovery-store'
+import { randomUUID } from 'node:crypto'
 import { ChapterStoryContractService } from '../../../../desktop/src/main/modules/planning/application/chapter-story-contract-service'
 import { join } from 'node:path'
 import { mkdir } from 'node:fs/promises'
@@ -10,9 +10,12 @@ import { decodeWorkspaceLoadCheckArgs } from '../../../../desktop/src/contracts/
 import { AppError } from '../../../../desktop/src/contracts/core/app-error'
 import { WorkspaceBootstrapService } from '../../../../desktop/src/main/modules/library/application/workspace-bootstrap-service'
 import { ContinuationAnalysisService } from '../../../../desktop/src/main/modules/library/application/continuation-analysis-service'
-import { ChapterSkeletonJobService } from '../../../../desktop/src/main/modules/planning/application/chapter-skeleton-job-service'
 import { ChapterDetailJobService } from '../../../../desktop/src/main/modules/planning/application/chapter-detail-job-service'
 import { PlanningJobService } from '../../../../desktop/src/main/modules/planning/application/planning-job-service'
+import { VolumeGenerationJobService } from '../../../../desktop/src/main/modules/planning/application/volume-generation-job-service'
+import { ChapterOutlineConfirmation } from '../../../../desktop/src/main/modules/planning/application/chapter-outline-confirmation'
+import { ChapterLedgerRevisionService } from '../../../../desktop/src/main/modules/planning/application/chapter-ledger-revision-service'
+import { ChapterLedgerRevisionRunner } from '../../../../desktop/src/main/modules/planning/application/chapter-ledger-revision-runner'
 import { IdeaGenerationService } from '../../../../desktop/src/main/modules/planning/application/idea-generation-service'
 import { OutlineExpansionTaskService } from '../../../../desktop/src/main/modules/planning/application/outline-expansion-task-service'
 import { OutlineExpansionAdoptionService } from '../../../../desktop/src/main/modules/planning/application/outline-expansion-adoption-service'
@@ -73,9 +76,43 @@ export async function desktopServices(r: BookRuntime, jobs: HostedJobs, models: 
   registerValidatedIpc(ipc, 'projects:auto-backup-get', decodeNoArgs, () => backups.autoBackupStatus())
   registerValidatedIpc(ipc, 'projects:auto-backup-run', decodeAutoBackupRunArgs, force => backups.runAutomaticBackup(force))
   const repairs = async () => (await workspace.contextBudgetPreferences()).structuredRepairAttempts
-  const planningJobs = new PlanningJobService(s.planning, undefined, undefined, new PlanningRecoveryStore(projects, databases, writes), s.packages)
-  const chapterSkeletonJobs = new ChapterSkeletonJobService(s.skeletons, async () => (await projects.currentSummary()).id)
+  const planningJobs = new PlanningJobService(s.planning)
   const chapterDetailJobs = new ChapterDetailJobService(s.details, async () => (await projects.currentSummary()).id)
+  const volumeGeneration = new VolumeGenerationJobService(s.packages, s.planning, () => projects.currentPath(),
+    order => documents.outline(order), async () => (await workspace.bookProfile()).plannedVolumes,
+    (order, content) => r.planning.updateOutline(order, content))
+  const ledgerRevisionRunner = new ChapterLedgerRevisionRunner(new ChapterLedgerRevisionService({
+    chaptersFrom: async chapterId => {
+      const order = await sqliteManuscripts.worldbookChapterOrder(await projects.currentPath())
+      const start = order.findIndex(item => item.id === chapterId)
+      return start < 0 ? [] : order.slice(start).map(item => ({ id: item.id, position: item.position, title: '' }))
+    },
+    chapterBody: async chapterId => {
+      const chapter = await documents.chapter(chapterId)
+      if (!chapter.bodyVersionId || !chapter.revision) return null
+      return { content: chapter.content, revision: chapter.revision, bodyVersionId: chapter.bodyVersionId, title: chapter.title }
+    },
+    ledgerPlan: async chapterId => (await sqliteManuscripts.chapterLedgerPlan(await projects.currentPath(), chapterId))
+      .map(entry => ({ resourceEntityId: entry.resourceEntityId, resourceName: entry.resourceName, delta: entry.delta })),
+    materializedPlan: async chapterId => sqliteManuscripts.chapterMaterializedLedger(await projects.currentPath(), chapterId),
+    chapterOutlineVersion: async chapterId => {
+      try {
+        const version = await workspace.chapterContractVersion(chapterId)
+        return { fingerprint: version.fingerprint, outlineHash: version.outlineHash }
+      } catch { return null }
+    },
+    revisions: async filter => sqliteManuscripts.chapterLedgerRevisions(await projects.currentPath(), filter),
+    recordRevision: async input => sqliteManuscripts.recordChapterLedgerRevision(await projects.currentPath(), input),
+    resolveRevision: async input => sqliteManuscripts.resolveChapterLedgerRevision(await projects.currentPath(), input),
+    newId: () => randomUUID()
+  }, { propose: async () => ({ reason: 'hosted-manual-review' }), apply: async () => fail('configuration-required') }))
+  const chapterOutlineConfirmation = new ChapterOutlineConfirmation({
+    confirmChapterOutline: chapterId => r.planning.confirmChapterOutline(chapterId),
+    materializedLedger: async chapterId => sqliteManuscripts.chapterMaterializedLedger(await projects.currentPath(), chapterId),
+    materializeLedger: async chapterId => { await sqliteManuscripts.materializeChapterLedger(await projects.currentPath(), chapterId) },
+    materializeEntityRefs: async chapterId => { await sqliteManuscripts.materializeChapterOutlineEntityRefs(await projects.currentPath(), chapterId) },
+    scheduleRevision: ({ chapterId, previousEntries }) => { void ledgerRevisionRunner.scheduleAfterConfirm({ chapterId, previousEntries }) }
+  })
   const continuationAnalysis = new ContinuationAnalysisService(ai, projects, r.imports, workspace, r.characters, r.planning, r.events)
   const ideaGenerations = new IdeaGenerationService(projects, databases, ai, async () => {
     const [profile, materials] = await Promise.all([workspace.bookProfile(), workspace.planningMaterials()])
@@ -113,7 +150,7 @@ export async function desktopServices(r: BookRuntime, jobs: HostedJobs, models: 
       catch (error) { console.warn(`[character-state] derived reconciliation deferred: ${error instanceof AppError ? error.code : 'INTERNAL_ERROR'}`) }
     } })
   registerPlanningIpc(ipc, { chapterStoryContracts: new ChapterStoryContractService(ai, r.planning, workspace), projects, documents, workspace, sqliteManuscripts, outlinePlanning: r.planning, planningPackages: s.packages,
-    planningJobs, chapterSkeletonJobs, chapterDetailJobs, ideaGenerations, outlineExpansions, outlineExpansionAdoptions })
+    planningJobs, chapterDetailJobs, ideaGenerations, outlineExpansions, outlineExpansionAdoptions, volumeGeneration, ledgerRevisions: ledgerRevisionRunner, outlineConfirmations: chapterOutlineConfirmation })
   registerCharactersIpc(ipc, { projects, workspace, sqliteManuscripts })
   registerReviewIpc(ipc, { projects, workspace, sqliteManuscripts, consistencyEvaluations, consistencyEvaluationJobs, factExtractionJobs,
     characterStates: r.characters, realTrials: new RealTrialService(databases, projects, undefined, writes) })
@@ -134,6 +171,6 @@ export async function desktopServices(r: BookRuntime, jobs: HostedJobs, models: 
   registerLibraryImportCommands(ipc, { bookImports: r.imports, continuationAnalysis })
   registerValidatedIpc(ipc, 'workspace:bootstrap', decodeNoArgs, () => bootstrap.load())
   registerValidatedIpc(ipc, 'workspace:recheck-load-issues', decodeWorkspaceLoadCheckArgs, input => bootstrap.recheck(input))
-  return { handlers, bootstrap, assistant, annotations, continuationAnalysis, planningJobs, chapterSkeletonJobs, chapterDetailJobs, ideaGenerations,
+  return { handlers, bootstrap, assistant, annotations, continuationAnalysis, planningJobs, chapterDetailJobs, ideaGenerations,
     outlineExpansions, consistencyEvaluationJobs, factExtractionJobs, settingsRoot }
 }

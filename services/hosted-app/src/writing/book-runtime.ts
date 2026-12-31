@@ -46,7 +46,7 @@ function compose(root: string, verifyRoot: () => Promise<string>, identity: () =
   const retrieval = new LocalRetrievalService(projects, documents)
   const workspace = new WorkspaceService(projects, planning, research, documents, characters, retrieval, manuscripts, { read: () => events.projection.readForConsumer() })
   const exports = new ManuscriptExportService(projects, documents)
-  const imports = new BookImportService(projects, documents, research)
+  const imports = new BookImportService(projects, documents)
   const worldMap = new WorldMapService(projects, manuscripts)
   const settings = new SettingsStore(join(root, '.webnovel', 'hosted'), { available: () => false, encrypt: () => fail('configuration-required'), decrypt: () => fail('configuration-required') })
   return { root, projects, databases, writes, manuscripts, documents, research, events, planning, characters, workspace, exports, imports, worldMap, settings }

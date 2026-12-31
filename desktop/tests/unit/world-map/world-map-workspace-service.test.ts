@@ -32,7 +32,7 @@ const planning = (placements: OutlinePlanningStatus['eventChapterPlacements']): 
   totalRevision: 1, totalOutlineExists: true, externalChangeDetected: false,
   totalReview: { scope: 'total', status: 'clear', issues: [], metrics: { characterCount: 0, sectionCount: 0, causalCueCount: 0, eventCount: 0, chapterCount: 0 }, fingerprint: '' },
   totalApproval: { scope: 'total', status: 'confirmed', canConfirm: false, reason: '', fingerprint: '' },
-  assignedEventIds: [], unplacedEventIds: [], volumes: [], chapterPlacements: [], eventChapterPlacements: placements
+  assignedEventIds: [], unplacedEventIds: [], volumes: [], chapterPlacements: [], eventChapterPlacements: placements, deletedVolumes: [], deletedPlannedChapters: []
 })
 function workspace(port: ReturnType<typeof projectPort>, events: () => Promise<CanonicalEvent[]>, timeline: TimelineEvent[], placements: OutlinePlanningStatus['eventChapterPlacements'] = [], projection?: () => Promise<UnifiedEventProjection | null>) {
   const service = new WorkspaceService(port as unknown as ProjectService, { status: async () => planning(placements) }, { listEvents: async () => ({ events: await events() }) }, undefined, undefined, undefined, undefined, projection ? { read: projection } : undefined)
@@ -122,7 +122,7 @@ test('planning materials label unified phase and version while excluding candida
   const service = workspace(projectPort(root), async () => [canonical({ event: '旧资料事件不得回退' })],
     [direct({ event: '旧作者纪事不得回退' })], [], async () => unified('规划正式事件', '规划候选不得进入'))
   const methods = service as unknown as Record<string, unknown>
-  methods.foundation = async () => ({ sourceNotes: '' })
+  methods.foundation = async () => ({ })
   methods.materialSources = async () => []
   methods.approvedIdeas = async () => []
   methods.formalStoryEntities = async () => ({ entities: [], relations: [] })
@@ -227,3 +227,4 @@ test('aggregate validates source DTO rather than trusting malformed chapter meta
   const service = new WorldMapWorkspaceService(projectPort(root), { worldMapEvents: async () => [] }, { chapters: async () => [{ id: 91, position: 0, title: '无效顺序' }] }, { read: async () => layout() })
   await assert.rejects(service.read(), (error: unknown) => error instanceof AppError && error.code === 'VALIDATION_ERROR')
 }))
+

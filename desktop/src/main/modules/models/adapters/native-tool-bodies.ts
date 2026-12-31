@@ -1,9 +1,10 @@
-import type { AiFunctionTool, AiToolMessage } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool, AiToolMessage, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import { providerInvalid, validatedProviderMessage } from '../../../../contracts/models/provider-tool-content'
 import type { CompiledRemoteConfig } from '../domain/generation-config'
+import { imageDataUrl, lastPlainUserIndex } from './model-image'
 import { providerScope } from './provider-transport'
 
-export function nativeToolBody(c: CompiledRemoteConfig, messages: AiToolMessage[], tools: AiFunctionTool[], streaming: boolean): Record<string, unknown> {
+export function nativeToolBody(c: CompiledRemoteConfig, messages: AiToolMessage[], tools: AiFunctionTool[], streaming: boolean, image?: AssistantImageInput): Record<string, unknown> {
   const input: Record<string, unknown>[] = [], system: string[] = [], scope = providerScope(c), pending = new Set<string>()
   const anthropic = c.kind === 'anthropic-native'
   for (const m of messages) {
@@ -29,6 +30,14 @@ export function nativeToolBody(c: CompiledRemoteConfig, messages: AiToolMessage[
       input.push({ role: m.role, content: m.content ?? '' })
     }
     for (const call of m.tool_calls ?? []) { if (pending.has(call.id)) return providerInvalid(); pending.add(call.id) }
+  }
+  // 附图贴在本次这条用户消息上：Anthropic 用 image 块，Responses 用 input_image。
+  const imageIndex = image ? lastPlainUserIndex(input) : -1
+  if (image && imageIndex >= 0) {
+    const text = String(input[imageIndex].content ?? '')
+    input[imageIndex] = anthropic
+      ? { role: 'user', content: [{ type: 'text', text }, { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.dataBase64 } }] }
+      : { role: 'user', content: [{ type: 'input_text', text }, { type: 'input_image', image_url: imageDataUrl(image) }] }
   }
   if (pending.size || !input.length) return providerInvalid()
   const parameters = c.generation.parameters

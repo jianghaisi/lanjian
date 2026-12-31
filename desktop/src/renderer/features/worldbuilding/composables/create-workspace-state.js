@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createWorldbuildingState(ports) {
@@ -14,10 +14,10 @@ export function createWorldbuildingState(ports) {
 
   const foundation = ref({
     creationPath: 'materials',
-    sourceNotes: '',
     worldView: '',
     useRealms: false,
-    useSystem: false
+    useSystem: false,
+    characters: []
   })
 
   const bookProfile = ref({
@@ -37,10 +37,17 @@ export function createWorldbuildingState(ports) {
     chapterGenerationMode: 'reviewed',
     autosaveEnabled: true,
     autosaveDelayMs: 1500,
-    autosaveMergeWindowMs: 30000
+    autosaveMergeWindowMs: 300000
   })
 
   const foundationDraft = ref(null)
+
+  const foundationSectionDraft = ref(null)
+
+  const foundationSectionRunning = ref('')
+  const foundationSectionProgressVisible = ref(false)
+  const foundationSectionError = ref('')
+  const foundationGenerationPreview = ref(null)
 
   const researchSettings = ref({
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -50,6 +57,9 @@ export function createWorldbuildingState(ports) {
   })
 
   const researchResult = ref(null)
+
+  const researchProgress = ref({ visible: false, status: 'idle', percent: 0, detail: '' })
+  const researchContinuation = ref('')
 
   const researchQuery = ref('')
 
@@ -61,17 +71,36 @@ export function createWorldbuildingState(ports) {
 
   const creatingSource = ref(false)
 
-  const sourceDraft = ref({ title: '', url: '', author: '', publishedAt: '', excerpt: '', userNotes: '' })
+  const sourceDraft = ref({ title: '', excerpt: '', userNotes: '' })
+  const sourceDiscardOpen = ref(false)
+  let sourceDiscardResolver = null
+  let sourceDiscardPromise = null
+  function requestSourceDiscard() {
+    if (sourceDiscardPromise) return sourceDiscardPromise
+    sourceDiscardOpen.value = true
+    sourceDiscardPromise = new Promise((resolve) => {
+      sourceDiscardResolver = resolve
+    }).finally(() => {
+      sourceDiscardOpen.value = false
+      sourceDiscardResolver = null
+      sourceDiscardPromise = null
+    })
+    return sourceDiscardPromise
+  }
+  function resolveSourceDiscard(shouldDiscard) {
+    sourceDiscardResolver?.(Boolean(shouldDiscard))
+  }
+  const materialSections = {
+    notes: { title: '灵感便签', description: '记录想法，供后续写作按需参考' },
+    manual: { title: '我的资料', description: '只收藏参考资料，写作时可按需参考' },
+    research: { title: '联网采风' }
+  }
+  const materialSectionInfo = computed(() => materialSections[materialSection.value] || materialSections.manual)
 
-  const materialSectionInfo = computed(
-    () =>
-      ({
-        notes: { title: '灵感与设定', description: '先记便签，再由你批准或提升为正式世界设定' },
-        manual: { title: '自备资料', description: '整理本人导入或手工录入的可追溯资料' },
-        research: { title: '联网采风', description: '检索公开资料，保留来源后再决定是否采用' },
-        events: { title: '事件提炼', description: '把素材整理成时间、人物、地点与事件完整的候选事实' }
-      })[materialSection.value]
-  )
+  // 事件提炼分段已取消：历史会话若仍停在旧分段，回落到自备资料。
+  watch(materialSection, (section) => {
+    if (!materialSections[section]) materialSection.value = 'manual'
+  })
 
   const foundationMissing = computed(() => ports.workflowStatus.value?.missingForChapterOutline || ['正在核对创作前置'])
 
@@ -92,10 +121,7 @@ export function createWorldbuildingState(ports) {
     return (
       sourceDraft.value.title !== source.title ||
       sourceDraft.value.excerpt !== source.excerpt ||
-      sourceDraft.value.userNotes !== source.userNotes ||
-      sourceDraft.value.url !== (source.url || '') ||
-      sourceDraft.value.author !== (source.author || '') ||
-      sourceDraft.value.publishedAt !== (source.publishedAt || '')
+      sourceDraft.value.userNotes !== source.userNotes
     )
   })
 
@@ -108,19 +134,29 @@ export function createWorldbuildingState(ports) {
     foundation,
     bookProfile,
     foundationDraft,
+    foundationSectionDraft,
+    foundationSectionRunning,
+    foundationSectionProgressVisible,
+    foundationSectionError,
     researchSettings,
     researchResult,
+    researchProgress,
+    researchContinuation,
     researchQuery,
     sourceCards,
     materialSection,
     materialSearch,
     creatingSource,
     sourceDraft,
+    sourceDiscardOpen,
+    requestSourceDiscard,
+    resolveSourceDiscard,
     materialSectionInfo,
     foundationMissing,
     foundationReady,
     researchSourcesIssue,
     researchEventsIssue,
-    sourceDraftDirty
+    sourceDraftDirty,
+    foundationGenerationPreview,
   }
 }

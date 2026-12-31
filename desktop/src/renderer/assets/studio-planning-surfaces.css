@@ -1,0 +1,109 @@
+/* Planning uses the studio paper roles; its editor, directory and dialogs keep
+   their existing state, focus and scroll owners. */
+:root[data-ui-style=spatial] .studio.floating-studio[data-destination=planning]>.workbench {
+  background-image:none;background-color:var(--surface-raised);container:paper-window / size;
+}
+:root[data-ui-style=spatial] .studio.floating-studio[data-destination=planning] .planning-start-guide {
+  background-image:none;
+}
+:root[data-ui-style=spatial] .studio.floating-studio[data-destination=planning] .outline-writing-toolbar {
+  gap:10px 16px;border-bottom:1px solid var(--line);background:transparent;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:34px;padding:6px 12px;border:1px solid var(--line);border-radius:18px;
+  background:var(--surface-raised);color:var(--ink);font:500 13px/1.4 var(--sans);
+  box-shadow:0 2px 0 color-mix(in srgb,var(--studio-mint) 45%,transparent);
+  transition:background 140ms ease,box-shadow 140ms ease,scale 120ms ease;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button[data-testid=generate-total-outline-ai] {
+  background:color-mix(in srgb,var(--studio-coral) 10%,var(--surface-raised));
+  border-color:color-mix(in srgb,var(--studio-coral) 40%,var(--line));color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button:is(:hover,[aria-expanded=true]):not(:disabled) {
+  background:var(--jade-wash);box-shadow:0 3px 0 var(--studio-mint);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button:active:not(:disabled) { scale:.98; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-writing-help {
+  border:1px solid var(--line);border-left:3px solid var(--studio-mint);border-radius:10px;
+  background:var(--surface);padding-inline:12px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-sidebar {
+  background:var(--surface);border-color:var(--line);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-search {
+  background:var(--surface-raised);border-radius:18px;margin:12px;padding:8px 12px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-group {
+  margin:0 10px 12px;padding:4px 0 8px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-sidebar .planning-document {
+  border-radius:10px;padding-left:16px;margin-block:2px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-sidebar .planning-document[aria-current=page] {
+  border-left-color:var(--jade);background:var(--jade-wash);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .planning-sidebar :is(.planning-tools>button,.planning-add,.planning-view-link) {
+  border-radius:10px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector {
+  border:1px solid var(--line);border-left:5px solid var(--studio-mint);border-radius:16px;
+  background:var(--surface-raised);box-shadow:0 5px 0 var(--studio-mint),0 14px 32px #173d4218;
+  animation:planning-panel-arrive 180ms ease both;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector>header {
+  background:var(--surface);padding:14px 18px;gap:10px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector>header b {
+  font:800 21px/1.4 'Lanjian Studio Serif',var(--serif);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer :is(button,input,select) {
+  border-radius:10px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector>header>button {
+  border:1px solid var(--line);border-radius:18px;background:var(--surface-raised);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer :is(.volume-strip article) {
+  margin-bottom:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);
+}
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog {
+  box-sizing:border-box;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;
+  padding:24px;border:1px solid var(--line);border-left:6px solid var(--studio-mint);border-radius:18px;
+  background:var(--surface-raised);box-shadow:0 6px 0 var(--studio-mint),0 20px 60px #173d4228;
+  color:var(--ink);font:14px/1.7 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog h2 { font:800 25px/1.4 'Lanjian Studio Serif',var(--serif); }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog label { display:grid;gap:8px;font-weight:500; }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog input { border-radius:10px;padding:10px 12px;min-height:42px; }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog p { color:var(--muted); }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer { gap:8px;border-top:1px solid var(--line);padding-top:16px; }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer button {
+  min-height:36px;padding:6px 14px;border:1px solid var(--line);border-radius:18px;
+  background:var(--surface);color:var(--ink);font:500 13px/1.5 var(--sans);
+  transition:background 140ms ease,scale 120ms ease;
+}
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer button.primary:not(:disabled) { background:var(--studio-coral);color:#173d42;border-color:transparent; }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer button:hover:not(:disabled) { box-shadow:0 2px 0 var(--studio-mint); }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer button:active:not(:disabled) { scale:.98; }
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog :is(button,input):focus-visible { outline:2px solid var(--jade);outline-offset:3px; }
+@keyframes planning-panel-arrive { from { opacity:0;translate:0 5px; } to { opacity:1;translate:0; } }
+@container paper-window (max-height:480px) {
+  /* Short windows scroll the document stack instead of shrinking the editor to zero. */
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-document-workspace { display:block;overflow:auto; }
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-document-workspace>.annotated-document-editor { height:360px;min-height:280px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-document-workspace>.annotated-document-editor:has(>.planning-start-guide) { height:auto;overflow:visible; }
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-start-guide { height:auto;overflow:visible; }
+  :root[data-ui-style=spatial] .studio.floating-studio .outline-writing-toolbar { min-height:0;gap:6px;padding:8px 0!important; }
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-writing-help { margin:6px 12px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button { min-height:30px;padding:4px 8px;font-size:12px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector>header { padding:8px 12px;gap:6px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector>header b { font-size:17px; }
+}
+@media(max-height:480px) {
+  :root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog { padding:16px 18px; }
+  :root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog h2 { font-size:21px;margin-bottom:10px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .studio.floating-studio .spatial-inspector-layer .outline-inspector { animation:none; }
+  :root[data-ui-style=spatial] :is(.outline-toolbar-actions button,dialog.planning-dialog footer button) { transition:none;scale:none; }
+}

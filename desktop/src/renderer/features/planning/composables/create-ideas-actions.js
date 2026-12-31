@@ -9,7 +9,7 @@ export function createPlanningIdeasActions(ports) {
     ports.selectedIdeaId.value = idea.id
     ports.ideaGenerationSource.value = idea.generationSource ?? null
     ports.creatingIdea.value = false
-    ports.ideaDraft.value = { title: idea.title, content: idea.content, status: idea.status }
+    ports.ideaDraft.value = { title: idea.title, content: idea.content, targetType: idea.targetType || '' }
     void loadIdeaSource(idea.generationSource)
     void refreshIdeaGenerations()
   }
@@ -91,7 +91,7 @@ export function createPlanningIdeasActions(ports) {
     if (task.sourceStale || !canLeaveIdeaDraft()) return
     startIdea()
     ports.ideaGenerationSource.value = { taskId: task.id, optionIndex: task.proposal.options.indexOf(option) }
-    ports.ideaDraft.value = { title: option.title, content: option.content, status: 'candidate' }
+    ports.ideaDraft.value = { title: option.title, content: option.content, targetType: '' }
     ports.notice('已放入新便签草稿，保存前不会修改任何作品数据')
   }
 
@@ -102,59 +102,56 @@ export function createPlanningIdeasActions(ports) {
     ports.resetIdeaDraft()
   }
 
-  async function saveIdea(status = ports.ideaDraft.value.status) {
-    if (!ports.ideaDraft.value.title.trim() || !ports.ideaDraft.value.content.trim())
-      return ports.notice('请填写灵感标题和内容')
-    const input = {
-      ...(ports.selectedIdea.value ? { id: ports.selectedIdea.value.id } : {}),
-      ...(ports.ideaGenerationSource.value ? { generationSource: ports.ideaGenerationSource.value } : {}),
-      title: ports.ideaDraft.value.title,
-      content: ports.ideaDraft.value.content,
-      status
+  function cancelIdeaCreation() {
+    if (!ports.creatingIdea.value || !canLeaveIdeaDraft()) return false
+    ports.creatingIdea.value = false
+    ports.selectedIdeaId.value = ''
+    ports.resetIdeaDraft()
+    return true
+  }
+
+  async function saveIdea({ quiet = false } = {}) {
+    const draft = ports.plainDto(ports.ideaDraft.value)
+    if (!draft.title.trim() || !draft.content.trim()) {
+      if (!quiet) ports.notice('请填写灵感标题和内容')
+      return null
     }
-    const saved = await ports.guard(
-      () => ports.desktop.workspace.saveIdea(ports.plainDto(input)),
-      status === 'approved' ? '灵感已由你批准' : '灵感便签已保存'
-    )
+    const bookPath = ports.current.value?.path
+    const sourceId = ports.selectedIdea.value?.id || ''
+    const input = {
+      ...(sourceId ? { id: sourceId } : {}),
+      ...(ports.ideaGenerationSource.value ? { generationSource: ports.ideaGenerationSource.value } : {}),
+      title: draft.title,
+      content: draft.content,
+      targetType: draft.targetType || null
+    }
+    const request = () => ports.desktop.workspace.saveIdea(ports.plainDto(input))
+    const saved = quiet ? await request() : await ports.guard(request, '灵感便签已保存')
+    if (!saved || ports.current.value?.path !== bookPath) return saved
     const index = ports.ideas.value.findIndex((item) => item.id === saved.id)
     if (index >= 0) ports.ideas.value.splice(index, 1, saved)
     else ports.ideas.value = [saved, ...ports.ideas.value]
-    openIdea(saved, true)
-    await ports.refreshWorkflow()
+    if (quiet) {
+      if (!sourceId && ports.creatingIdea.value && !ports.selectedIdeaId.value) {
+        ports.selectedIdeaId.value = saved.id
+        ports.creatingIdea.value = false
+      }
+    } else openIdea(saved, true)
+    if (!quiet) await ports.refreshWorkflow()
     return saved
   }
-
-  async function promoteIdeaToWorldRule() {
-    const idea = ports.selectedIdea.value
-    if (!idea) return
-    if (ports.ideaDraftDirty.value) return ports.notice('请先保存当前修改，再提升为正式设定')
-    const result = await ports.guard(
-      () => ports.desktop.workspace.promoteIdeaToWorldRule(idea.id, idea.updatedAt),
-      '灵感已复制为正式世界设定，原便签仍然保留'
-    )
-    const index = ports.ideas.value.findIndex((item) => item.id === result.idea.id)
-    if (index >= 0) ports.ideas.value.splice(index, 1, result.idea)
-    openIdea(result.idea, true)
-    ports.storyEntitiesLoaded.value = false
-    await ports.refreshWorkflow()
-  }
-
-  async function promoteIdeaToSummary() {
-    const idea = ports.selectedIdea.value
-    if (!idea || ports.ideaDraftDirty.value) return ports.notice('请先保存当前灵感，再创建梗概')
-    if (ports.totalOutline.value !== ports.lastSavedTotalOutline.value)
-      return ports.notice('总纲中有未保存的修改，请先处理，再创建梗概')
-    const result = await ports.guard(
-      () => ports.desktop.workspace.promoteIdeaToSummary(idea.id, idea.updatedAt),
-      '已创建正式梗概，可在谋篇的总纲中继续编辑；尚未确认或生成正文'
-    )
-    const index = ports.ideas.value.findIndex((item) => item.id === result.idea.id)
-    if (index >= 0) ports.ideas.value.splice(index, 1, result.idea)
-    openIdea(result.idea, true)
-    ports.totalOutline.value = (await ports.desktop.outlines.get('total')).content
-    ports.lastSavedTotalOutline.value = ports.totalOutline.value
-    ports.sqliteStorageStatus.value = await ports.desktop.projects.sqliteStorageStatus()
-    await ports.refreshWorkflow()
+  async function deleteIdea(ideaId) {
+    const removed = await ports.guard(() => ports.desktop.workspace.deleteIdea(ideaId), '灵感已删除')
+    if (!removed) return false
+    // 数据库已确认删除；立即同步本地列表和编辑器，后续统计刷新不阻塞确认框。
+    ports.ideas.value = ports.ideas.value.filter((item) => item.id !== ideaId)
+    if (ports.selectedIdeaId.value === ideaId || ports.creatingIdea.value) {
+      ports.selectedIdeaId.value = ''
+      ports.creatingIdea.value = false
+      ports.resetIdeaDraft()
+    }
+    void ports.refreshWorkflow().catch((error) => ports.notice(error?.message || '灵感已删除，统计状态刷新失败'))
+    return true
   }
 
   return {
@@ -168,8 +165,8 @@ export function createPlanningIdeasActions(ports) {
     retryIdeaGeneration,
     editIdeaGenerationOption,
     startIdea,
+    cancelIdeaCreation,
     saveIdea,
-    promoteIdeaToWorldRule,
-    promoteIdeaToSummary
+    deleteIdea
   }
 }

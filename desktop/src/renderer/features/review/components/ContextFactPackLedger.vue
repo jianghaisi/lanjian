@@ -50,7 +50,7 @@ function eventPhaseLabel(phase: ContextFactPackView['structured']['canonicalEven
   <details class="context-fact-pack" data-testid="context-fact-pack">
     <summary>
       <span><b>事实与前文</b></span>
-      <em v-if="recentSummaries.length || pack.structured.canonicalEvents.length || pack.structured.characterSnapshots.length || pack.structured.characterAliases.length || pack.structured.approvedFacts.length || pack.evidence.length || pack.materials?.length">摘要 {{ recentSummaries.length }} · 事件 {{ pack.structured.canonicalEvents.length }} · 事实 {{ pack.structured.approvedFacts.length }} · 人物 {{ pack.structured.characterSnapshots.length }} · 称呼 {{ pack.structured.characterAliases.length }} · 前文 {{ pack.evidence.length }} · 素材 {{ pack.materials?.length || 0 }}</em>
+      <em v-if="recentSummaries.length || pack.structured.canonicalEvents.length || pack.structured.characterSnapshots.length || pack.structured.approvedFacts.length || pack.evidence.length || pack.materials?.length">摘要 {{ recentSummaries.length }} · 事件 {{ pack.structured.canonicalEvents.length }} · 事实 {{ pack.structured.approvedFacts.length }} · 人物 {{ pack.structured.characterSnapshots.length }} · 前文 {{ pack.evidence.length }} · 素材 {{ pack.materials?.length || 0 }}</em>
       <em v-else>暂无补充依据</em>
       <small v-if="pinnedEvidenceKeys?.length || excludedEvidenceKeys?.length" class="context-preference-count">本书固定 {{ pinnedEvidenceKeys?.length || 0 }} · 排除 {{ excludedEvidenceKeys?.length || 0 }}</small>
     </summary>
@@ -80,14 +80,6 @@ function eventPhaseLabel(phase: ContextFactPackView['structured']['canonicalEven
           <p>{{ characterFacts(snapshot).join('｜') || '仅确认此前出场' }}</p>
         </article>
         <p v-if="!pack.structured.characterSnapshots.length" class="context-source-empty">此前尚无已批准的人物变化；不影响继续写作。</p>
-      </section>
-      <section data-context-source="character-aliases">
-        <header><span><b>人物称呼</b><small>作者确认的别名；只用于指代归一，不增加关系或设定</small></span><em>{{ pack.structured.characterAliases.length }}</em></header>
-        <article v-for="item in pack.structured.characterAliases" :key="item.characterId" :data-character-alias-id="item.characterId">
-          <div><b>{{ item.canonicalName }}</b><small>正式别名</small></div>
-          <p>{{ item.aliases.join('、') }}</p>
-        </article>
-        <p v-if="!pack.structured.characterAliases.length" class="context-source-empty">尚未为本书保存人物别名。</p>
       </section>
       <section data-context-source="approved-facts">
         <header><span><b>作者批准事实</b><small>仅来自当前章之前已逐条确认的候选</small></span><em>{{ pack.structured.approvedFacts.length }}</em></header>

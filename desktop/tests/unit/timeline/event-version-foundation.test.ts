@@ -38,7 +38,7 @@ function insertLegacyEvent(raw: DatabaseSync, id = event.id, status = event.stat
     VALUES (?, 'book-one', ?, ?, ?, ?, ?, ?, ?, 'legacy-slot', ?, ?)`)
     .run(id, event.time, event.location, event.event, event.result!, event.confidence, status, id, timestamp, status === 'approved' ? timestamp : null)
   event.characters.forEach((name, ordinal) => raw.prepare('INSERT INTO canonical_event_characters VALUES (?, ?, ?, ?)').run(id, ordinal, name, name))
-  raw.prepare('INSERT INTO canonical_event_evidence_refs VALUES (?, 0, ?, ?)').run(id, 'material-one', event.evidenceRefs[0]!.excerpt)
+  raw.prepare('INSERT INTO canonical_event_evidence_refs (event_id, ordinal, source_id, excerpt) VALUES (?, 0, ?, ?)').run(id, 'material-one', event.evidenceRefs[0]!.excerpt)
 }
 
 async function fixture(context: TestContext, oldSchema = false) {
@@ -251,7 +251,9 @@ test('source guards reject missing, changed, unsupported and foreign references 
   ]) {
     const input = appendInput(candidate)
     input.sources.push({ relation: 'derived-from', source })
-    assert.throws(() => database.appendCanonicalEventVersion(input), { code: 'CONFLICT' })
+    assert.throws(() => database.appendCanonicalEventVersion(input), {
+      code: source.kind === 'chapter-skeleton' ? 'VALIDATION_ERROR' : 'CONFLICT'
+    })
     assert.deepEqual(counts(raw), before)
   }
   raw.exec('BEGIN IMMEDIATE')

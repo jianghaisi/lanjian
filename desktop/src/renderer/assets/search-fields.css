@@ -1,0 +1,265 @@
+/* One visual contract for search fields and for the chronicle surfaces.
+   The wrapper owns the single border and the only focus colour; the field
+   inside never draws a second ring. */
+
+:is(
+  .map-search,
+  .planning-search,
+  .material-search,
+  .chapter-tree-search,
+  .chapter-explorer-search,
+  .atlas-search,
+  .inspiration-search,
+  .store-search,
+  .model-catalog-search,
+  .settings-search,
+  .assistant-history-search,
+  .assistant-conversation-search,
+  .reference-search,
+  .materials-search,
+  .search-input
+) {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+:is(
+  .map-search,
+  .planning-search,
+  .material-search,
+  .chapter-tree-search,
+  .chapter-explorer-search,
+  .atlas-search,
+  .inspiration-search,
+  .store-search,
+  .model-catalog-search,
+  .settings-search,
+  .assistant-history-search,
+  .assistant-conversation-search,
+  .reference-search,
+  .materials-search,
+  .search-input
+) > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+:is(
+  .map-search,
+  .planning-search,
+  .material-search,
+  .chapter-tree-search,
+  .chapter-explorer-search,
+  .atlas-search,
+  .inspiration-search,
+  .store-search,
+  .model-catalog-search,
+  .settings-search,
+  .assistant-history-search,
+  .assistant-conversation-search,
+  .reference-search,
+  .materials-search,
+  .search-input
+) :is(input, textarea) {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+:is(
+  .map-search,
+  .planning-search,
+  .material-search,
+  .chapter-tree-search,
+  .chapter-explorer-search,
+  .atlas-search,
+  .inspiration-search,
+  .store-search,
+  .model-catalog-search,
+  .settings-search,
+  .assistant-history-search,
+  .assistant-conversation-search,
+  .reference-search,
+  .materials-search,
+  .search-input
+):focus-within {
+  border-color: var(--jade);
+  outline: none;
+}
+
+/* 纪事：归档时代的 --color-* 令牌在这里映射到当前纸面配色，边界随之统一。 */
+:root[data-ui-style=spatial] .timeline-workbench {
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-jade: var(--jade);
+  --color-orange: var(--jade);
+  --color-paper: var(--surface-raised);
+  --color-surface: var(--surface);
+}
+
+:root[data-ui-style=spatial] .timeline-workbench :is(.chronicle-records, .chronicle-dossier, .chronicle-filter, .chronicle-events, .character-atlas, .foreshadow-board) {
+  border-radius: 10px;
+}
+
+/* 返回与列表首行同处一行：只在列表真正显示时把返回压成箭头，并让首行留出等宽空白。 */
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list > .navigation-back {
+  position: absolute;
+  top: 60px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface-raised);
+  color: var(--jade);
+  font: 13px/1 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list > .navigation-back .navigation-back-label,
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list > .navigation-back .navigation-back-group {
+  display: none;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list .paper-navigation-content > * > :first-child {
+  padding-left: 52px;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list .planning-toolbar .planning-search {
+  margin: 0 !important;
+  min-height: 34px;
+}
+/* Keep back, search and add on one row while freeing space for the hint. */
+@container navigation-window (max-width: 280px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list .planning-toolbar {
+    gap: 4px;
+    padding-right: 8px;
+  }
+  :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list .planning-search > svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+@media(max-height:480px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list > .navigation-back {
+    top: 48px;
+  }
+}
+
+/* 目录页的首行是搜索工具行：托管时隐藏重复的目录标题，返回箭头与搜索同行。 */
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list .material-catalog-heading {
+  display: none;
+}
+
+/* 目录页的首行比谋篇低 14px（.material-catalog 的上边距），返回箭头随之下移对齐。 */
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation.showing-list:has(.material-catalog) > .navigation-back {
+  top: 75px;
+}
+
+/* 非列表状态（设定分支、设置子页）同样把返回压成箭头，与标题/分类卡首行同行。 */
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:not(.showing-list) > .navigation-back {
+  position: absolute;
+  top: 58px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface-raised);
+  color: var(--jade);
+  font: 13px/1 var(--sans);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:not(.showing-list) > .navigation-back :is(.navigation-back-label, .navigation-back-group) {
+  display: none;
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:not(.showing-list) > .navigation-group-heading {
+  padding-left: 56px;
+}
+
+/* 目录搜索：图标参与弹性排列，不再用绝对定位压住输入文字。 */
+.redesigned-studio .chapter-explorer-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+}
+.redesigned-studio .chapter-explorer-search > svg {
+  position: static;
+  inset: auto;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.redesigned-studio .chapter-explorer-search > input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* 自备资料目录停靠在导航面板时宽度只有 220–272px：把「＋ 新建」收成 34px
+   图标按钮，宽度让给搜索。面板被拖宽到 340px 以上会自动恢复文字按钮，
+   所以这里不写死任何一种形态；字号、行高一律不动。 */
+@container navigation-window (max-width: 340px) {
+  :root[data-ui-style=spatial] .paper-navigation-content .material-catalog > .material-catalog-tools {
+    gap: 6px;
+    padding: 6px 10px 6px 52px;
+    border-bottom: 0;
+  }
+  :root[data-ui-style=spatial] .paper-navigation-content .material-catalog > .material-catalog-tools > .control-button {
+    flex: none;
+    inline-size: 34px;
+    min-inline-size: 34px;
+    block-size: 34px;
+    min-block-size: 34px;
+    padding: 0;
+  }
+  :root[data-ui-style=spatial] .paper-navigation-content .material-catalog > .material-catalog-tools > .control-button > span {
+    display: none;
+  }
+}
+
+/* 搜索图标、输入框与清除操作同列布局，窄侧栏也不会遮住文字。 */
+.redesigned-studio .settings-search { gap: 8px; padding-inline: 10px 4px; }
+.redesigned-studio .settings-search > svg { position: static; flex: none; }
+.redesigned-studio .settings-search input { flex: 1 1 auto; width: 0; padding: 0 !important; }
+.redesigned-studio .settings-search button { position: static; flex: none; cursor: pointer; }
+.redesigned-studio .settings-search button:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
+
+/* type=search 在 Chromium 自带一只清除叉：这里已经有自绘的清除按钮，隐藏原生那只，避免出现两个叉。 */
+.redesigned-studio .settings-search input::-webkit-search-cancel-button,
+.redesigned-studio .settings-search input::-webkit-search-decoration { appearance: none; -webkit-appearance: none; }
+
+/* 停靠的窄面板里图标只缩小，不隐藏：搜索框最左侧始终要能认出这是搜索。 */
+@container navigation-window (max-width: 340px) {
+  :root[data-ui-style=spatial] .paper-navigation-content .material-catalog .material-search > svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* 常驻的外观字段注册点：1px 且不可交互，但要保留布局盒，助笔才认为字段可用。 */
+.assistant-field-registrar{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+.assistant-field-registrar>span{display:block;width:1px;height:1px}

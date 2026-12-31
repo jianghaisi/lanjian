@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": "16d18509-587a-41f8-8f0a-ef7a2485219d",
+      "type": "character",
+      "name": "周守仁",
+      "nameStatus": "named",
+      "kind": "",
+      "attributes": {},
+      "profile": {
+        "worldbook": {
+          "version": 1,
+          "description": "白礁灯塔老守塔人，右耳微聋，熟知白礁水道每一处暗流与雾钟敲击规矩。",
+          "authorNotes": "对七年前停转十七分钟之事讳莫如深，但暗中保护过林砚舟留下的信物。",
+          "alwaysInclude": false,
+          "chapterIds": []
+        }
+      },
+      "status": "approved",
+      "createdAt": "2026-12-31T05:02:24.688Z",
+      "updatedAt": "2026-12-31T05:02:24.688Z"
+    },
+    {
+      "id": "8c06b511-5252-4c7f-8889-cb044e3a44ee",
+      "type": "character",
+      "name": "林栖迟",
+      "nameStatus": "named",
+      "kind": "",
+      "attributes": {},
+      "profile": {
+        "worldbook": {
+          "version": 1,
+          "description": "雾港旧邮政所代班档案员，擅长检验纸张邮戳与潮汐时刻表，正在追查七年前“白鸥号”失联与兄长林砚舟失踪真相。",
+          "authorNotes": "行事克制，不轻易表露情绪，随身带着兄长留下的旧黄铜怀表。",
+          "alwaysInclude": true,
+          "chapterIds": []
+        }
+      },
+      "status": "approved",
+      "createdAt": "2026-12-31T05:02:24.624Z",
+      "updatedAt": "2026-12-31T05:02:24.624Z"
+    },
+    {
+      "id": "98eff8c5-ed4b-4903-b3eb-968890c55136",
+      "type": "character",
+      "name": "沈知微",
+      "nameStatus": "named",
+      "kind": "",
+      "attributes": {},
+      "profile": {
+        "worldbook": {
+          "version": 1,
+          "description": "海事博物志修复师，熟悉老式灯塔发条重锤与水银浮槽结构，清点老航标局封存箱时发现缺失了秋分夜记录页。",
+          "authorNotes": "说话简短直接，随身工具包里有放大镜和游标卡尺。",
+          "alwaysInclude": true,
+          "chapterIds": []
+        }
+      },
+      "status": "approved",
+      "createdAt": "2026-12-31T05:02:24.657Z",
+      "updatedAt": "2026-12-31T05:02:24.657Z"
+    },
+    {
+      "id": "ff7988b0-5260-475a-839d-3b201eb2cf87",
+      "type": "item",
+      "name": "半枚铜制航标钥匙",
+      "nameStatus": "named",
+      "kind": "",
+      "attributes": {},
+      "profile": {
+        "worldbook": {
+          "version": 1,
+          "description": "夹在迟到七年旧信衬纸里的半截黄铜钥匙，齿口刻着“白礁·贰”字样，需与老航标局封存的另一半拼合。",
+          "authorNotes": "开启白礁灯塔重锤井检修暗格的唯一信物。",
+          "alwaysInclude": false,
+          "chapterIds": []
+        }
+      },
+      "status": "approved",
+      "createdAt": "2026-12-31T05:02:24.763Z",
+      "updatedAt": "2026-12-31T05:02:24.763Z"
+    },
+    {
+      "id": "1968b7ef-d515-4631-94e8-32f741aa6619",
+      "type": "location",
+      "name": "白礁灯塔",
+      "nameStatus": "named",
+      "kind": "",
+      "attributes": {},
+      "profile": {
+        "worldbook": {
+          "version": 1,
+          "description": "外海水道咽喉处的百年花岗岩灯塔，顶层为水银浮槽旋转透镜灯室，底层石壁刻有历代守塔人的潮位记号。",
+          "authorNotes": "灯室重锤井内藏有备用防水铁匣。",
+          "alwaysInclude": true,
+          "chapterIds": []
+        }
+      },
+      "status": "approved",
+      "createdAt": "2026-12-31T05:02:24.722Z",
+      "updatedAt": "2026-12-31T05:02:24.722Z"
+    }
+  ],
+  "relations": [
+    {
+      "id": "80e828f6-d100-4568-9d37-44fec7f662d4",
+      "subjectEntityId": "8c06b511-5252-4c7f-8889-cb044e3a44ee",
+      "predicate": "持有信物",
+      "objectEntityId": "ff7988b0-5260-475a-839d-3b201eb2cf87",
+      "notes": "自迟到七年的死信夹层中取出",
+      "createdAt": "2026-12-31T05:02:24.868Z",
+      "updatedAt": "2026-12-31T05:02:24.868Z"
+    },
+    {
+      "id": "9d52cb27-d940-45e8-b2a0-a5975e5d47b3",
+      "subjectEntityId": "16d18509-587a-41f8-8f0a-ef7a2485219d",
+      "predicate": "看守四十年",
+      "objectEntityId": "1968b7ef-d515-4631-94e8-32f741aa6619",
+      "notes": "知晓秋分雾夜灯室停转的真实原因",
+      "createdAt": "2026-12-31T05:02:24.833Z",
+      "updatedAt": "2026-12-31T05:02:24.833Z"
+    },
+    {
+      "id": "45d7f316-1e39-4970-b244-d2b531facf58",
+      "subjectEntityId": "8c06b511-5252-4c7f-8889-cb044e3a44ee",
+      "predicate": "搭档调查旧信与停灯谜案",
+      "objectEntityId": "98eff8c5-ed4b-4903-b3eb-968890c55136",
+      "notes": "在清点老航标局库房时因半枚铜钥匙结成同盟",
+      "createdAt": "2026-12-31T05:02:24.796Z",
+      "updatedAt": "2026-12-31T05:02:24.796Z"
+    }
+  ]
+}

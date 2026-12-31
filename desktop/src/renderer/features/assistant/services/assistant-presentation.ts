@@ -37,6 +37,8 @@ export function matchesAssistantHistory(query: string, ...values: string[]): boo
 export type AssistantReview = {
   message: string; page: string; history: Array<{ role: string; content: string }>
   fields: Array<{ label: string; value: string | number | boolean }>; backgrounds: string[]
+  /** 随本次发送的图片摘要；只放名字、类型与大小，绝不带 base64。 */
+  attachment?: { name: string; mimeType: string; kilobytes: number }
 }
 export function readAssistantReview(text: string): AssistantReview | null {
   try {
@@ -45,6 +47,10 @@ export function readAssistantReview(text: string): AssistantReview | null {
       !Array.isArray(value.fields) || !value.fields.every((f: any) => typeof f?.label === 'string' && ['string','number','boolean'].includes(typeof f.value)) ||
       !Array.isArray(value.backgrounds) || !value.backgrounds.every((b: unknown) => typeof b === 'string') ||
       !Array.isArray(value.history) || !value.history.every((h: any) => typeof h?.role === 'string' && typeof h.content === 'string')) return null
+    if (value.attachment !== undefined) {
+      const attachment = value.attachment
+      if (typeof attachment?.name !== 'string' || typeof attachment?.mimeType !== 'string' || typeof attachment?.kilobytes !== 'number' || attachment.kilobytes < 0) return null
+    }
     return value
   } catch { return null }
 }

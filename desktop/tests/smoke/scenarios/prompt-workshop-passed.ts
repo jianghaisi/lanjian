@@ -13,8 +13,8 @@ export function runPromptWorkshopPassedScenario({ window }: { window: BrowserWin
             const settingsNavigation = document.querySelector('[aria-label="设置"]')
             if (!settingsNavigation) return { ok: false, step: 'settings-navigation-missing', text: document.body.textContent?.slice(0, 1200) || '' }
             settingsNavigation.click()
-            for (let index = 0; index < 50 && !document.querySelector('[data-testid="settings-nav-prompts"]'); index += 1) await wait(100)
-            const promptNavigation = document.querySelector('[data-testid="settings-nav-prompts"]')
+            for (let index = 0; index < 50 && !document.querySelector('[data-testid="settings-section-tab-prompts"]'); index += 1) await wait(100)
+            const promptNavigation = document.querySelector('[data-testid="settings-section-tab-prompts"]')
             if (!promptNavigation) return { ok: false, step: 'prompt-navigation-missing' }
             promptNavigation.click()
             for (let index = 0; index < 50 && !document.querySelector('[data-testid="prompt-workshop"]'); index += 1) await wait(100)

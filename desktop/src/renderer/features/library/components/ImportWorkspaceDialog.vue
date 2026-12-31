@@ -1,11 +1,12 @@
 <script setup>
 import ModelCreationDefaults from '../../models/components/ModelCreationDefaults.vue'
 import { hostedModelMode } from '../../models/services/hosted-model-mode'
-import { genreCatalog } from '../../../../contracts/worldbuilding/genre-catalog'
+import { genreChannels, genresForChannel } from '../../../../contracts/worldbuilding/genre-catalog'
 import StudioIcon from '../../../ui/StudioIcon.vue'
 import { computed, nextTick, onBeforeUnmount, ref, toRefs } from 'vue'
+import { useWorkspace } from '../../../app/workspace-context'
 
-const props = defineProps({ scope: { type: Object, required: true } })
+const workspace = useWorkspace()
 const {
   addContinuationDocuments,
   busy,
@@ -25,9 +26,9 @@ const {
   txtImport,
   txtImportEntry,
   txtPreview
-} = toRefs(props.scope)
+} = toRefs(workspace)
 const step = ref(0)
-const steps = ['文件用途', '章节核对', '作品配置', '确认导入']
+const steps = ['核对文件', '章节核对', '作品配置', '确认导入']
 const scrollArea = ref(null)
 const stepHeading = ref(null)
 const scrollPositions = [0, 0, 0, 0]
@@ -62,7 +63,7 @@ onBeforeUnmount(() => { navigation++ })
             {{ txtImportEntry === 'create-from-files' ? '旧稿接续 · 先识别再建档' : '收书入案 · 先辨来源' }}
           </p>
           <h2 id="txt-import-title">
-            {{ txtImportEntry === 'create-from-files' ? '从文稿创建作品' : '导入文稿或资料' }}
+            {{ txtImportEntry === 'create-from-files' ? '从文稿创建作品' : '导入文稿' }}
           </h2>
         </div>
         <button type="button" aria-label="关闭" :disabled="busy" @click="showTxtImport = false">
@@ -78,7 +79,7 @@ onBeforeUnmount(() => { navigation++ })
         <section v-if="txtPreview" v-show="step === 0" class="file-rubbing">
           <span class="file-seal">文</span>
           <div>
-            <b>{{ txtPreview.fileName }}</b
+            <b :title="txtPreview.fileName">{{ txtPreview.fileName }}</b
             ><small
               >{{ txtPreview.sourceFormat }} · {{ txtPreview.encoding }} ·
               {{ txtPreview.wordCount.toLocaleString() }} 字 · {{ txtPreview.chapterCount }} 章</small
@@ -157,7 +158,7 @@ onBeforeUnmount(() => { navigation++ })
               <button class="manifest-file-main" type="button" @click="txtPreview = file">
                 <span class="file-seal">{{ file.recommendedRole === 'manuscript' ? '文' : '料' }}</span>
                 <span
-                  ><b>{{ file.fileName }}</b
+                  ><b :title="file.fileName">{{ file.fileName }}</b
                   ><small
                     >{{ file.sourceFormat }} · {{ file.wordCount.toLocaleString() }} 字 ·
                     {{ file.recommendationReason }}</small
@@ -199,7 +200,6 @@ onBeforeUnmount(() => { navigation++ })
                 >
                   <option value="" disabled>请选择用途</option>
                   <option value="manuscript">正文</option>
-                  <option value="material">作品资料</option>
                   <option value="external">外部参考</option>
                   <option value="skip">暂不采用</option>
                 </select>
@@ -216,38 +216,6 @@ onBeforeUnmount(() => { navigation++ })
           >
         </section>
 
-        <section v-if="txtImportEntry !== 'create-from-files'" v-show="step === 0" class="import-section">
-          <div class="section-kicker">
-            <b>一、这份 TXT 是什么？</b><span>先分清正文、自己的创作资料和外部参考，避免互相污染。</span>
-          </div>
-          <div class="ownership-grid">
-            <button
-              type="button"
-              :class="{ selected: txtImport.ownership === 'owned' }"
-              @click="txtImport.ownership = 'owned';
-txtImport.externalConfirmed = false;"
-            >
-              <span>正文</span><b>我的小说书稿</b><small>逐章核对后进入正文，可以继续修改、续写与审校。</small>
-            </button>
-            <button
-              type="button"
-              :disabled="!current"
-              :class="{ selected: txtImport.ownership === 'material' }"
-              @click="txtImport.ownership = 'material';
-txtImport.externalConfirmed = false;"
-            >
-              <span>资料</span><b>我的作品相关</b
-              ><small>人物、大纲、设定和情节碎片进入本书素材库，不会冒充正式事实。</small>
-            </button>
-            <button
-              type="button"
-              :class="{ selected: txtImport.ownership === 'external' }"
-              @click="txtImport.ownership = 'external'"
-            >
-              <span>外部</span><b>别人的作品</b><small>只作参考收藏，不混进正文，也不自动进入模型上下文。</small>
-            </button>
-          </div>
-        </section>
 
         <section v-if="txtImport.ownership === 'owned'" v-show="step === 2" class="import-section compact-section">
           <div class="section-kicker"><b>二、创作方式</b><span>只记录来源，不影响你继续编辑。</span></div>
@@ -320,7 +288,9 @@ txtImport.externalConfirmed = false;"
                   }"
                   v-model="txtImport.genre"
                 >
-                  <option v-for="item in genreCatalog" :key="item.id" :value="item.id">{{ item.label }}</option>
+                  <optgroup v-for="ch in genreChannels" :key="ch.id" :label="ch.label">
+                    <option v-for="item in genresForChannel(ch.id)" :key="item.id" :value="item.id">{{ item.label }}</option>
+                  </optgroup>
                 </select></label
               >
               <label v-if="txtImport.destination === 'new'" class="import-path"
@@ -341,55 +311,12 @@ txtImport.externalConfirmed = false;"
               </div>
             </div>
           </template>
-          <template v-else-if="txtImport.ownership === 'material'">
-            <label class="single-title"
-              >资料名称<input
-                v-assist-field="{
-                  id: 'AppShell.txtImport.title',
-                  read: () => txtImport.title,
-                  write: (value) => {
-                    txtImport.title = String(value)
-                  },
-                  identity: () => txtImport
-                }"
-                v-model="txtImport.title"
-            /></label>
-            <div v-if="current" class="current-destination reference-destination">
-              <span>归入统一素材库</span><b>{{ current.title }}</b
-              ><small>原始 TXT 留档，正文、人物锚点、正式事件和大纲都不会自动改变。</small>
-            </div>
-            <div v-else class="import-blocked">请先关闭此窗口，打开或新建一部作品，再导入作品相关资料。</div>
-          </template>
-          <template v-else>
-            <label class="single-title"
-              >资料名称<input
-                v-assist-field="{
-                  id: 'AppShell.txtImport.title',
-                  read: () => txtImport.title,
-                  write: (value) => {
-                    txtImport.title = String(value)
-                  },
-                  identity: () => txtImport
-                }"
-                v-model="txtImport.title"
-            /></label>
-            <div v-if="current" class="current-destination reference-destination">
-              <span>归入参考资料</span><b>{{ current.title }}</b
-              ><small>保存于“参考资料 / 外部书籍”，默认不进入任何生成提示词。</small>
-            </div>
-            <div v-else class="import-blocked">请先关闭此窗口，打开或新建一部作品，再导入外部参考书。</div>
-            <label v-if="current" class="reference-confirm"
-              ><input v-model="txtImport.externalConfirmed" type="checkbox" /><span
-                >我明白这不是我的正文，应用应将它与原创书稿严格分开。</span
-              ></label
-            >
-          </template>
         </section>
 
         <nav v-if="manuscriptFiles.length > 1" v-show="step === 1" class="import-file-tabs" aria-label="待核对正文文件">
           <button v-for="file in manuscriptFiles" :key="file.token" type="button" :aria-pressed="txtPreview?.token === file.token" @click="txtPreview = file">{{ file.fileName }}<small>{{ (manifestChapterSelections[file.token] || []).length }} / {{ file.chapterCount }} 章</small></button>
         </nav>
-        <p v-if="step === 1 && (txtImport.ownership !== 'owned' || (txtImportEntry === 'create-from-files' && !manuscriptFiles.length))" class="import-purpose-note">资料与外部参考不作为正文章节导入。若要从文稿建立作品，请返回第一步将至少一份文件标为正文。</p>
+        <p v-if="step === 1 && txtImportEntry === 'create-from-files' && !manuscriptFiles.length" class="import-purpose-note">若要从文稿建立作品，请返回第一步将至少一份文件标为正文。</p>
         <details
           v-show="step === 1"
           v-if="
@@ -458,12 +385,12 @@ txtImport.externalConfirmed = false;"
       <section v-show="step === 3" class="import-review" aria-label="导入确认摘要">
         <p class="eyebrow">READY TO ARCHIVE / 核对后入档</p>
         <h3>{{ txtImport.title || '尚未填写名称' }}</h3>
-        <dl><dt>导入内容</dt><dd>{{ txtImportEntry === 'create-from-files' ? `${importManifest?.files.length || 0} 份文件 · ${selectedChapters} 章正文` : txtImport.ownership === 'owned' ? `${selectedChapters} 章正文` : txtImport.ownership === 'material' ? '作品资料' : '外部参考' }}</dd>
+        <dl><dt>导入内容</dt><dd>{{ txtImportEntry === 'create-from-files' ? `${importManifest?.files.length || 0} 份文件 · ${selectedChapters} 章正文` : `${selectedChapters} 章正文` }}</dd>
           <dt>保存位置</dt><dd>{{ txtImport.ownership === 'owned' && txtImport.destination === 'new' ? txtImport.parentPath || '尚未选择文件夹' : current?.title || '尚未打开作品' }}</dd>
           <template v-if="txtImport.ownership === 'owned' && txtImport.destination === 'new'"><dt>模型分配</dt><dd>{{ !importModelsPreview ? '正在读取或尚未就绪，请返回作品配置查看' : importModelsPreview.withoutDefaults ? '这本书暂不使用 AI' : importModelsPreview.defaults.template ? '使用已配置的新书默认模型' : '尚无默认模型，可正常手写' }}</dd></template>
         </dl>
-        <p>原始文件完整留档。只有你确认的章节会进入正文，资料与外部参考分别保存。</p>
-        <p v-if="!txtCanImport" role="status" class="import-blocked">还有内容需要核对：请检查文件用途、正文章节选择、名称、保存位置及外部参考确认。</p>
+        <p>原始文件完整留档。只有你确认的章节会进入正文。</p>
+        <p v-if="!txtCanImport" role="status" class="import-blocked">还有内容需要核对：请检查正文章节选择、名称和保存位置。</p>
       </section>
       </div>
       <footer class="import-footer">
@@ -484,11 +411,7 @@ txtImport.externalConfirmed = false;"
                 ? '继续未完成导入'
                 : txtImportEntry === 'create-from-files'
                   ? '按清单建立作品'
-                  : txtImport.ownership === 'owned'
-                    ? `导入所选 ${txtImport.selectedChapterIndexes.length} 章`
-                    : txtImport.ownership === 'material'
-                      ? '存入我的素材'
-                      : '存入外部参考'
+                  : `导入所选 ${txtImport.selectedChapterIndexes.length} 章`
             }}</span
             ><i>收</i>
           </button>
@@ -524,6 +447,82 @@ txtImport.externalConfirmed = false;"
 .import-review dt { color:var(--muted); }.import-review dd { margin:0; overflow-wrap:anywhere; }
 .import-review > p { line-height:1.8; color:var(--muted); }
 .import-workpage :is(button,input,select):focus-visible { outline:2px solid var(--jade); outline-offset:3px; }
-@media(max-width:760px) { .txt-import-backdrop { padding:8px; }.txt-import-modal.import-workpage { width:calc(100vw - 16px); height:calc(100dvh - 16px); }.import-workpage > .import-heading,.import-workpage .import-scroll,.import-workpage > .import-footer { padding:14px 18px; }.import-steps { padding:0 12px; }.import-steps button { gap:5px; font-size:12px; }.import-footer > span { display:none; }.import-workpage > .import-footer { justify-content:flex-end; }.import-review { padding:18px; }.import-review dl { grid-template-columns:70px minmax(0,1fr); } }
+@media(max-width:760px) { .txt-import-backdrop { padding:8px; }.txt-import-modal.import-workpage { width:calc(100vw - 16px); height:calc(100dvh - 16px); }.import-workpage > .import-heading,.import-workpage .import-scroll,.import-workpage > .import-footer { padding:14px 18px; }.import-steps { padding:0 12px; }.import-steps button { gap:4px; font-size:12px; }.import-footer > span { display:none; }.import-workpage > .import-footer { justify-content:flex-end; }.import-review { padding:18px; }.import-review dl { grid-template-columns:70px minmax(0,1fr); } }
 @media(prefers-reduced-motion:reduce) { .import-steps button { transition:none; } }
+</style>
+
+
+<style>
+/* Spatial skin only: the import controller remains the authority for all steps. */
+:root[data-ui-style=spatial] .txt-import-backdrop {
+  background:#193a344d;backdrop-filter:blur(5px);
+}
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage {
+  width:min(1120px,calc(100vw - 40px));height:min(860px,calc(100dvh - 40px));
+  border:1px solid var(--line-strong);border-left:6px solid var(--studio-mint);border-radius:18px 14px 14px 18px;
+  background:var(--surface-raised) url('../../../assets/floating-studio/home-v2/paper-grain.svg');
+  color:var(--ink);box-shadow:0 6px 0 var(--studio-mint),0 22px 64px #203f3430;
+}
+:root[data-ui-style=spatial] .txt-import-backdrop .import-heading {
+  padding:22px 28px 18px;background:linear-gradient(115deg,var(--jade-wash),transparent 75%);border-color:var(--line);
+}
+:root[data-ui-style=spatial] .txt-import-backdrop .import-heading h2 { font:800 28px/1.4 'Lanjian Studio Serif',var(--serif); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-heading .eyebrow { font:12px/1.5 var(--sans);color:var(--muted);letter-spacing:.08em; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-heading>button { width:36px;height:36px;flex:none;border:1px solid var(--line);border-radius:50%;background:var(--surface-raised);color:var(--ink); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps { gap:10px;padding:14px 28px;border-color:var(--line); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps button {
+  gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px 12px 9px 6px;
+  background:var(--surface-raised);color:var(--muted);font:600 14px/1.5 var(--sans);
+  box-shadow:0 3px 0 color-mix(in srgb,var(--studio-mint) 55%,transparent);
+  transition:background-color 160ms ease,border-color 160ms ease,translate 160ms ease;
+}
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps i { display:grid;place-items:center;width:26px;height:26px;flex:none;border-radius:50%;background:var(--jade-wash);color:var(--jade);font:12px var(--sans);opacity:1; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps button[aria-current] { border-color:var(--studio-coral);background:color-mix(in srgb,var(--studio-coral) 7%,var(--surface-raised));color:var(--ink);box-shadow:0 3px 0 color-mix(in srgb,var(--studio-coral) 36%,var(--surface)); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps button[aria-current] i { background:color-mix(in srgb,var(--studio-coral) 17%,var(--surface-raised));color:var(--ink); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-steps button:enabled:hover { translate:0 -2px;border-color:var(--jade); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage .import-scroll { padding:22px 28px;scroll-padding-block:16px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-step-heading { margin-bottom:18px;font:800 23px/1.4 'Lanjian Studio Serif',var(--serif);border-left:4px solid var(--studio-mint);padding-left:12px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .file-rubbing { background:var(--jade-wash);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--studio-mint);border-radius:12px;padding:14px 16px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .file-rubbing :is(small,i) { color:var(--muted);font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.file-rubbing b,.manifest-file-main b) { white-space:normal;overflow-wrap:anywhere;font:700 15px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .file-seal { flex:none;border:1px solid var(--line);border-radius:11px;background:var(--surface-raised);color:var(--jade);font:700 21px var(--serif); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.import-purpose-note,.continuation-file-queue-empty,.import-review) { border:1px solid var(--line);border-radius:12px;background:var(--surface-raised);color:var(--ink);padding:18px 20px; }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.import-purpose-note p,.continuation-file-queue-empty p,.manifest-summary,.section-kicker>span) { font:13px/1.8 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .txt-import-backdrop .section-kicker { gap:8px;flex-wrap:wrap; }
+:root[data-ui-style=spatial] .txt-import-backdrop .section-kicker>b { font:700 16px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .txt-import-backdrop .manifest-file { gap:14px;padding:14px;border-radius:8px 12px 10px 6px;background:var(--surface-raised);box-shadow:-3px 3px 0 var(--studio-mint); }
+:root[data-ui-style=spatial] .txt-import-backdrop .manifest-file.active { border-color:var(--jade);background:color-mix(in srgb,var(--jade-wash) 35%,var(--surface-raised)); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.manifest-file-main small,.manifest-file>label,.import-fields>label,.single-title,.reference-confirm) { font:13px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage :is(input:not([type=checkbox]),select) { min-width:0;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);font:14px/1.5 var(--sans);min-height:38px;padding:6px 10px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage input[type=checkbox] { accent-color:var(--jade); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.origin-pills button,.manifest-file-order button,.import-file-tabs button) { border:1px solid var(--line);border-radius:9px;background:var(--surface-raised);color:var(--ink);font:13px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.origin-pills button.selected,.import-file-tabs button[aria-pressed=true]) { background:var(--jade-wash);border-color:var(--jade); }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview { border:1px solid var(--line);border-radius:12px;background:var(--surface-raised);overflow:hidden; }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview summary { gap:14px;flex-wrap:wrap;padding:16px;font:700 16px/1.6 var(--serif);background:var(--jade-wash);overflow-wrap:anywhere; }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview summary small { font:13px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview ol { max-height:none;overflow:visible;padding:0 16px 12px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview li { grid-template-columns:54px minmax(0,1fr);gap:12px;padding:14px 0; }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-select { font:12px/1.6 var(--sans);color:var(--jade); }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview li strong { font:700 16px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .txt-import-backdrop .chapter-preview li :is(small,em) { font:13px/1.7 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-review { margin:12px auto;max-width:none;border-top:4px solid var(--studio-mint);box-shadow:0 4px 0 color-mix(in srgb,var(--studio-mint) 55%,transparent); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-review h3 { font:800 27px/1.5 'Lanjian Studio Serif',var(--serif);overflow-wrap:anywhere;margin:12px 0 20px; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-review .eyebrow { font:12px/1.5 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage>.import-footer { padding:16px 28px;border-color:var(--line);background:var(--surface-raised); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage :is(.seal-action,.text-action) { border:1px solid var(--line-strong);border-radius:22px;padding:8px 18px;background:var(--surface-raised);color:var(--ink);font:600 14px/1.5 var(--sans);box-shadow:none; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage .seal-action { border-color:color-mix(in srgb,var(--studio-coral) 45%,var(--line));background:color-mix(in srgb,var(--studio-coral) 13%,var(--surface-raised)); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage .seal-action::before,:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage .seal-action::after { display:none; }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage .seal-action i { border:0;background:none;color:inherit;font:18px var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-workpage button:disabled { cursor:default; }
+/* Single-document import uses the same material cards as the multi-file flow. */
+:root[data-ui-style=spatial] .txt-import-backdrop .ownership-grid button { padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface-raised);color:var(--ink); }
+:root[data-ui-style=spatial] .txt-import-backdrop .ownership-grid button.selected { border-color:var(--jade);background:var(--jade-wash); }
+:root[data-ui-style=spatial] .txt-import-backdrop .ownership-grid button>span { color:var(--jade);font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .ownership-grid button b { font:700 18px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .txt-import-backdrop .ownership-grid button small { color:var(--muted);font:13px/1.7 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop :is(.import-blocked,.chapter-diagnostic,.import-warnings,.current-destination small) { font:13px/1.7 var(--sans); }
+:root[data-ui-style=spatial] .txt-import-backdrop .import-blocked { border-radius:8px;border-color:var(--studio-coral);background:color-mix(in srgb,var(--studio-coral) 8%,var(--surface-raised));color:var(--ink); }
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .txt-import-backdrop .import-workpage * { transition:none!important;translate:none!important; }
+}
 </style>

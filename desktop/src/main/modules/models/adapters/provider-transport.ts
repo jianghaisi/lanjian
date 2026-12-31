@@ -78,10 +78,18 @@ export async function readProviderJson(response: Response, signal?: AbortSignal)
   await consumeProviderResponse(response, signal ?? AbortSignal.timeout(300000), value => { result = value }, RESPONSE_BYTES, false)
   return result ?? providerInvalid()
 }
-export function assertSuccessfulStop(reason: unknown, allowed: string[]): asserts reason is string {
+/** 未声明上限时给出可直接填写的建议值；已声明上限的型号不需要作者手填。 */
+export function outputLimitSuggestion(c: CompiledRemoteConfig): number | undefined {
+  return c.generation.capabilities.maxOutputTokens === undefined ? c.generation.outputTokens : undefined
+}
+
+export function assertSuccessfulStop(reason: unknown, allowed: string[], suggestion?: number): asserts reason is string {
   if (typeof reason === 'string' && allowed.includes(reason)) return
   const stop = typeof reason === 'string' ? reason.toLowerCase() : ''
-  if (['max_tokens', 'length', 'max_output_tokens'].includes(stop)) return providerInvalid('输出达到预算上限，内容未完整返回，未执行不完整的工具调用。请提高最大输出预算、降低思考预算或缩小请求范围后重试。')
+  const limitHint = suggestion === undefined
+    ? '请在模型设置里提高最大输出，或降低思考预算、缩小请求范围后重试。'
+    : `若这个型号没有声明输出上限，请在模型设置里把最大输出填为 ${suggestion} tokens（本次任务建议值）；也可以降低思考预算或缩小请求范围后重试。`
+  if (['max_tokens', 'length', 'max_output_tokens'].includes(stop)) return providerInvalid(`输出达到预算上限，内容未完整返回，未执行不完整的工具调用。${limitHint}`)
   if (['model_context_window_exceeded', 'context_length_exceeded'].includes(stop)) return providerInvalid('输入与输出超出上下文容量，请缩小本次上下文后重试。')
   if (['refusal', 'content_filter', 'safety', 'recitation', 'blocklist', 'prohibited_content', 'spii', 'image_safety'].includes(stop)) return providerInvalid('模型拒绝了本次请求，未生成完整结果，也未执行不完整的工具调用。请调整要求后重试；增加输出预算不能解决此类拒绝。')
   if (['malformed_function_call', 'unexpected_tool_call'].includes(stop)) return providerInvalid('模型返回的工具调用格式无效，未执行该调用。可重试；反复出现时请检查接口的工具兼容性或选择其他支持工具的型号。')

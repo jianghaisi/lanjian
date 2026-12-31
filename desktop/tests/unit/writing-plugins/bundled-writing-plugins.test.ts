@@ -94,14 +94,14 @@ function sources(model: (input: JsonObject) => JsonValue, calls: { method: strin
 test('romance and scene tools read actual saved hierarchy once, call the book model and only return suggestions', async () => {
   for (const [id, marker] of [['romance-arc', '关系转折'], ['scene-rhythm', '场景表']]) {
     const calls: { method: string; input: JsonObject }[] = []
-    const result = value(await run(id, { outlineKey: 'stage-2', focus: '保留双方独立目标' }, sources(input => {
+    const result = value(await run(id, { outlineKey: 'volume-2', focus: '保留双方独立目标' }, sources(input => {
       assert.match(String(input.instruction), new RegExp(marker)); assert.match(String(input.instruction), /动态境界和固定系统/)
       for (const text of ['总纲：合作', '章纲：雨夜', '系统模板', '保留双方独立目标']) assert.ok(String(input.draft).includes(text))
       return { text: '合成规划建议，仅用于协议验证。', notice: '' }
     }, calls)))
     assert.equal(result.text, '合成规划建议，仅用于协议验证。'); assert.match(String(result.notice), /未写入/)
     assert.deepEqual(result.truncatedSources, [])
-    assert.deepEqual(calls.map(c => [c.method, c.input.kind ?? 'model', c.input.key ?? '']), [['book.read', 'context', ''], ['book.read', 'outline', 'total'], ['book.read', 'outline', 'stage-2'], ['model.generate', 'model', '']])
+    assert.deepEqual(calls.map(c => [c.method, c.input.kind ?? 'model', c.input.key ?? '']), [['book.read', 'context', ''], ['book.read', 'outline', 'total'], ['book.read', 'outline', 'volume-2'], ['model.generate', 'model', '']])
   }
 })
 
@@ -124,6 +124,9 @@ test('missing sources, invalid keys, empty or failed model results fail without 
   calls = []
   assert.equal((await run('romance-arc', { ...input, outlineKey: '../other-book' }, sources(() => ({}), calls))).ok, false)
   assert.deepEqual(calls, [])
+  calls = []
+  assert.equal((await run('romance-arc', { ...input, outlineKey: 'stage-2' }, sources(() => ({}), calls))).ok, false)
+  assert.deepEqual(calls, [])
   const invalidOutputs: JsonValue[] = [{ text: '', notice: '' }, { text: '  ', notice: '' }, { notice: '' }]
   for (const output of invalidOutputs) {
     assert.equal((await run('scene-rhythm', input, sources(() => output, []))).ok, false)
@@ -135,11 +138,11 @@ test('missing sources, invalid keys, empty or failed model results fail without 
 
 test('source and report ceilings are explicit and valid at maximum Chinese input sizes', async () => {
   const calls: { method: string; input: JsonObject }[] = []
-  const result = value(await run('chapter-consistency', { outlineKey: 'stage-2', chapterId: 7, focus: '关'.repeat(2000) }, sources(input => {
+  const result = value(await run('chapter-consistency', { outlineKey: 'volume-2', chapterId: 7, focus: '关'.repeat(2000) }, sources(input => {
     assert.ok(Buffer.byteLength(JSON.stringify(input)) < 128 * 1024)
     assert.match(String(input.draft), /材料已截断/)
     return { text: '报'.repeat(35000), notice: '' }
-  }, calls, { context: '设'.repeat(9000), total: '总'.repeat(8000), 'stage-2': '章'.repeat(8000), chapter: '文'.repeat(13000) })))
+  }, calls, { context: '设'.repeat(9000), total: '总'.repeat(8000), 'volume-2': '章'.repeat(8000), chapter: '文'.repeat(13000) })))
   assert.equal((result.truncatedSources as JsonValue[]).length, 5)
   assert.ok(String(result.text).length <= 32000); assert.match(String(result.notice), /不能视为完整审校/)
 })

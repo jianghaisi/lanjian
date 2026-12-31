@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { AppError, isAppError } from '../../../core/errors/app-error'
 import { fieldSpec, sameFieldSnapshot, validateFieldValue } from '../domain/assistant-field-target'
-import type { FieldApplicationInput, FieldApplicationPermit, FieldCandidate, FieldContext, FieldRequest, FieldTarget, FieldTask } from '../../../../contracts/assistant/field-assistant-contracts'
+import type { FieldApplicationInput, FieldApplicationPermit, FieldCandidate, FieldContext, FieldRequest, FieldTarget, FieldTask, FieldTaskProgress } from '../../../../contracts/assistant/field-assistant-contracts'
 import { storyOutlineFieldIds } from '../../../../contracts/planning/outline-story-guidance'
 import { completeStoryOutline } from '../../planning/application/story-outline-review'
 import { StructuredResponseFailure } from './structured-response-repair'
@@ -40,7 +40,7 @@ export class FieldAssistantService {
     await this.ports.assertScope(request.target.workItemId)
     const old=(await this.ports.readTasks(request.target.workItemId)).find(t=>t.id===request.operationId)
     if(old){if(!sameFieldSnapshot(old.target,request.target))throw conflict();return old}
-    const now=new Date().toISOString(), task:FieldTask={id:request.operationId,target:structuredClone(request.target),status:'running',createdAt:now,updatedAt:now}
+    const now=new Date().toISOString(), task:FieldTask={id:request.operationId,target:structuredClone(request.target),status:'running',createdAt:now,updatedAt:now,progress:{phase:'preparing',message:'正在准备修改依据……',modelCalls:0,updatedAt:now}}
     const controller=new AbortController()
     this.running.set(task.id,{task,controller})
     try { await this.ports.writeTask(task) } catch(error){this.running.delete(task.id);throw error}
@@ -48,10 +48,17 @@ export class FieldAssistantService {
     return structuredClone(task)
   }
   private async generate(task:FieldTask,request:FieldRequest,controller:AbortController){
+    let modelCalls=task.progress?.modelCalls ?? 0
+    const publishProgress = (phase: FieldTaskProgress['phase'], message: string) => {
+      const updatedAt = new Date().toISOString()
+      task.progress = { phase, message: message.slice(0, 500), modelCalls, updatedAt }
+      task.updatedAt = updatedAt
+    }
     try{
       const context=await this.ports.context(task.target), prepared=await this.ports.prepareModel(request)
       await this.ports.assertScope(task.target.workItemId)
       if(controller.signal.aborted)return
+      publishProgress('generating', '正在生成修改建议……')
       const spec=fieldSpec(task.target.fieldId)
       const policy=task.target.workItemId===null||spec.scope==='application'?creativePolicyRun():await this.capturePolicy()
       const methods=policy.resolve(fieldPolicySlot(task.target.fieldId))
@@ -61,6 +68,8 @@ export class FieldAssistantService {
         controller.signal.throwIfAborted()
         await this.ports.assertScope(task.target.workItemId)
         if(hash(await this.ports.context(task.target))!==hash(context))throw conflict()
+        modelCalls += 1
+        publishProgress('generating', `正在请求模型（第 ${modelCalls} 次）……`)
         return withCreativePolicy(policy,()=>prepared.complete(next,draft,background,controller.signal))
       }
       const instruction=JSON.stringify({task:'改写一个指定输入内容，输出 JSON 对象，且只含 value 字段。',field:spec.label,type:spec.kind,constraints:{min:spec.min,max:spec.max,step:spec.step,maxLength:spec.maxLength,options:spec.options||task.target.options},currentValue:task.target.value,authorRequest:request.instruction})
@@ -84,7 +93,18 @@ export class FieldAssistantService {
           ai:{complete}, policy, task:'outline', signal:controller.signal, repairAttempts:0,
           instruction, systemContext:`${systemContext}\n只改指定字段；标题仍是标题、名单仍是名单，不扩写其他层。背景缺少本卷/本章具体上游时，不编造重要前史或认定其他卷为当前父级。`,
           parent:`${context}\n目标字段当前草稿（尚非正式依据）：${String(task.target.value)}`,
-          parse, nameProjection:value=>typeof value.value==='string'?[value.value]:[]
+          parse, nameProjection:value=>typeof value.value==='string'?[value.value]:[],
+          onPhase: phase => {
+            const mapped: Record<typeof phase, [FieldTaskProgress['phase'], string]> = {
+              'model-request': ['generating', `正在生成候选（第 ${modelCalls + 1} 次模型请求）……`],
+              'model-returned': ['reviewing', '模型已返回，正在进行内容复核……'],
+              reviewing: ['reviewing', '正在复核总纲内容与上游依据……'],
+              repairing: ['generating', '正在根据复核意见修订候选……'],
+              validated: ['validating', '复核通过，正在整理可采用建议……']
+            }
+            const [nextPhase, message] = mapped[phase]
+            publishProgress(nextPhase, message)
+          }
         })
         after=candidate.value
       }else after=parse((await complete(instruction,'',systemContext)).content).value
@@ -94,10 +114,10 @@ export class FieldAssistantService {
       await policy.assertAuthorized?.()
       if(Object.is(after,task.target.value))throw new AppError('AI_RESPONSE_INVALID','模型返回的内容与当前输入相同，没有产生修改建议。请补充具体修改要求后重试。',{recoverable:true})
       task.candidate={id:randomUUID(),operationId:task.id,target:task.target,before:task.target.value,after,dependencyFingerprint:hash(context),model:prepared.model,connectionId:prepared.connectionId,createdAt:new Date().toISOString(),status:'candidate',creativePolicy:provenance}
-      task.status='completed'
+      task.status='completed'; publishProgress('completed', '修改建议已生成，等待你核对和采用。')
     }catch(error){
       if(controller.signal.aborted)return
-      task.status='failed';task.error=(isAppError(error)?error.message:'生成未完成，请检查模型连接后重试。当前输入已保留。').slice(0,500)
+      task.status='failed';task.error=(isAppError(error)?error.message:'生成未完成，请检查模型连接后重试。当前输入已保留。').slice(0,500); publishProgress('failed', task.error)
       if(error instanceof StructuredResponseFailure)task.rawResult=JSON.stringify({originalContent:error.originalContent,lastContent:error.lastContent,repairAttempts:error.repairAttempts}).slice(0,2_000_000)
     }finally{
       task.updatedAt=new Date().toISOString()
@@ -106,7 +126,11 @@ export class FieldAssistantService {
     }
   }
   async recent(scope:string|null):Promise<FieldTask[]>{await this.ports.assertScope(scope);return (await this.ports.readTasks(scope)).map(task=>this.recoveredProjection(task))}
-  private recoveredProjection(task:FieldTask):FieldTask { return task.status==='running'&&!this.running.has(task.id)?{...task,status:'failed',error:'上次生成已中断。输入草稿没有改动，请重新发起。'}:task }
+  private recoveredProjection(task:FieldTask):FieldTask {
+    return task.status==='running'&&!this.running.has(task.id)
+      ? {...task,status:'failed',error:'上次生成已中断。输入草稿没有改动，请重新发起。',progress:{phase:'interrupted',message:'上次生成已中断，未检测到仍在运行的处理会话。',modelCalls:task.progress?.modelCalls ?? 0,updatedAt:new Date().toISOString()}}
+      : task
+  }
   async task(id:string,scope:string|null):Promise<FieldTask>{
     await this.ports.assertScope(scope)
     const task=this.running.get(id)?.task||(await this.ports.readTasks(scope)).find(t=>t.id===id)
@@ -115,7 +139,7 @@ export class FieldAssistantService {
   }
   async cancel(id:string,scope:string|null):Promise<FieldTask>{
     const task=await this.task(id,scope),running=this.running.get(id)
-    if(running){running.controller.abort();running.task.status='cancelled';running.task.updatedAt=new Date().toISOString();delete running.task.candidate;await this.ports.writeTask(running.task);return structuredClone(running.task)}
+    if(running){running.controller.abort();running.task.status='cancelled';const updatedAt=new Date().toISOString();running.task.updatedAt=updatedAt;running.task.progress={phase:'cancelled',message:'任务已停止，已有输入和候选均已保留。',modelCalls:running.task.progress?.modelCalls ?? 0,updatedAt};delete running.task.candidate;await this.ports.writeTask(running.task);return structuredClone(running.task)}
     return task
   }
   async prepareApplication(input:FieldApplicationInput):Promise<FieldApplicationPermit>{

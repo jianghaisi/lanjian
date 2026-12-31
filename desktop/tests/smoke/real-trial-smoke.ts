@@ -52,8 +52,8 @@ export async function runRealTrialSmoke(window: BrowserWindow, capturePath?: str
     Array.from(document.querySelectorAll('[data-activity="settings"]')).find(visible)?.click()
     if (!await until(() => document.querySelector('[data-testid="settings-category-data"]'))) return { ok: false, step: 'settings-open' }
     document.querySelector('[data-testid="settings-category-data"]')?.click()
-    if (!await until(() => document.querySelector('[data-testid="settings-nav-trial"]'))) return { ok: false, step: 'data-category' }
-    document.querySelector('[data-testid="settings-nav-trial"]')?.click()
+    if (!await until(() => document.querySelector('[data-testid="settings-section-tab-trial"]'))) return { ok: false, step: 'data-category' }
+    document.querySelector('[data-testid="settings-section-tab-trial"]')?.click()
     if (!await until(() => {
       const save = document.querySelector('[data-testid="save-real-trial-chapter"]')
       return save && !save.disabled

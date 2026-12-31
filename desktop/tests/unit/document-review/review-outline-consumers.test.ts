@@ -13,27 +13,23 @@ function identity() {
   return { current, workspaceRequests }
 }
 
-for (const kind of ['stage', 'chapter'] as const) test(`${kind}: confirmed review save needs no second document read and preserves later input`, async () => {
+test('chapter: confirmed review save needs no second document read and preserves later input', async () => {
   const scope = identity(), gate = deferred<void>(), calls: string[] = []
-  const stage = { stage: 1, volume: 1, title: '旧标题', content: '原稿', chapterIds: [3], mirrorStatus: 'synced' }
   const ports = {
-    ...scope, busy: ref(false), chapterOrderIssue: ref(''), selectedStage: ref(1), selectedId: ref(3),
-    stageTitle: ref('新标题'), stageOutline: ref('提交稿'), stageOutlines: ref([stage]),
-    lastSavedStageTitle: ref('旧标题'), lastSavedStageOutline: ref('原稿'), chapterOutline: ref('提交稿'), lastSavedChapterOutline: ref('原稿'),
+    ...scope, busy: ref(false), chapterOrderIssue: ref(''), selectedId: ref(3),
+    chapterOutline: ref('提交稿'), lastSavedChapterOutline: ref('原稿'),
     guard: async (operation: () => Promise<unknown>) => operation(), notice() {}, refreshWorkflow: async () => {},
     outlineStorageFeedback: { record: () => assert.fail('review results do not contain storage receipts'), refresh: async () => { calls.push('storage-read') } },
     outlineEditor: ref({ saveReviewedDraft: async () => { calls.push('review-save'); await gate.promise; return { snapshot: { title: '主进程标题', content: '主进程确认稿' } } } }),
     desktop: { outlines: { list: async () => { calls.push('document-read'); throw new Error('保存后文档读取中断') } }, chapterOutlines: { get: async () => { calls.push('document-read'); throw new Error('保存后文档读取中断') } } }
   }
   const actions = createPlanningOutlinesActions(ports)
-  const saving = kind === 'stage' ? actions.saveStageOutline() : actions.saveChapterOutline()
-  ports.stageTitle.value = '保存后新标题'; ports.stageOutline.value = '保存后新输入'; ports.chapterOutline.value = '保存后新输入'
-  ports.stageOutlines.value = [{ ...stage, volume: 2, chapterIds: [4] }]
+  const saving = actions.saveChapterOutline()
+  ports.chapterOutline.value = '保存后新输入'
   gate.resolve(); await saving
   assert.deepEqual(calls, ['review-save', 'storage-read'])
-  assert.equal(kind === 'stage' ? ports.lastSavedStageOutline.value : ports.lastSavedChapterOutline.value, '主进程确认稿')
-  assert.equal(ports.stageOutline.value, '保存后新输入'); assert.equal(ports.chapterOutline.value, '保存后新输入'); assert.equal(ports.stageTitle.value, '保存后新标题')
-  if (kind === 'stage') { assert.equal(ports.lastSavedStageTitle.value, '主进程标题'); assert.deepEqual(ports.stageOutlines.value[0].chapterIds, [4]); assert.equal(ports.stageOutlines.value[0].volume, 2); assert.equal(ports.stageOutlines.value[0].mirrorStatus, undefined) }
+  assert.equal(ports.lastSavedChapterOutline.value, '主进程确认稿')
+  assert.equal(ports.chapterOutline.value, '保存后新输入')
 })
 
 function plannedFixture() {

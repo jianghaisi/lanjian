@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type { ModelConnectionsApi } from '../../../../contracts/models/model-connections-contracts'
 import type { GenerationTarget } from '../../../../contracts/models/generation-parameters'
 import { remoteModelProtocol } from '../../../../contracts/models/model-connections'
@@ -11,32 +11,92 @@ import ArchiveAction from '../../../ui/ArchiveAction.vue'
 import ModelCatalogPicker from './ModelCatalogPicker.vue'
 import ModelParameterEditor from './ModelParameterEditor.vue'
 import { sessionModelCatalogs as catalogs } from '../composables/model-catalog-session'
+
 type SourceOption = { value: string; label: string; disabled?: boolean; protocol?: string; baseUrl?: string; revision?: number }
 const draft = defineModel<RoutingDraft>({ required: true })
 const props = defineProps<{ options: SourceOption[]; api?: ModelConnectionsApi; localModels?: LocalModelView[]; disabled?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
+
 const routingModeName = useId()
-const showInactive = ref(false), chooseSource = ref(false), loading = ref(''), errors = ref<Record<string, { revision: number; message: string }>>({})
+const showInactive = ref(false)
+const loading = ref('')
+const errors = ref<Record<string, { revision: number; message: string }>>({})
 const undo = ref<Partial<Record<ModelSlot, ProfileDraft>>>({})
 const taskCopyVersion = ref(0)
 let generation = 0
-const slots = computed(() => (Object.keys(modelTaskLabels) as ModelSlot[]).filter(slot => showInactive.value || (slot === 'shared') === (draft.value.routingMode === 'shared')))
+
+const slotDescriptions: Record<ModelSlot, string> = {
+  shared: '总纲、卷纲、章纲、正文与按需审校统一路由至同一主力模型。',
+  outline: '总纲与详细卷纲结构规划，适合逻辑严密的长上下文模型。',
+  chapterOutline: '按卷纲逐章生成详细章纲与四要素纪事计划。',
+  prose: '章节正文起草、续写与润色，适合中文叙事语感自然的模型。',
+  review: '对照章纲、设定与前文按需检查正文矛盾或遗漏。'
+}
+
+const slots = computed(() =>
+  (Object.keys(modelTaskLabels) as ModelSlot[]).filter(
+    slot => showInactive.value || (slot === 'shared') === (draft.value.routingMode === 'shared')
+  )
+)
 const enabledGlobals = computed(() => props.options.filter(o => o.value.startsWith('global:') && !o.disabled))
-function currentSource(key: string, revision: number) { return props.options.some(o => o.value === key && o.revision === revision && !o.disabled) }
-function source(slot: ModelSlot) { return props.options.find(o => o.value === draft.value.profiles[slot].selection) ?? (!draft.value.profiles[slot].selection && enabledGlobals.value.length === 1 ? enabledGlobals.value[0] : undefined) }
-function connections(slot: ModelSlot) { const o = source(slot); return o ? [{ id: o.value === 'local' ? LOCAL_CONNECTION_ID : o.value, name: o.label, baseUrl: o.baseUrl, enabled: !o.disabled }] : [] }
-function snapshot(slot: ModelSlot) { const o = source(slot), c = o && catalogs.value[o.value]; return c && c.revision === o?.revision ? c : undefined }
+const selectableSources = computed(() => props.options.filter(o => !o.disabled))
+
+function currentSource(key: string, revision: number) {
+  return props.options.some(o => o.value === key && o.revision === revision && !o.disabled)
+}
+function source(slot: ModelSlot) {
+  return (
+    props.options.find(o => o.value === draft.value.profiles[slot].selection) ??
+    (!draft.value.profiles[slot].selection && enabledGlobals.value.length === 1 ? enabledGlobals.value[0] : undefined)
+  )
+}
+function connections(slot: ModelSlot) {
+  const o = source(slot)
+  return o ? [{ id: o.value === 'local' ? LOCAL_CONNECTION_ID : o.value, name: o.label, baseUrl: o.baseUrl, enabled: !o.disabled }] : []
+}
+function snapshot(slot: ModelSlot) {
+  const o = source(slot)
+  const c = o && catalogs.value[o.value]
+  return c && c.revision === o?.revision ? c : undefined
+}
 function choices(slot: ModelSlot) {
-  const c = connections(slot), p = draft.value.profiles[slot]
+  const c = connections(slot)
+  const p = draft.value.profiles[slot]
   const entries = snapshot(slot)?.entries ?? []
-  const models = source(slot)?.value === 'local' ? (props.localModels?.map(m => m.id) ?? [LOCAL_QWEN_ID]) : entries.map(e => e.id)
-  return buildModelCatalog(c, c.length ? { [c[0].id]: models } : {}, c.length && p.model ? [{ connectionId: c[0].id, model: p.model }] : [], props.localModels ?? [], c.length ? { [c[0].id]: entries } : {})
+  const readyLocalModels = props.localModels?.filter(m => m.state === 'ready') ?? []
+  const localIds = (readyLocalModels.length ? readyLocalModels : (props.localModels ?? [])).map(m => m.id)
+  const models = source(slot)?.value === 'local' ? (localIds.length ? localIds : [LOCAL_QWEN_ID]) : entries.map(e => e.id)
+  return buildModelCatalog(
+    c,
+    c.length ? { [c[0].id]: models } : {},
+    c.length && p.model ? [{ connectionId: c[0].id, model: p.model }] : [],
+    props.localModels ?? [],
+    c.length ? { [c[0].id]: entries } : {}
+  )
 }
 function target(slot: ModelSlot): GenerationTarget {
-  const o = source(slot), model = draft.value.profiles[slot].model
+  const o = source(slot)
+  const model = draft.value.profiles[slot].model
   const local = props.localModels?.find(m => m.id === model)
-  return { protocol: o?.value === 'local' ? 'local' : remoteModelProtocol(o?.protocol ?? 'openai-compatible'), baseUrl: o?.baseUrl, model,
-    metadata: snapshot(slot)?.entries.find(e => e.id === model), ...(o?.value === 'local' && local?.systemReserveTokens !== undefined ? { localLimits: { contextTokens: local.contextTokens, maxOutputTokens: local.maxOutputTokens, recommendedOutputTokens: local.recommendedOutputTokens, systemReserveTokens: local.systemReserveTokens, samplingDefaults: local.samplingDefaults } } : o?.value === 'local' && model === LOCAL_QWEN_ID ? { localLimits: LOCAL_QWEN_LIMITS } : {}) }
+  return {
+    protocol: o?.value === 'local' ? 'local' : remoteModelProtocol(o?.protocol ?? 'openai-compatible'),
+    baseUrl: o?.baseUrl,
+    model,
+    metadata: snapshot(slot)?.entries.find(e => e.id === model),
+    ...(o?.value === 'local' && local?.systemReserveTokens !== undefined
+      ? {
+          localLimits: {
+            contextTokens: local.contextTokens,
+            maxOutputTokens: local.maxOutputTokens,
+            recommendedOutputTokens: local.recommendedOutputTokens,
+            systemReserveTokens: local.systemReserveTokens,
+            samplingDefaults: local.samplingDefaults
+          }
+        }
+      : o?.value === 'local' && model === LOCAL_QWEN_ID
+        ? { localLimits: LOCAL_QWEN_LIMITS }
+        : {})
+  }
 }
 function change(slot: ModelSlot, model: string, selection: string) {
   const p = draft.value.profiles[slot]
@@ -44,14 +104,35 @@ function change(slot: ModelSlot, model: string, selection: string) {
   undo.value[slot] = JSON.parse(JSON.stringify(p))
   draft.value.profiles[slot] = selectModel(p, model, selection)
 }
-function selected(slot: ModelSlot, choice: ModelCatalogChoice | null) { if (choice && source(slot)) change(slot, choice.model, source(slot)!.value) }
-function changedSource(slot: ModelSlot, event: Event) {
-  generation++; if (loading.value) void props.api?.cancelTest(); loading.value = ''; emit('busy', false)
-  change(slot, draft.value.profiles[slot].model, (event.target as HTMLSelectElement).value)
+function selected(slot: ModelSlot, choice: ModelCatalogChoice | null) {
+  if (choice && source(slot)) change(slot, choice.model, source(slot)!.value)
 }
 function useLocal(slot: ModelSlot) {
-  generation++; if (loading.value) void props.api?.cancelTest(); loading.value = ''; emit('busy', false)
-  change(slot, props.localModels?.find(m => m.state === 'ready')?.id ?? props.localModels?.[0]?.id ?? LOCAL_QWEN_ID, 'local')
+  generation++
+  if (loading.value) void props.api?.cancelTest()
+  loading.value = ''
+  emit('busy', false)
+  const defaultLocalId =
+    props.localModels?.find(m => m.state === 'ready')?.id ?? props.localModels?.[0]?.id ?? LOCAL_QWEN_ID
+  change(slot, defaultLocalId, 'local')
+}
+function changedSource(slot: ModelSlot, event: Event) {
+  const nextVal = (event.target as HTMLSelectElement).value
+  if (nextVal === 'local') {
+    useLocal(slot)
+    return
+  }
+  generation++
+  if (loading.value) void props.api?.cancelTest()
+  loading.value = ''
+  emit('busy', false)
+  const prevSelection = draft.value.profiles[slot].selection
+  const nextModel = prevSelection === 'local' ? '' : draft.value.profiles[slot].model
+  change(slot, nextModel, nextVal)
+  const nextOpt = props.options.find(o => o.value === nextVal)
+  if (props.api && nextOpt && nextOpt.value.startsWith('global:') && !catalogs.value[nextVal]) {
+    void fetchModels(slot)
+  }
 }
 function copyToTasks() {
   if (props.disabled) return
@@ -63,114 +144,531 @@ function copyToTasks() {
 async function fetchModels(slot: ModelSlot) {
   const o = source(slot)
   if (!props.api || !o || !o.value.startsWith('global:') || o.revision === undefined || loading.value) return
-  const request = ++generation, key = o.value, revision = o.revision
-  loading.value = key; delete errors.value[key]; emit('busy', true); delete catalogs.value[key]
+  const request = ++generation
+  const key = o.value
+  const revision = o.revision
+  loading.value = key
+  delete errors.value[key]
+  emit('busy', true)
+  delete catalogs.value[key]
   try {
     const result = await props.api.catalog({ id: key.slice(7), revision })
     if (request !== generation || !currentSource(key, revision)) return
     if (result.id !== key.slice(7) || result.revision !== revision) throw Error('接口已变化，请重新获取型号。')
     if (!result.success) throw Error(result.message || '型号列表获取失败，可以手填型号。')
-    catalogs.value[key] = result.catalog ?? { connectionId: result.id, revision, protocol: remoteModelProtocol(o.protocol ?? 'openai-compatible'), fetchedAt: result.testedAt, complete: true, entries: result.models.map(id => ({ id })) }
+    catalogs.value[key] = result.catalog ?? {
+      connectionId: result.id,
+      revision,
+      protocol: remoteModelProtocol(o.protocol ?? 'openai-compatible'),
+      fetchedAt: result.testedAt,
+      complete: true,
+      entries: result.models.map(id => ({ id }))
+    }
   } catch (e) {
     if (request === generation && currentSource(key, revision)) {
-      // The validated desktop bridge rejects with a plain AppErrorDto, not an Error instance.
-      const message = e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' && e.message.trim() ? e.message : '型号列表获取失败，可以手填型号。'
+      const message =
+        e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' && e.message.trim()
+          ? e.message
+          : '型号列表获取失败，可以手填型号。'
       errors.value[key] = { revision, message }
     }
+  } finally {
+    if (request === generation) {
+      loading.value = ''
+      emit('busy', false)
+    }
   }
-  finally { if (request === generation) { loading.value = ''; emit('busy', false) } }
 }
-watch(() => props.options, () => {
-  for (const [key, c] of Object.entries(catalogs.value)) if (!currentSource(key, c.revision)) delete catalogs.value[key]
-  for (const [key, error] of Object.entries(errors.value)) if (!currentSource(key, error.revision)) delete errors.value[key]
-}, { deep: true })
-onBeforeUnmount(() => { generation++; if (loading.value) void props.api?.cancelTest(); emit('busy', false) })
+
+function shouldOpenParamsByDefault(slot: ModelSlot): boolean {
+  const p = draft.value.profiles[slot]
+  if (p.parameterPolicy?.mode === 'custom') return true
+  return Boolean(p.parameterInputErrors && Object.keys(p.parameterInputErrors).length > 0)
+}
+
+watch(
+  () => props.options,
+  () => {
+    for (const [key, c] of Object.entries(catalogs.value)) if (!currentSource(key, c.revision)) delete catalogs.value[key]
+    for (const [key, error] of Object.entries(errors.value)) if (!currentSource(key, error.revision)) delete errors.value[key]
+  },
+  { deep: true }
+)
+
+onMounted(() => {
+  if (!props.api) return
+  const firstActiveSlot = slots.value[0]
+  if (firstActiveSlot && source(firstActiveSlot)?.value.startsWith('global:') && !snapshot(firstActiveSlot)) {
+    void fetchModels(firstActiveSlot)
+  }
+})
+
+onBeforeUnmount(() => {
+  generation++
+  if (loading.value) void props.api?.cancelTest()
+  emit('busy', false)
+})
 </script>
+
 <template>
   <div class="model-routing-form" data-testid="model-routing-form">
+    <!-- Magpie Segmented Mode Bar -->
     <div class="routing-heading">
       <div class="routing-mode" role="radiogroup" aria-label="分配方式">
-        <label :class="{ active: draft.routingMode === 'shared' }"><input v-model="draft.routingMode" type="radio" :name="routingModeName" value="shared" :disabled="disabled"><span>统一模型</span><small>所有创作任务</small></label>
-        <label :class="{ active: draft.routingMode === 'perTask' }"><input v-model="draft.routingMode" type="radio" :name="routingModeName" value="perTask" :disabled="disabled"><span>按任务分配</span><small>分别选择型号</small></label>
+        <label :class="{ active: draft.routingMode === 'shared' }">
+          <input v-model="draft.routingMode" type="radio" :name="routingModeName" value="shared" :disabled="disabled" />
+          <span><b>全书统一模型（推荐）</b><small>全部创作环节共享同一模型</small></span>
+        </label>
+        <label :class="{ active: draft.routingMode === 'perTask' }">
+          <input v-model="draft.routingMode" type="radio" :name="routingModeName" value="perTask" :disabled="disabled" />
+          <span><b>按写作环节分工</b><small>为大纲、章纲、正文与审校分别路由</small></span>
+        </label>
       </div>
-      <p class="routing-help">{{ draft.routingMode === 'shared' ? '谋篇、章纲、正文与审校，共用下面的选择。' : '各项任务独立选择，已有参数会保留。' }}</p>
+
+      <div v-if="draft.routingMode === 'perTask'" class="routing-quick-sync">
+        <ArchiveAction compact :disabled="disabled" @click="copyToTasks">把统一选择复制到四项任务</ArchiveAction>
+      </div>
     </div>
-    <fieldset v-for="slot in slots" :key="slot" class="routing-dossier" :disabled="disabled" :data-model-slot="slot">
-      <legend class="visually-hidden">{{ modelTaskLabels[slot] }}</legend>
-      <div class="profile-face">
-        <header class="profile-heading"><div><span class="archive-kicker">{{ slot === 'shared' ? 'WRITING / 创作模型' : 'TASK / 任务模型' }}</span><h4>{{ modelTaskLabels[slot] }}</h4></div><span class="profile-scope">{{ (slot === 'shared') !== (draft.routingMode === 'shared') ? '未启用 · 保留参数' : '本书专用' }}</span></header>
-        <div class="model-choice-row">
-          <ArchiveFormField label="模型型号"><ModelCatalogPicker empty-label="选择或填写模型型号" :choices="choices(slot)" :connections="connections(slot)" :model="draft.profiles[slot].model" :connection-id="connections(slot)[0]?.id" :label="`${modelTaskLabels[slot]}型号`" :test-id="`routing-model-${slot}`" :disabled="disabled || !source(slot) || source(slot)?.disabled" :allow-manual="source(slot)?.value !== 'local'" @select="selected(slot, $event)"/></ArchiveFormField>
-          <ArchiveAction v-if="source(slot)?.value.startsWith('global:')" class="fetch-models" :disabled="disabled || Boolean(loading) || source(slot)?.disabled || !api" :data-testid="`fetch-models-${slot}`" @click="fetchModels(slot)">{{ loading === source(slot)?.value ? '正在获取…' : snapshot(slot) ? '刷新型号' : '获取型号' }}</ArchiveAction>
+
+    <!-- Magpie Task → Provider / Model Binding Rows -->
+    <div class="routing-slots-grid" :class="{ 'is-per-task': draft.routingMode === 'perTask' }">
+      <fieldset v-for="slot in slots" :key="slot" class="routing-dossier" :disabled="disabled" :data-model-slot="slot">
+        <legend class="visually-hidden">{{ modelTaskLabels[slot] }}</legend>
+
+        <header class="profile-heading">
+          <div class="profile-heading-copy">
+            <h4>{{ slot === 'shared' ? '全书统一创作模型' : modelTaskLabels[slot] }}</h4>
+            <p>{{ slotDescriptions[slot] }}</p>
+          </div>
+          <span class="profile-scope" :class="{ empty: !draft.profiles[slot].model }">
+            {{
+              (slot === 'shared') !== (draft.routingMode === 'shared')
+                ? '未启用 · 保留草稿'
+                : draft.profiles[slot].model
+                  ? `${source(slot)?.value === 'local' ? '本地推理' : source(slot)?.label?.split(' · ')[0] || '服务商'} / ${draft.profiles[slot].model}`
+                  : '待绑定模型'
+            }}
+          </span>
+        </header>
+
+        <div class="magpie-binding-bar">
+          <div class="binding-provider-col">
+            <ArchiveFormField label="服务商来源" v-slot="{ controlProps }">
+              <select
+                v-bind="controlProps"
+                :value="selectableSources.some(o => o.value === source(slot)?.value) ? source(slot)?.value : ''"
+                :aria-label="`${modelTaskLabels[slot]}接口`"
+                :disabled="disabled"
+                @change="changedSource(slot, $event)"
+              >
+                <option value="" disabled>
+                  {{
+                    draft.profiles[slot].selection && (!source(slot) || source(slot)?.disabled)
+                      ? '原服务商已停用或删除，请重选'
+                      : '选择 API 服务商或本地模型商店'
+                  }}
+                </option>
+                <option v-for="option in selectableSources" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </ArchiveFormField>
+          </div>
+
+          <span class="binding-arrow" aria-hidden="true">→</span>
+
+          <div class="binding-model-col">
+            <div class="model-choice-row">
+              <ArchiveFormField label="绑定模型（支持搜索或手动输入 ID）">
+                <ModelCatalogPicker
+                  empty-label="选择或手动填写模型 ID"
+                  :choices="choices(slot)"
+                  :connections="connections(slot)"
+                  :model="draft.profiles[slot].model"
+                  :connection-id="connections(slot)[0]?.id"
+                  :label="`${modelTaskLabels[slot]}型号`"
+                  :test-id="`routing-model-${slot}`"
+                  :disabled="disabled || !source(slot) || source(slot)?.disabled"
+                  :allow-manual="source(slot)?.value !== 'local'"
+                  @select="selected(slot, $event)"
+                />
+              </ArchiveFormField>
+              <ArchiveAction
+                v-if="source(slot)?.value.startsWith('global:')"
+                class="fetch-models"
+                :disabled="disabled || Boolean(loading) || source(slot)?.disabled || !api"
+                :data-testid="`fetch-models-${slot}`"
+                @click="fetchModels(slot)"
+              >
+                {{ loading === source(slot)?.value ? '读取中…' : snapshot(slot) ? '刷新列表' : '读取列表' }}
+              </ArchiveAction>
+            </div>
+          </div>
         </div>
-        <div class="profile-source">
-          <span class="source-caption">模型来源</span>
-          <div v-if="enabledGlobals.length === 1 && source(slot)?.value === enabledGlobals[0].value && !chooseSource" class="single-source"><b>{{ source(slot)?.label }}</b><button type="button" :disabled="disabled" @click="chooseSource = true">切换来源 ↗</button></div>
-          <select v-else :value="enabledGlobals.some(o => o.value === source(slot)?.value) ? source(slot)?.value : ''" :aria-label="`${modelTaskLabels[slot]}接口`" @change="changedSource(slot, $event)"><option value="" disabled>{{ draft.profiles[slot].selection ? (source(slot) && !source(slot)?.disabled ? '切换到全局接口' : '原选择不可用，请重新分配') : '请选择全局接口' }}</option><option v-for="option in enabledGlobals" :key="option.value" :value="option.value">{{ option.label }}</option></select>
+
+        <div class="routing-status-line">
+          <small v-if="source(slot)?.value === 'local'" class="catalog-note" role="status">
+            使用「在线模型商店」已安装至本机的离线 GGUF 模型推理，无需云端 API Key。
+          </small>
+          <small v-else-if="source(slot)?.value.startsWith('private:')" class="catalog-note">
+            当前使用旧版单书私有接口，可在下方迁移至全局服务商池。
+          </small>
+          <small v-else-if="snapshot(slot)" class="catalog-note" role="status">
+            已拉取 {{ snapshot(slot)!.entries.length }} 个可选模型 · 也可在模型选择器底部直接手填任意模型 ID
+          </small>
+          <small v-else-if="source(slot)?.value.startsWith('global:')" class="catalog-note">
+            点击「读取列表」获取服务商支持的模型，或直接点开模型框手动输入模型 ID（如 deepseek-chat）。
+          </small>
+
+          <p v-if="errors[source(slot)?.value ?? '']" class="error" role="alert">
+            {{ errors[source(slot)?.value ?? ''].message }} 当前已填型号仍保留可用。
+          </p>
+          <div v-if="undo[slot]" class="selection-change" role="status">
+            <span>已切换路由，生成参数已恢复自动推荐（点击保存后生效）。</span>
+            <ArchiveAction compact :disabled="disabled" @click="draft.profiles[slot] = undo[slot]!; delete undo[slot]">撤销这次切换</ArchiveAction>
+          </div>
         </div>
-        <p v-if="draft.profiles[slot].selection && !enabledGlobals.some(o => o.value === draft.profiles[slot].selection)" class="catalog-note" role="status">当前来源：{{ source(slot)?.label ?? '原选择不可用，请重新分配' }}。{{ source(slot)?.value === 'local' ? '在本机运行，无需 API。' : '选择新接口并保存后才会更换。' }}</p>
-        <p v-if="source(slot)?.value.startsWith('private:')" class="catalog-note">旧书私有配置，可在“整理旧配置”中转用已有全局接口。</p>
-        <p v-if="snapshot(slot)" class="catalog-note" role="status">目录 {{ snapshot(slot)!.entries.length }} 个型号 · {{ new Date(snapshot(slot)!.fetchedAt).toLocaleString() }}</p>
-        <p v-else-if="source(slot)?.value.startsWith('global:')" class="catalog-note">获取接口目录，或在选择窗口中手动填写型号。</p>
+
+        <details v-if="draft.profiles[slot].model" class="profile-settings" :open="shouldOpenParamsByDefault(slot)">
+          <summary>
+            生成参数与输出上限微调
+            <span>（{{ draft.profiles[slot].parameterPolicy?.mode === 'custom' ? '自定义参数' : '自动推荐参数' }}）</span>
+          </summary>
+          <div class="profile-settings-body">
+            <ModelParameterEditor
+              :key="slot === 'shared' ? slot : `${slot}:${taskCopyVersion}`"
+              v-model="draft.profiles[slot]"
+              :target="target(slot)"
+              :task="slot"
+              :label="modelTaskLabels[slot]"
+              :disabled="disabled"
+            />
+          </div>
+        </details>
+      </fieldset>
+    </div>
+
+    <details class="routing-maintenance">
+      <summary>批量同步与高级路由选项</summary>
+      <div class="routing-maintenance-body">
+        <label class="routing-help">
+          <input v-model="showInactive" type="checkbox" :disabled="disabled" />
+          <span>同时展开未启用的另一组路由草稿（便于对照参数）</span>
+        </label>
+        <div class="routing-maintenance-actions">
+          <ArchiveAction v-if="draft.routingMode === 'shared'" compact :disabled="disabled" @click="copyToTasks">把统一选择复制到四项任务</ArchiveAction>
+          <ArchiveAction
+            v-if="options.some(o => o.value === 'local')"
+            v-for="slot in slots"
+            :key="`local-${slot}`"
+            compact
+            :disabled="disabled || draft.profiles[slot].selection === 'local'"
+            :data-testid="`use-local-${slot}`"
+            @click="useLocal(slot)"
+          >
+            {{ modelTaskLabels[slot] }}改用本地模型
+          </ArchiveAction>
+        </div>
       </div>
-      <div class="profile-settings">
-        <p v-if="errors[source(slot)?.value ?? '']" class="error" role="alert">{{ errors[source(slot)?.value ?? ''].message }} 当前型号仍保留。</p>
-        <div v-if="undo[slot]" class="selection-change" role="status"><span>型号或来源已变化，参数已切换为自动；保存后生效。</span><ArchiveAction :disabled="disabled" @click="draft.profiles[slot] = undo[slot]!; delete undo[slot]">撤销这次切换</ArchiveAction></div>
-        <ModelParameterEditor v-if="draft.profiles[slot].model" :key="slot === 'shared' ? slot : `${slot}:${taskCopyVersion}`" v-model="draft.profiles[slot]" :target="target(slot)" :task="slot" :label="modelTaskLabels[slot]" :disabled="disabled"/>
-        <p v-else class="routing-help">选定型号后，在这里查看和调整创作参数。</p>
-      </div>
-    </fieldset>
-    <details class="routing-maintenance"><summary>更多分配操作</summary><label class="routing-help"><input v-model="showInactive" type="checkbox" :disabled="disabled"> 显示未启用的另一组分配（参数仍保留）</label><ArchiveAction :disabled="disabled" @click="copyToTasks">把统一选择复制到四项任务</ArchiveAction><p class="routing-help">复制会替换四项任务的草稿及其旧撤销记录，点击保存后生效。</p><div v-if="options.some(o => o.value === 'local')" class="local-routing"><p class="routing-help">本地推理 · 需先在本地模型页安装并启动模型。</p><ArchiveAction v-for="slot in slots" :key="slot" :disabled="disabled || draft.profiles[slot].selection === 'local'" :data-testid="`use-local-${slot}`" @click="useLocal(slot)">{{ modelTaskLabels[slot] }}改用本地模型</ArchiveAction></div></details>
+    </details>
   </div>
 </template>
+
 <style scoped>
-.model-routing-form { display:grid; gap:16px; min-width:0; }
-.routing-heading { display:flex; align-items:center; gap:20px; flex-wrap:wrap; }
-.routing-mode { display:flex; border:1px solid var(--line-strong); padding:3px; background:var(--surface); }
-.routing-mode label { position:relative; display:grid; gap:2px; padding:9px 20px; cursor:pointer; color:var(--muted); }
-.routing-mode label.active { background:#26372d; color:#f5f3eb; box-shadow:inset 0 -2px #eaa247; }
-.routing-mode span { font:600 14px/1.4 var(--sans); }.routing-mode small { font-size:11px; opacity:.8; }
-.routing-mode input,.visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
-.routing-mode label:has(input:focus-visible) { outline:2px solid var(--jade); outline-offset:3px; }
-.routing-mode label:has(input:disabled) { opacity:.55; cursor:default; }
-.routing-help { color:var(--muted); font-size:var(--form-help); line-height:1.7; margin:0; }.routing-help input { width:auto; min-height:auto; }
-.routing-dossier { margin:0; border:1px solid var(--line-strong); padding:0; min-width:0; background:var(--surface); }
-.profile-face { position:relative; padding:22px 24px 16px; color:#f5f3eb; background:linear-gradient(#c7d6cd08 1px,transparent 1px),linear-gradient(90deg,#c7d6cd08 1px,transparent 1px),linear-gradient(115deg,#303d37,#19241f 75%); background-size:48px 48px,48px 48px,auto; border:4px double #809d8c; }
-.profile-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; padding-left:12px; border-left:3px solid #eaa247; }
-.archive-kicker { color:#ecb365; font:10px/1.5 var(--sans); letter-spacing:.14em; }
-.profile-heading h4 { margin:4px 0 0; color:#f5f3eb; font:600 24px/1.2 var(--serif); }
-.profile-scope { color:#c5d0c7; padding:4px 8px; border:1px solid #a2b8a849; font-size:11px; white-space:nowrap; }
-.model-choice-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:12px; }
-.model-choice-row :deep(.archive-field-label) { color:#c5d0c7; font-size:11px; }
-.model-choice-row :deep(.model-catalog-trigger) { min-height:66px; padding:12px 16px; border:1px solid #899f90; border-radius:0; background:#f2f0e8; color:#202c25; }
-.model-choice-row :deep(.model-trigger-copy b) { font-size:21px; line-height:1.25; white-space:normal; overflow-wrap:anywhere; }
-.model-choice-row :deep(.model-trigger-copy small) { color:#58665d; font-size:11px; }
-.model-choice-row :deep(.model-family-mark) { border-radius:0; background:#e1e8de; border-color:#a5b4a6; color:#355f4b; }
-.model-choice-row :deep(.model-trigger-chevron) { color:#385c48; }
-.model-choice-row :deep(.model-catalog-label) { display:none; }
-.model-choice-row :deep(.model-catalog-trigger:focus-visible) { outline-color:#eaa247; outline-offset:3px; }
-.model-routing-form .model-choice-row button.fetch-models.archive-action { min-height:44px; margin-bottom:11px; color:#f5f3eb; background:#c5d8cb12; border-color:#91aa9966; border-radius:0; }
-.model-routing-form .model-choice-row button.fetch-models.archive-action:hover:not(:disabled) { background:#c5d8cb24; color:#f5f3eb; border-color:#91aa99; }
-.profile-source { display:flex; gap:12px; align-items:center; margin-top:16px; padding-top:12px; border-top:1px solid #a2b8a836; min-width:0; }
-.source-caption { flex:none; color:#b2c2b7; font-size:12px; }
-.single-source { flex:1; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; min-width:0; }
-.single-source b { font:500 13px/1.5 var(--sans); overflow-wrap:anywhere; }.single-source button { margin-left:auto; border:0; padding:4px 0; color:#b4dac6; background:none; font:12px var(--sans); cursor:pointer; }
-.profile-source select { min-width:0; flex:1; min-height:34px; padding:6px 8px; border:1px solid #91aa9966; border-radius:0; color:#f5f3eb; background:#293b30; font:13px var(--sans); }
-.catalog-note { margin:8px 0 0; color:#b2c2b7; font:11px/1.6 var(--sans); }
-.profile-settings { display:grid; gap:12px; padding:18px 24px; }
-.profile-settings :deep(.parameter-editor) { border:0; padding:0; gap:8px; }
-.profile-settings :deep(.parameter-mode) { gap:12px 22px; }
-.profile-settings :deep(.parameter-mode > :first-child) { min-width:160px; }
-.profile-settings :deep(.parameter-mode select) { border-radius:0; min-height:36px; padding:6px 10px; }
-.profile-settings :deep(.parameter-mode p) { font-size:12px; }
-.profile-settings :deep(.budget-summary) { padding:10px 0 0; border-top:1px solid var(--line); }
-.profile-settings :deep(.budget-summary strong) { font-size:20px; font-weight:500; }
-.profile-settings :deep(.parameter-note) { font-size:12px; }
-.profile-settings :deep(.parameter-details) { padding:4px 0 0; font-size:12px; }
-.selection-change { display:flex; flex-wrap:wrap; gap:12px; align-items:center; border-left:3px solid var(--jade); padding-left:12px; font-size:var(--form-help); }.error { color:var(--danger); margin:0; }
-.routing-maintenance { color:var(--muted); font-size:var(--form-help); }.routing-maintenance summary { cursor:pointer; padding:4px 0; }.routing-maintenance > :not(summary) { display:block; margin-top:12px; }
-:is(select,button,summary):focus-visible { outline:2px solid var(--jade); outline-offset:2px; }
-.profile-face :is(select,button):focus-visible { outline-color:#eaa247; }
-@container (max-width:600px) { .profile-face { padding:16px; }.profile-settings { padding:16px 20px; }.routing-heading { gap:10px; }.routing-heading > .routing-help { display:none; }.routing-mode { width:100%; }.routing-mode label { flex:1; padding:8px 12px; }.profile-heading h4 { font-size:21px; }.model-choice-row { gap:8px; }.model-choice-row :deep(.model-trigger-copy b) { font-size:17px; }.model-choice-row :deep(.model-catalog-trigger) { padding:10px; }.model-routing-form .model-choice-row button.fetch-models.archive-action { font-size:12px; } }
-@container (max-width:380px) { .model-choice-row { grid-template-columns:minmax(0,1fr); }.model-routing-form .model-choice-row button.fetch-models.archive-action { margin:0; justify-self:start; }.profile-source { flex-wrap:wrap; } }
+.model-routing-form {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.routing-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+.routing-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  flex: 1 1 22rem;
+}
+.routing-mode label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0.45rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, 0.25rem);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.routing-mode label:hover {
+  color: var(--ink);
+}
+.routing-mode label.active {
+  border-color: color-mix(in srgb, var(--jade) 40%, var(--line));
+  background: var(--jade-wash);
+  color: var(--ink);
+}
+.routing-mode label > span {
+  display: grid;
+  gap: 0.1rem;
+}
+.routing-mode b {
+  font: 600 var(--form-text, 0.8125rem) / 1.35 var(--sans);
+  color: var(--ink);
+}
+.routing-mode small {
+  font: 400 var(--form-help, 0.75rem) / 1.35 var(--sans);
+  color: var(--muted);
+}
+.routing-mode input,
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.routing-mode label:has(input:focus-visible) {
+  outline: 2px solid var(--jade);
+  outline-offset: 2px;
+}
+.routing-mode label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.routing-slots-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+.routing-dossier {
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.profile-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.profile-heading-copy {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.profile-heading h4 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 var(--form-text, 0.8125rem) / 1.35 var(--sans);
+}
+.profile-heading p {
+  margin: 0;
+  color: var(--muted);
+  font: 400 var(--form-help, 0.75rem) / 1.45 var(--sans);
+}
+.profile-scope {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--jade) 38%, var(--line));
+  border-radius: 999px;
+  background: var(--jade-wash);
+  color: var(--jade);
+  font: 500 var(--form-help, 0.75rem) / 1.35 var(--mono, monospace);
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-scope.empty {
+  border-color: var(--line);
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-family: var(--sans);
+}
+
+.magpie-binding-bar {
+  display: grid;
+  grid-template-columns: minmax(11rem, 0.82fr) auto minmax(14rem, 1.18fr);
+  gap: 0.5rem;
+  align-items: end;
+}
+.binding-arrow {
+  display: grid;
+  place-items: center;
+  min-height: var(--form-control-height, 2rem);
+  color: var(--muted);
+  font: 500 var(--form-text, 0.8125rem) / 1 var(--sans);
+}
+.binding-provider-col,
+.binding-model-col {
+  min-width: 0;
+}
+.magpie-binding-bar :deep(.archive-field-label) {
+  color: var(--muted);
+  font: 500 var(--form-help, 0.75rem) / 1.35 var(--sans) !important;
+}
+.binding-provider-col select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--form-control-height, 2rem);
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control, 0.25rem);
+  color: var(--ink);
+  background: var(--surface-raised);
+  font: 400 var(--form-text, 0.8125rem) / 1.4 var(--sans);
+}
+.model-choice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.45rem;
+}
+.model-choice-row :deep(.model-catalog-trigger) {
+  min-height: var(--form-control-height, 2rem);
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control, 0.25rem);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.model-choice-row :deep(.model-trigger-copy) {
+  min-width: 0;
+}
+.model-choice-row :deep(.model-trigger-copy b) {
+  min-width: 0;
+  overflow: hidden;
+  font: 500 var(--form-text, 0.8125rem) / 1.3 var(--sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-choice-row :deep(.model-trigger-copy small) {
+  display: none;
+}
+.model-choice-row :deep(.model-family-mark) {
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 0.1875rem;
+  background: var(--jade-wash);
+  border-color: var(--line);
+  color: var(--jade);
+}
+.model-choice-row :deep(.model-catalog-label) {
+  display: none;
+}
+
+.routing-status-line {
+  display: grid;
+  gap: 0.3rem;
+}
+.catalog-note {
+  margin: 0;
+  color: var(--muted);
+  font: 400 var(--form-help, 0.75rem) / 1.45 var(--sans);
+}
+.selection-change {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.625rem;
+  border-left: 2px solid var(--jade);
+  background: var(--jade-wash);
+  border-radius: 0 var(--radius-control, 0.25rem) var(--radius-control, 0.25rem) 0;
+  font: 400 var(--form-help, 0.75rem) / 1.4 var(--sans);
+}
+.error {
+  margin: 0;
+  color: var(--danger);
+  font: 400 var(--form-help, 0.75rem) / 1.45 var(--sans);
+}
+
+.profile-settings {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+.profile-settings > summary {
+  cursor: pointer;
+  color: var(--jade);
+  font: 500 var(--form-help, 0.75rem) / 1.45 var(--sans);
+  user-select: none;
+}
+.profile-settings > summary span {
+  font-weight: 400;
+  color: var(--muted);
+}
+.profile-settings-body {
+  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.profile-settings :deep(.parameter-editor) {
+  border: 0;
+  padding: 0;
+  gap: 0.5rem;
+}
+.profile-settings :deep(.budget-summary strong) {
+  font: 600 var(--form-text, 0.8125rem) / 1.35 var(--sans);
+}
+
+.routing-maintenance {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+.routing-maintenance > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font: 500 var(--form-help, 0.75rem) / 1.45 var(--sans);
+}
+.routing-maintenance-body {
+  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.routing-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  color: var(--muted);
+  font: 400 var(--form-help, 0.75rem) / 1.45 var(--sans);
+}
+.routing-maintenance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+@media (max-width: 48rem) {
+  .routing-mode,
+  .magpie-binding-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .binding-arrow {
+    display: none;
+  }
+}
 </style>

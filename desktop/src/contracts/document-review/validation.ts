@@ -1,7 +1,7 @@
 import { boundedBoolean, boundedInteger, boundedString, enumValue, exactRecord, invalid, record, rejectUnknown, requiredString, uuid } from '../core/validation'
 import type { AnchorProjection, DocumentLocator, DocumentRef, DocumentReview, DocumentSnapshot, PreparedReviewDecision, ReviewApplicationReceipt, ReviewBlock, ReviewSource, TextAnchor } from './types'
 import type { AcknowledgeDecisionInput, DiscardDecisionInput, OpenWritingReviewInput, PrepareDecisionInput, ReviewDraftRecord, ReviewSaveResult, SaveReviewedDraftInput, SyncReviewDraftInput } from './api'
-const kinds = ['body', 'total', 'volume', 'stage', 'chapter-outline'] as const
+const kinds = ['body', 'total', 'volume', 'chapter-outline'] as const
 function inputRecord(v: unknown, field: string, allowed: string[]) { const r = record(v, field); rejectUnknown(r, field, allowed); return r }
 const text = (v: unknown) => boundedString(v, 'text', 2_000_000)
 const id = (v: unknown) => requiredString(v, 'id', 200)

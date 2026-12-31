@@ -11,7 +11,7 @@ const { SettingsStore } = require('../src/main/platform/settings/settings-store.
 const root = await realpath(await mkdtemp(join(tmpdir(), 'lanjian-library-recovery-')))
 const libraryRoot = join(root, '作品')
 const profile = join(root, 'profile')
-const names = ['甲书', '乙书', '丙书', '丁书', '三千盏星灯，他们都叫我主公']
+const names = ['甲书', '乙书', '丙书', '丁书', '3000个宗师，他们都叫我主公']
 await Promise.all([mkdir(libraryRoot), mkdir(profile)])
 for (const name of names) {
   const project = join(libraryRoot, name)

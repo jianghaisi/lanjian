@@ -11,7 +11,7 @@ import { canonicalDirectory, projectExistingPath } from '../../../platform/stora
 import { workspaceDatabaseMigrations, workspaceMigrationChecksumMatches } from '../../../platform/storage/workspace-database'
 import { assertManuscriptTextSchema } from './manuscript-text-objects'
 
-const textTables = ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'document_chunks'] as const
+const textTables = ['body_versions', 'outline_versions', 'outline_nodes', 'autosave_checkpoints', 'outline_autosave_checkpoints', 'document_chunks'] as const
 type TextTable = typeof textTables[number]
 export type LegacyTextReference = {
   table: TextTable
@@ -118,7 +118,7 @@ async function inspectLegacy<T>(root: string,
     const objects = new Map<string, string>()
     const references: LegacyTextReference[] = []
     const counts = Object.fromEntries(textTables.map(table => [table, 0])) as Record<TextTable, number>
-    for (const table of textTables) {
+    for (const table of textTables.filter(table => schemaVersion >= 53 || table !== 'outline_autosave_checkpoints')) {
       // Table names are closed constants, never supplied by the caller or renderer.
       for (const row of database.prepare(`SELECT * FROM ${table} ORDER BY id`).iterate()) {
         const { content, content_hash: hashValue, ...metadata } = row

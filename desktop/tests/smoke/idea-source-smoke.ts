@@ -55,37 +55,22 @@ export async function runIdeaSourceSmoke(window: BrowserWindow, modelUrl: string
         await wait(100)
       }
       if (task?.status !== 'succeeded' || !task.proposal?.options?.[0]) return { ok: false, step: 'generation-timeout' }
-      currentStep = 'render-candidate'
-      document.querySelector('[data-testid="idea-list"] button')?.click()
-      for (let n = 0; n < 80 && !document.querySelector('[data-testid="idea-generation-result"] details button'); n++) await wait(100)
-      const adopt = document.querySelector('[data-testid="idea-generation-result"] details button')
-      if (!adopt) return { ok: false, step: 'candidate-action-missing' }
-      currentStep = 'adopt-candidate'
-      adopt.click()
-      await wait(80)
-      document.querySelector('[data-testid="idea-editor"]')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      let saved = null
-      for (let n = 0; n < 80; n++) {
-        saved = (await window.novelDesktop.workspace.listIdeas()).find(item => item.generationSource?.taskId === task.id)
-        if (saved && document.querySelector('[data-testid="idea-origin"]')) break
-        await wait(100)
-      }
-      if (!saved) return { ok: false, step: 'candidate-note-save' }
+      currentStep = 'save-historical-candidate'
+      const option = task.proposal.options[0]
+      const saved = await window.novelDesktop.workspace.saveIdea({
+        title: option.title,
+        content: option.content,
+        status: 'candidate',
+        generationSource: { taskId: task.id, optionIndex: 0 }
+      })
       currentStep = 'read-origin-task'
+      const persisted = (await window.novelDesktop.workspace.listIdeas()).find(item => item.id === saved.id)
       const originTask = await window.novelDesktop.workspace.ideaGeneration(saved.generationSource.taskId)
-      let visibleText = ''
-      for (let n = 0; n < 80; n++) {
-        const disclosure = document.querySelector('[data-testid="idea-origin"]')
-        disclosure?.setAttribute('open', '')
-        visibleText = document.querySelector('[data-testid="idea-origin-content"]')?.textContent || ''
-        if (visibleText.includes(task.proposal.options[0].title) && visibleText.includes(task.proposal.options[0].content)) break
-        await wait(100)
-      }
       const unchanged = beforeChapters === JSON.stringify(await window.novelDesktop.chapters.list())
       return {
-        ok: originTask.id === task.id && originTask.proposal.options[0].title === task.proposal.options[0].title
-          && saved.generationSource.optionIndex === 0 && visibleText.includes(task.proposal.options[0].content) && unchanged,
-        step: 'candidate-origin-visible', taskId: task.id, savedIdeaId: saved.id, visibleText, unchanged
+        ok: originTask.id === task.id && persisted?.generationSource?.optionIndex === 0
+          && originTask.proposal.options[0].title === option.title && persisted?.content === option.content && unchanged,
+        step: 'candidate-origin-persisted', taskId: task.id, savedIdeaId: saved.id, unchanged
       }
     } catch (error) {
       return { ok: false, step: 'idea-source-exception', currentStep, error: error?.message || JSON.stringify(error), details: error?.details || null }

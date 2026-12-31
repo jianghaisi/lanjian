@@ -1,0 +1,249 @@
+/* Copyright (c) 2026 左岚. All rights reserved. */
+/*
+ * ui-fields.css — 选择控件与菜单的唯一样式契约（对标 ui-controls.css 的按钮契约）。
+ * 组件（UiSelect / UiMenu / UiToggleGroup）自身不带字面量；颜色一律引用
+ * narrative-tokens.css / desktop.css 的既有 token，三主题（清昼/宣纸/墨夜）自动成立。
+ * 新规则只写 .ui-* 命名空间，禁止裸 `.容器 button` 式全局选择器。
+ */
+
+:root {
+  /* 字段触发器：尺寸对齐 --btn-* */
+  --field-height: var(--btn-h-md, 36px);
+  --field-height-sm: var(--btn-h-sm, 30px);
+  --field-radius: 4px;
+  --field-border: var(--line);
+  --field-border-strong: var(--line-strong);
+  --field-bg: var(--surface-raised);
+  --field-text: var(--ink);
+  --field-placeholder: var(--muted);
+  --field-focus-ring: 2px solid var(--jade);
+  /* 菜单面板：z-index 单源，替代散落的魔法数 900 */
+  --menu-z: 900;
+  --menu-radius: 8px;
+  --menu-pad: 6px;
+  --menu-shadow: 0 6px 24px rgba(21, 63, 57, 0.16);
+  --menu-bg: var(--surface-raised);
+  --menu-border: var(--line);
+  --menu-text: var(--ink);
+  --menu-muted: var(--muted);
+  --menu-hover-bg: var(--jade-wash);
+  --menu-danger: var(--danger);
+  --menu-divider: var(--line);
+}
+[data-theme='moye'] {
+  --menu-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- UiSelect ---------- */
+.ui-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.ui-select__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--field-height);
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  color: var(--field-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ui-select--sm .ui-select__trigger {
+  min-height: var(--field-height-sm);
+  padding: 0 8px;
+}
+.ui-select__trigger:hover {
+  border-color: var(--field-border-strong);
+}
+.ui-select__trigger:focus-visible {
+  outline: var(--field-focus-ring);
+  outline-offset: 2px;
+}
+.ui-select__trigger[aria-expanded='true'] {
+  border-color: var(--jade);
+}
+.ui-select__trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.ui-select__value {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-select__value.is-placeholder {
+  color: var(--field-placeholder);
+}
+.ui-select__caret {
+  flex: none;
+  transition: transform var(--fast, 130ms) var(--ease, ease);
+}
+.ui-select__trigger[aria-expanded='true'] .ui-select__caret {
+  transform: rotate(180deg);
+}
+.ui-select__panel {
+  position: fixed;
+  z-index: var(--menu-z);
+  min-width: var(--ui-select-anchor-width, 0px);
+  max-height: 280px;
+  overflow: auto;
+  padding: var(--menu-pad);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  color: var(--menu-text);
+  box-shadow: var(--menu-shadow);
+}
+.ui-select__search {
+  width: 100%;
+  min-height: 30px;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  color: var(--field-text);
+}
+.ui-select__search:focus-visible {
+  outline: var(--field-focus-ring);
+  outline-offset: 1px;
+}
+.ui-select__group-label {
+  padding: 6px 8px 2px;
+  color: var(--menu-muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.ui-select__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ui-select__option:hover,
+.ui-select__option[data-active='true'] {
+  background: var(--menu-hover-bg);
+}
+.ui-select__option[aria-selected='true'] {
+  color: var(--jade-deep);
+  font-weight: 600;
+}
+.ui-select__option:disabled {
+  color: var(--menu-muted);
+  cursor: not-allowed;
+}
+.ui-select__option:focus-visible {
+  outline: var(--field-focus-ring);
+  outline-offset: -2px;
+}
+.ui-select__empty {
+  padding: 10px 8px;
+  color: var(--menu-muted);
+  font-size: 13px;
+}
+
+/* ---------- UiMenu ---------- */
+.ui-menu__panel {
+  position: fixed;
+  z-index: var(--menu-z);
+  min-width: 160px;
+  padding: var(--menu-pad);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  color: var(--menu-text);
+  box-shadow: var(--menu-shadow);
+}
+.ui-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ui-menu__item:hover {
+  background: var(--menu-hover-bg);
+}
+.ui-menu__item:focus-visible {
+  outline: var(--field-focus-ring);
+  outline-offset: -2px;
+}
+.ui-menu__item--danger {
+  color: var(--menu-danger);
+}
+.ui-menu__copy {
+  display: grid;
+  gap: 2px;
+}
+.ui-menu__description {
+  color: var(--menu-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.ui-menu__divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--menu-divider);
+}
+.ui-menu__label {
+  padding: 6px 10px 2px;
+  color: var(--menu-muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- UiToggleGroup ---------- */
+.ui-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ui-toggle-group__item {
+  min-height: var(--field-height-sm);
+  padding: 4px 14px;
+  border: 1px solid var(--field-border);
+  border-radius: 999px;
+  background: var(--field-bg);
+  color: var(--field-text);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-toggle-group__item:hover {
+  border-color: var(--field-border-strong);
+}
+.ui-toggle-group__item:focus-visible {
+  outline: var(--field-focus-ring);
+  outline-offset: 2px;
+}
+.ui-toggle-group__item[aria-pressed='true'] {
+  border-color: var(--jade);
+  color: var(--jade-deep);
+  font-weight: 600;
+}
+.ui-toggle-group__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

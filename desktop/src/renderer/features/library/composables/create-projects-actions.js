@@ -1,6 +1,7 @@
 import { nextTick, ref } from 'vue'
 import { shouldApplyProjectLibraryRefresh } from '../services/project-library-refresh'
 import { captureWorkspaceMemory, restoreWorkspaceMemory, compareWorkspaceMemory, cloneWorkspaceValue } from '../services/workspace-session-memory'
+import { readBookLastEdit, writeBookLastEdit } from '../../../app/services/book-last-edit-memory'
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createLibraryProjectsActions(ports) {
@@ -13,6 +14,7 @@ export function createLibraryProjectsActions(ports) {
   let tabTransition = false
   let openingTransition = null
   let importAfterCreation = false
+  let creationReceipt = null
   function invalidateWorkspaceSnapshot() {
     const view = bookViews.get(ports.current.value?.path)
     // A late warm-entry verification must not put pre-recovery issues back.
@@ -27,16 +29,37 @@ export function createLibraryProjectsActions(ports) {
   function rememberBookView() {
     const project = ports.current.value
     if (!project) return
+    const editorSnapshot = ports.manuscriptEditor?.value?.viewSnapshot?.() || null
+    const chapterRec = (ports.chapters?.value ?? []).find(item => item.id === ports.selectedId.value)
+    writeBookLastEdit(project.path, {
+      chapterId: ports.selectedId.value ?? null,
+      chapterTitle: ports.chapterTitle?.value || chapterRec?.title || '',
+      chapterPosition: chapterRec?.position ?? null,
+      active: ports.active.value || 'desk',
+      outlineMode: ports.outlineMode?.value,
+      selectedVolume: ports.selectedVolume?.value ?? null,
+      plannedChapterId: ports.plannedChapter?.value?.chapterId ?? null,
+      materialSection: ports.materialSection?.value,
+      timelineMode: ports.timelineMode?.value,
+      ...(ports.selectedId.value && editorSnapshot
+        ? { editorViews: { [String(ports.selectedId.value)]: editorSnapshot } }
+        : {})
+    })
     bookViews.set(project.path, {
       chapterId: ports.selectedId.value,
       active: ports.active.value,
-      editor: ports.manuscriptEditor?.value?.viewSnapshot?.(),
+      editor: editorSnapshot,
       workspace: readyBooks.get(project.path) === project.id && ports.sessionWorkspaceFields
         ? captureWorkspaceMemory(project, ports.sessionWorkspaceFields, ports.lastSavedChapter, loadedDrafts.get(project.path)) : null,
       conflicts: cloneWorkspaceValue(bookDraftConflicts.value),
       drafts: Object.fromEntries(Object.entries(ports.sessionFields ?? {}).map(([key, field]) => [key,
         bookDraftConflicts.value.some(conflict => conflict.key === key) ? bookViews.get(project.path).drafts[key]
           : { value: encode(field.value), baseline: loadedDrafts.get(project.path)?.[key] }]))
+    })
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', () => {
+      try { rememberBookView() } catch {}
     })
   }
   function resolveBookDraftConflict(key, restore) {
@@ -66,14 +89,45 @@ export function createLibraryProjectsActions(ports) {
   async function openBackgroundTask(task) {
     const project = openBookTabs.value.find(item => item.path === task.bookPath) || ports.projects.value.find(item => item.path === task.bookPath)
     if (!project) return ports.notice('请从书架重新打开任务所属作品。')
+    const planningKind = task.kind === '生成卷名候选' ? 'volumePlan' : task.kind === '自动谋篇' ? 'totalOutline' : null
+    const showPlanningTask = () => {
+      ports.planningJob.value = {
+        id: task.taskId, workItemId: task.bookId, stage: planningKind || 'totalOutline', status: task.status,
+        progress: task.progress || { completed: 0, total: 5, message: '正在读取任务状态' },
+        ...(task.rawResult ? { rawResult: task.rawResult } : {}),
+        ...(task.errorMessage ? { error: { code: 'GENERATION_FAILED', stage: planningKind || 'totalOutline', message: task.errorMessage } } : {})
+      }
+      ports.planningStartError.value = ''
+      ports.planningProgressVisible.value = true
+      if (task.kind === '自动谋篇' && task.status === 'failed' && task.rawResult) {
+        return
+      }
+      // Restore the latest server snapshot in the background so the row remains
+      // clickable even if the status IPC is slow or the task has already expired.
+      void ports.desktop.planning.job(task.taskId).then(job => {
+        if (ports.current.value?.path === task.bookPath && ports.planningJob.value?.id === task.taskId) {
+          ports.planningJob.value = job
+          if (job.status === 'running') ports.pollAutomaticPlanning(true)
+        }
+      }).catch(() => undefined)
+    }
+    if (ports.current.value?.path === project.path && planningKind) {
+      showPlanningTask()
+      return
+    }
     if (ports.current.value?.path !== project.path) await selectBookTab(project)
-    if (ports.current.value?.path !== project.path) return
-    if (task.chapterId) {
+    if (ports.current.value?.path !== project.path) {
+      ports.notice(`暂时无法打开《${task.bookTitle}》的任务。请先处理当前页面的未保存修改，或稍后重试。`)
+      return
+    }
+    if (planningKind) showPlanningTask()
+    else if (task.chapterId) {
       await openLibraryChapter(project, task.chapterId)
       if (ports.current.value?.path === project.path) await ports.openTaskCenter?.()
     } else if (task.kind === '灵感生成') await ports.selectWorkspaceLeaf('ideas')
-    else { ports.active.value = 'preparation'; if (ports.sessionFields?.preparationMode) ports.sessionFields.preparationMode.value = 'automatic' }
+    else ports.notice('该后台任务没有可用的查看入口，请从原功能重新发起。')
   }
+
   async function refreshProjects(options = {}) {
     if (!ports.desktop) return
     const requestGeneration = ++ports.projectLibraryRefreshGeneration
@@ -94,6 +148,20 @@ export function createLibraryProjectsActions(ports) {
     ports.projectsLoaded.value = true
   }
 
+  async function retryLibrary() {
+    ports.bootError.value = ''
+    ports.loading.value = true
+    try {
+      await refreshProjects({ allowRemoval: true })
+    } catch {
+      ports.bootError.value = ports.desktop?.app.platform === 'browser'
+        ? '账户书库未能读取，请重试。作品没有改动。'
+        : '本地作品清单未能读取，请重试。原作品文件没有改动。'
+    } finally {
+      ports.loading.value = false
+    }
+  }
+
   async function chooseCreateFolder() {
     ports.createForm.value.parentPath =
       (await ports.desktop.projects.chooseDirectory()) || ports.createForm.value.parentPath
@@ -103,7 +171,7 @@ export function createLibraryProjectsActions(ports) {
   async function openCreateProject() {
     importAfterCreation = false
     if (ports.desktop.app.platform === 'browser') ports.createForm.value.parentPath = '账户书库'
-    ports.createModelsPreview.value = null
+    creationReceipt = null
     ports.createTrigger.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
     ports.createErrors.value = { name: '', parentPath: '' }
     ports.showCreate.value = true
@@ -129,15 +197,12 @@ export function createLibraryProjectsActions(ports) {
       return
     }
     if (!(await prepareWorkItemTransition())) return
-    if (!ports.createModelsPreview.value) {
-      ports.notice('请先核对新书模型分配，或明确选择先手写建书。')
-      return
-    }
+    if (!creationReceipt) creationReceipt = await ports.desktop.modelConnections.previewCreation(true)
     const input = ports.partialCreation.value
-      ? { token: ports.createModelsPreview.value.token, operationId: ports.partialCreation.value.operationId }
+      ? { token: creationReceipt.token, operationId: ports.partialCreation.value.operationId }
       : {
-          token: ports.createModelsPreview.value.token,
-          project: { name: ports.createForm.value.name.trim(), parentPath: ports.createForm.value.parentPath, genre: ports.createForm.value.genre?.trim() || '未分类' }
+          token: creationReceipt.token,
+          project: { name: ports.createForm.value.name.trim(), parentPath: ports.createForm.value.parentPath, genre: ports.createForm.value.genre?.trim() || '未分类', subgenre: ports.createForm.value.subgenre?.trim() || '' }
         }
     const result = await ports.guard(() =>
       ports.partialCreation.value
@@ -150,8 +215,13 @@ export function createLibraryProjectsActions(ports) {
       return
     }
     ports.partialCreation.value = null
+    creationReceipt = null
     ports.notice('作品已建立')
     ports.showCreate.value = false
+    if (!importAfterCreation && ports.afterCreate) {
+      ports.newProjectGuide.value = null
+      await ports.afterCreate(result.project)
+    }
     await activateWorkItem(result.project)
     if (importAfterCreation) {
       importAfterCreation = false
@@ -184,7 +254,13 @@ export function createLibraryProjectsActions(ports) {
     await activateWorkItem(result.project)
   }
 
-  async function openProject(project, preferredChapterId = bookViews.get(project.path)?.chapterId ?? project.manuscript?.lastEditedChapter?.id ?? null) {
+  async function openProject(
+    project,
+    preferredChapterId = bookViews.get(project.path)?.chapterId ??
+      readBookLastEdit(project.path)?.chapterId ??
+      project.manuscript?.lastEditedChapter?.id ??
+      null
+  ) {
     if (tabTransition && openingTransition?.generation !== undefined
       && !ports.workspaceOpening.value && !ports.current.value && !openingTransition.retry) {
       // A cancelled read still owns the serialized switch. Retain one explicit
@@ -270,6 +346,15 @@ export function createLibraryProjectsActions(ports) {
     await refreshProjects({ allowRemoval: true })
   }
 
+  async function renameProject(project, title) {
+    if (ports.desktop.app.platform === 'browser') { ports.notice('网页版暂时不能重命名本地作品。'); return }
+    const result = await ports.guard(() => ports.desktop.projects.rename({ path: project.path, title }), '作品名称已更新')
+    const index = ports.projects.value.findIndex(item => item.path === project.path)
+    if (index >= 0) ports.projects.value[index] = result.project
+    if (ports.current.value?.path === project.path) ports.current.value = { ...ports.current.value, ...result.project }
+    for (const tab of openBookTabs.value) if (tab.path === project.path) Object.assign(tab, result.project)
+  }
+
   function requestTrashProject(project) {
     if (ports.desktop.app.platform === 'browser') { ports.notice('网页版暂时没有作品删除功能。'); return }
     ports.projectTrashConfirmation.value = ''
@@ -313,16 +398,16 @@ export function createLibraryProjectsActions(ports) {
     ports.activeAutosaveCheckpoint = null
     ports.stagedRecoverySnapshot = null
     ports.current.value = null
+    ports.active.value = 'desk'
+    if (ports.outlineMode) ports.outlineMode.value = 'total'
     ports.selectedId.value = null
     ports.selectedVolume.value = null
+    ports.totalOutline.value = ''
+    ports.lastSavedTotalOutline.value = ''
     ports.volumeOutline.value = ''
-    ports.stageOutlines.value = []
-    ports.selectedStage.value = null
-    ports.stageTitle.value = ''
-    ports.stageOutline.value = ''
-    ports.lastSavedStageTitle.value = ''
-    ports.lastSavedStageOutline.value = ''
-    ports.stageDraftTitle.value = ''
+    ports.lastSavedVolumeOutline.value = ''
+    ports.chapterOutline.value = ''
+    ports.lastSavedChapterOutline.value = ''
     ports.lastSavedChapter = { id: null, title: '', content: '', revision: null, bodyVersionId: null }
     ports.resetWorkItemTransientState()
     await refreshProjects()
@@ -330,6 +415,7 @@ export function createLibraryProjectsActions(ports) {
 
   async function prepareWorkItemTransition() {
     if (!(await ports.prepareOutlineLeave())) return false
+    if (!(await ports.flushFoundationAutosave())) return false
     ports.invalidateOutlineRead()
     if (ports.modelSettingsDirty.value) {
       ports.notice('模型设置还有未保存的输入，请先保存或放弃修改。')
@@ -347,7 +433,10 @@ export function createLibraryProjectsActions(ports) {
   async function activateWorkItem(
     project,
     load = true,
-    preferredChapterId = project.manuscript?.lastEditedChapter?.id ?? null,
+    preferredChapterId = bookViews.get(project.path)?.chapterId ??
+      readBookLastEdit(project.path)?.chapterId ??
+      project.manuscript?.lastEditedChapter?.id ??
+      null,
     options = {}
   ) {
     readyBooks.delete(project.path)
@@ -371,10 +460,14 @@ export function createLibraryProjectsActions(ports) {
         restored = restoreWorkspaceMemory(view.workspace, project, ports.sessionWorkspaceFields)
       } finally { ports.suppressManuscriptAutosave = false }
       loaded = restored
+      if (restored && ports.workspaceDirectoryHydrated) ports.workspaceDirectoryHydrated.value = true
       if (restored && preferredChapterId && preferredChapterId !== ports.selectedId.value) {
         const chapter = ports.chapters.value.find(item => item.id === preferredChapterId)
         loaded = chapter ? await ports.selectChapter(chapter, request, null, { deferWorkflow: true }) === true : false
       }
+    }
+    if (!load && ports.workspaceDirectoryHydrated) {
+      ports.workspaceDirectoryHydrated.value = true
     }
     if (load && !restored) {
       try {
@@ -383,9 +476,13 @@ export function createLibraryProjectsActions(ports) {
         if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return
         ports.chapters.value = []
         ports.selectedId.value = null
+        if (ports.workspaceDirectoryHydrated) ports.workspaceDirectoryHydrated.value = true
         ports.workspaceLoadError.value = error?.message || '作品数据暂时无法读取'
+        if (error?.code === 'INTERNAL_ERROR' && error?.details?.channel) {
+          ports.taskNotice.value = `${error.message} 通道：${error.details.channel}${error.details.reason ? `；字段：${error.details.reason}` : ''}`
+        }
         ports.migrationPreview.value = await ports.desktop.projects.migrationPreview().catch(() => null)
-        ports.notice('检测到书稿结构需要核对；正文没有被当作空书处理')
+        ports.notice('作品暂时无法读取；原稿未作为空书处理')
       }
     }
     if (!ports.workspaceRequests.isCurrent(request, ports.current.value)) return
@@ -404,6 +501,48 @@ export function createLibraryProjectsActions(ports) {
       ports.active.value = view.active
       await nextTick()
       if (ports.workspaceRequests.isCurrent(request, ports.current.value) && ports.selectedId.value === view.chapterId) ports.manuscriptEditor?.value?.restoreView?.(view.editor)
+    } else if (loaded) {
+      const persisted = readBookLastEdit(project.path)
+      if (persisted) {
+        const targetActive = persisted.active || 'desk'
+        if (targetActive === 'outline') {
+          if (persisted.outlineMode === 'volume' && persisted.selectedVolume && ports.openVolumeOutline) {
+            await ports.openVolumeOutline(persisted.selectedVolume)
+          } else if (persisted.outlineMode === 'plannedChapter' && persisted.plannedChapterId && ports.openChapterFromOutlineCatalog) {
+            const catItem = (ports.outlineFullCatalog?.value ?? []).find(c => c.id === persisted.plannedChapterId)
+            if (catItem) await ports.openChapterFromOutlineCatalog(catItem)
+            else {
+              if (ports.outlineMode) ports.outlineMode.value = 'total'
+              ports.active.value = 'outline'
+            }
+          } else {
+            if (ports.outlineMode) ports.outlineMode.value = persisted.outlineMode === 'chapter' ? 'chapter' : 'total'
+            ports.active.value = 'outline'
+          }
+        } else if (targetActive === 'research') {
+          if (persisted.materialSection && ports.materialSection) ports.materialSection.value = persisted.materialSection
+          ports.active.value = 'research'
+        } else if (targetActive === 'timeline') {
+          ports.active.value = 'foreshadow-relations'
+        } else if (['profile', 'characters', 'world', 'realms', 'system', 'foreshadow-relations'].includes(targetActive)) {
+          ports.active.value = targetActive
+        } else if ((ports.chapters?.value?.length ?? 0) > 0) {
+          ports.active.value = 'desk'
+        }
+        await nextTick()
+        const savedCursor =
+          ports.selectedId.value != null ? persisted.editorViews?.[String(ports.selectedId.value)] : null
+        if (savedCursor && ports.workspaceRequests.isCurrent(request, ports.current.value)) {
+          ports.manuscriptEditor?.value?.restoreView?.(savedCursor)
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => {
+              if (ports.workspaceRequests.isCurrent(request, ports.current.value)) {
+                ports.manuscriptEditor?.value?.restoreView?.(savedCursor)
+              }
+            })
+          }
+        }
+      }
     }
     loadedDrafts.set(project.path, baseline)
     if (!restored) await ports.restoreBookJobs?.(project.path)
@@ -473,6 +612,7 @@ export function createLibraryProjectsActions(ports) {
     closeBookTab,
     openBackgroundTask,
     refreshProjects,
+    retryLibrary,
     chooseCreateFolder,
     openCreateProject,
     closeCreateProject,
@@ -482,6 +622,7 @@ export function createLibraryProjectsActions(ports) {
     openProject,
     openLibraryChapter,
     forgetProject,
+    renameProject,
     requestTrashProject,
     trashProject,
     openSystemTrash,

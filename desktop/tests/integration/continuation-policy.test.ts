@@ -42,7 +42,7 @@ async function fixture(t: TestContext) {
   t.after(async () => { releases.forEach(r => r()); assert.equal(dirname(await realpath(root)), parent); await rm(root, { recursive: true, force: true }) })
   const projects = new ProjectService(new SettingsStore(join(root, 'profile'), { available: () => false, encrypt: () => assert.fail(), decrypt: () => assert.fail() }))
   const { project } = await projects.create({ parentPath: root, name: '旧稿方法隔离验证', genre: '悬疑' })
-  const documents = new DocumentService(projects), research = new ResearchLibraryService(projects), imports = new BookImportService(projects, documents, research)
+  const documents = new DocumentService(projects), research = new ResearchLibraryService(projects), imports = new BookImportService(projects, documents)
   const outlines = new OutlinePlanningService(projects, documents, research), workspace = new WorkspaceService(projects, outlines, research, documents), characters = new CharacterStateService(projects)
   // Existing static source, never a generated/revised body or an outline confirmation.
   const source = join(root, '原静态材料.txt'); await writeFile(source, '第一章 资料\n资料员核对作者提供的记录。', 'utf8')

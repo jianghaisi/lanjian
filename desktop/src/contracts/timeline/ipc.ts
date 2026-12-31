@@ -1,4 +1,4 @@
-import type { EventCandidateCreateInput, TimelineEvent } from '../index'
+import type { EventCandidateCreateInput, EventCandidateUpdateInput, TimelineEvent } from '../index'
 import type { ArgsDecoder } from '../core/validation'
 import { boundedString, exactArgs, invalid, record, rejectUnknown, requiredString, uuid } from '../core/validation'
 import { planningLimits } from '../planning/validation'
@@ -53,18 +53,47 @@ export const decodeOptionalEventOperationIdArgs: ArgsDecoder<[string | undefined
 export const decodeEventCandidateCreateArgs: ArgsDecoder<[EventCandidateCreateInput]> = (args) => {
   exactArgs(args, 1)
   const value = record(args[0], 'eventCandidate')
-  rejectUnknown(value, 'eventCandidate', ['sourceId', 'time', 'characters', 'location', 'event', 'result'])
+  rejectUnknown(value, 'eventCandidate', ['sourceIds', 'sourceId', 'time', 'characters', 'location', 'event', 'result'])
   if (!Array.isArray(value.characters) || value.characters.length < 1 || value.characters.length > 50)
     invalid('characters', '必须包含 1 到 50 个人物')
   const characters = value.characters.map((item, index) => requiredString(item, `characters[${index}]`, 120))
   return [
     {
-      sourceId: uuid(value.sourceId, 'sourceId'),
+      sourceIds: (Array.isArray(value.sourceIds) && value.sourceIds.length >= 1 && value.sourceIds.length <= 20
+        ? value.sourceIds
+        : typeof value.sourceId === 'string'
+          ? [value.sourceId]
+          : invalid('sourceIds', '必须挂 1 到 20 份资料卡作为证据')).map((item, index) => uuid(item, `sourceIds[${index}]`)),
       time: requiredString(value.time, 'time', 200),
       characters,
       location: requiredString(value.location, 'location', 500),
       event: requiredString(value.event, 'event', 20_000),
       result: value.result === undefined ? undefined : boundedString(value.result, 'result', 10_000).trim() || undefined
+    }
+  ]
+}
+
+export const decodeEventCandidateUpdateArgs: ArgsDecoder<[string, EventCandidateUpdateInput]> = (args) => {
+  exactArgs(args, 2)
+  const id = uuid(args[0], 'eventId')
+  const value = record(args[1], 'eventCandidateUpdate')
+  rejectUnknown(value, 'eventCandidateUpdate', ['time', 'characters', 'location', 'event', 'result', 'evidenceSourceIds'])
+  if (!Array.isArray(value.characters) || value.characters.length < 1 || value.characters.length > 50)
+    invalid('characters', '必须包含 1 到 50 个人物')
+  const characters = value.characters.map((item, index) => requiredString(item, `characters[${index}]`, 120))
+  return [
+    id,
+    {
+      time: requiredString(value.time, 'time', 200),
+      characters,
+      location: requiredString(value.location, 'location', 500),
+      event: requiredString(value.event, 'event', 20_000),
+      result: value.result === undefined ? undefined : boundedString(value.result, 'result', 10_000).trim() || undefined,
+      ...(value.evidenceSourceIds === undefined ? {} : {
+        evidenceSourceIds: (Array.isArray(value.evidenceSourceIds) && value.evidenceSourceIds.length <= 20
+          ? value.evidenceSourceIds
+          : invalid('evidenceSourceIds', '必须是最多 20 个资料卡 ID')).map((item, index) => uuid(item, `evidenceSourceIds[${index}]`))
+      })
     }
   ]
 }

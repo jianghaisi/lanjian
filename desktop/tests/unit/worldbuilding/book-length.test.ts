@@ -42,6 +42,52 @@ test('length preview uses the plan; empty, fractional and out-of-range inputs ha
   assert.equal(fieldSpec('definition.bookProfile.plannedVolumes').kind, 'number')
 })
 
+test('book profile decoding reports missing core idea in Chinese', () => {
+  const input = {
+    genre: '都市', subgenre: '', coreIdea: '   ', plannedVolumes: 1, chaptersPerVolume: 1,
+    targetWordsPerChapter: 3000, targetWords: 3000, audienceScale: '', defaultPov: '',
+    narrativeDistance: '', writingStyle: '', proseExpansionMode: 'balanced', reviewStrictness: 'balanced',
+    chapterGenerationMode: 'reviewed', autosaveEnabled: true, autosaveDelayMs: 600, autosaveMergeWindowMs: 3000
+  }
+  assert.throws(() => decodeBookProfileArgs([input]), error => {
+    assert.equal((error as { code?: string }).code, 'VALIDATION_ERROR')
+    assert.match((error as Error).message, /核心设想.*不能为空/)
+    assert.doesNotMatch((error as Error).message, /coreIdea/)
+    assert.equal((error as { details?: { field?: string } }).details?.field, 'coreIdea')
+    return true
+  })
+  for (const coreIdea of [42, 'x'.repeat(5_001)]) {
+    assert.throws(() => decodeBookProfileArgs([{ ...input, coreIdea }]), error => {
+      assert.match((error as Error).message, /核心设想/)
+      assert.doesNotMatch((error as Error).message, /coreIdea/)
+      return true
+    })
+  }
+})
+
+test('book profile validation uses visible labels for editable fields', () => {
+  const input = {
+    genre: '都市', subgenre: '', coreIdea: '核心设想', plannedVolumes: 1, chaptersPerVolume: 1,
+    targetWordsPerChapter: 3000, targetWords: 3000, audienceScale: '', defaultPov: '',
+    narrativeDistance: '', writingStyle: '', proseExpansionMode: 'balanced', reviewStrictness: 'balanced',
+    chapterGenerationMode: 'reviewed', autosaveEnabled: true, autosaveDelayMs: 600, autosaveMergeWindowMs: 3000
+  }
+  const cases = [
+    ['plannedVolumes', 0, '计划卷数'],
+    ['chaptersPerVolume', 0, '每卷章节数'],
+    ['targetWordsPerChapter', 299, '每章目标字数'],
+    ['defaultPov', 42, '默认视角'],
+    ['writingStyle', 42, '文风提示']
+  ] as const
+  for (const [field, value, label] of cases) {
+    assert.throws(() => decodeBookProfileArgs([{ ...input, [field]: value }]), error => {
+      assert.match((error as Error).message, new RegExp(`${label} `))
+      assert.doesNotMatch((error as Error).message, new RegExp(field))
+      return true
+    })
+  }
+})
+
 for (const mode of ['files', 'sqlite'] as const) test(`${mode}: opening preserves stored bytes; explicit save derives total, keeps neighbours and rejects stale/invalid changes`, async t => {
   const root = await mkdtemp(join(tmpdir(), 'book-length-'))
   t.after(() => rm(root, { recursive: true, force: true }))

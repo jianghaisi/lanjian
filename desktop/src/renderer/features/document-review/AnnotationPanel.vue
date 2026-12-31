@@ -116,11 +116,11 @@ async function action(name: 'remove' | 'resolve' | 'reopen' | 'reanchor', item: 
 <style scoped>
 .annotation-panel { box-sizing:border-box; flex:none; width:19rem; max-width:42%; min-height:0; overflow:auto; padding:1rem; border-left:1px solid var(--line); background:var(--surface); color:var(--ink); font:13px/1.6 var(--sans); }
 header,.annotation-actions { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; }
-header { margin-bottom:.75rem; } header b { font-size:15px; } button { color:inherit; cursor:pointer; background:transparent; border:1px solid var(--line); padding:.25rem .6rem; border-radius:3px; font:inherit; } button:disabled { opacity:.45; cursor:default; }
+header { margin-bottom:.75rem; } header b { font-size:15px; } button { color:inherit; cursor:pointer; background:transparent; border:1px solid var(--line); padding:.25rem 0.5rem; border-radius:3px; font:inherit; } button:disabled { opacity:.45; cursor:default; }
 button:focus-visible,textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-form { padding-bottom:1rem; border-bottom:1px solid var(--line); } .annotation-input-label { display:grid; gap:.3rem; } textarea { box-sizing:border-box; width:100%; resize:vertical; min-height:5rem; border:1px solid var(--line); padding:.6rem; background:var(--surface-raised); color:inherit; font:inherit; margin-bottom:.5rem; }
+form { padding-bottom:1rem; border-bottom:1px solid var(--line); } .annotation-input-label { display:grid; gap:0.25rem; } textarea { box-sizing:border-box; width:100%; resize:vertical; min-height:5rem; border:1px solid var(--line); padding:0.5rem; background:var(--surface-raised); color:inherit; font:inherit; margin-bottom:.5rem; }
 blockquote { border-left:2px solid var(--gold); margin:.5rem 0; padding:0 .5rem; color:var(--ink-soft); overflow-wrap:anywhere; white-space:pre-wrap; }
-article { padding:1rem 0; border-bottom:1px solid var(--line); } .annotation-body { white-space:pre-wrap; overflow-wrap:anywhere; margin:.5rem 0; } .annotation-filter { display:flex; gap:.4rem; padding-top:.8rem; } .annotation-empty,small { color:var(--ink-soft); } .closed { opacity:.75; } [role=alert] { color:var(--cinnabar); }
+article { padding:1rem 0; border-bottom:1px solid var(--line); } .annotation-body { white-space:pre-wrap; overflow-wrap:anywhere; margin:.5rem 0; } .annotation-filter { display:flex; gap:0.375rem; padding-top:0.75rem; } .annotation-empty,small { color:var(--ink-soft); } .closed { opacity:.75; } [role=alert] { color:var(--cinnabar); }
 article.active { background:var(--jade-wash); } article:focus-visible { outline:2px solid var(--gold); outline-offset:-2px; }
-@media(max-width:1150px) { .annotation-panel { width:17rem; max-width:46%; padding:.65rem; } }
+@media(max-width:1150px) { .annotation-panel { width:17rem; max-width:46%; padding:0.625rem; } }
 </style>

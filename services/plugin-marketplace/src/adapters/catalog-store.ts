@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
-import { decodeMarketRelease, marketLimits, type MarketQuery, type MarketRelease, type PublishRequest } from '@lanjian/writing-plugin-contracts'
+import { decodeMarketRelease, marketLimits, pluginCategories, type MarketQuery, type MarketRelease, type PublishRequest } from '@lanjian/writing-plugin-contracts'
 import { deny } from '../domain/releases.ts'
 
 type Row = { record: string; ticket: string; expires: number; owner: string }
@@ -76,9 +76,18 @@ export class CatalogStore {
     for (const category of query.categories) { clauses.push("EXISTS(SELECT 1 FROM json_each(json_extract(record,'$.manifest.categoryIds')) WHERE value=?)"); args.push(category) }
     for (const tag of query.tags) { clauses.push("EXISTS(SELECT 1 FROM json_each(json_extract(record,'$.manifest.tags')) WHERE value=?)"); args.push(tag) }
     if (query.source !== 'all') { clauses.push("json_extract(record,'$.distribution')=?"); args.push(query.source) }
-    const rows = this.db.prepare(`SELECT record FROM releases WHERE ${clauses.join(' AND ')} ORDER BY rowid DESC LIMIT ? OFFSET ?`).all(...args, query.limit + 1, query.offset) as { record: string }[]
-    const releases: MarketRelease[] = []; let size = 128
-    for (const row of rows.slice(0, query.limit)) { size += Buffer.byteLength(row.record); if (size > marketLimits.responseBytes - 1024) break; releases.push(decodeMarketRelease(JSON.parse(row.record))) }
-    return { releases, nextOffset: releases.length < rows.length ? query.offset + releases.length : null }
+    const rows = this.db.prepare(`SELECT record FROM releases WHERE ${clauses.join(' AND ')} ORDER BY rowid DESC`).all(...args) as { record: string }[]
+    const order = new Map(pluginCategories.map((category, index) => [category.categoryId, index]))
+    const releases = rows.map(row => decodeMarketRelease(JSON.parse(row.record))).sort((a, b) => {
+      const rank = (release: MarketRelease) => Math.min(...(release.manifest.categoryIds ?? []).map(id => order.get(id) ?? pluginCategories.length), pluginCategories.length)
+      return rank(a) - rank(b) || a.manifest.name.localeCompare(b.manifest.name, 'zh-CN')
+    })
+    const page: MarketRelease[] = []; let size = 128
+    for (const release of releases.slice(query.offset, query.offset + query.limit)) {
+      const bytes = Buffer.byteLength(JSON.stringify(release))
+      if (size + bytes > marketLimits.responseBytes - 1024) break
+      page.push(release); size += bytes
+    }
+    return { releases: page, nextOffset: query.offset + page.length < releases.length ? query.offset + page.length : null }
   }
 }

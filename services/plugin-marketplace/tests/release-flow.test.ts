@@ -27,9 +27,9 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
   return { ...server, root, base, a, b, json }
 }
 const query = { query: '', categories: [], tags: [], source: 'all', offset: 0, limit: 10 }
-async function bundle(id = `personal.${randomUUID()}`, version = '1.0.0') {
+async function bundle(id = `personal.${randomUUID()}`, version = '1.0.0', categoryIds = ['genre', 'review']) {
   const schema = { type: 'object', properties: {}, additionalProperties: false } as const
-  const manifest: PluginManifest = { id, name: '仙侠审阅工具', description: '合成测试，不含作品数据', version, apiVersion: 1, runtime: 'quickjs-js', entry: 'main.js', tools: [{ id: 'review', description: '测试工具', effect: 'derive', capabilities: [], inputSchema: schema, outputSchema: schema }], capabilities: [], categoryIds: ['genre', 'review'], tags: ['仙侠'] }
+  const manifest: PluginManifest = { id, name: '仙侠审阅工具', description: '合成测试，不含作品数据', version, apiVersion: 1, runtime: 'quickjs-js', entry: 'main.js', tools: [{ id: 'review', description: '测试工具', effect: 'derive', capabilities: [], inputSchema: schema, outputSchema: schema }], capabilities: [], categoryIds, tags: ['仙侠'] }
   const bytes = await new JSZip().file('lanjian-plugin.json', JSON.stringify(manifest)).file('main.js', 'export async function execute() { return {} }').generateAsync({ type: 'nodebuffer' })
   return { bytes, request: { operationId: randomUUID(), manifest, bytes: bytes.length, digest: createHash('sha256').update(bytes).digest('hex'), upstream: null } }
 }
@@ -133,4 +133,10 @@ test('public version pages and owner pages are bounded and retain immutable olde
   assert.equal(older.releases.length, 2); assert.equal(older.nextOffset, null); assert.equal(older.releases[1].digest, first.request.digest)
   assert.equal(decodeMarketPage(await (await f.json('/mine', { offset: 0, limit: 10 }, f.a)).json()).releases.length, 10)
   assert.equal(decodeMarketPage(await (await f.json('/catalog', query)).json()).releases.length, 1)
+  const firstRelease = await bundle('personal.category-first', '1.0.0', ['genre'])
+  const laterCategory = await bundle('personal.category-later', '1.0.0', ['tools'])
+  await commit(f, laterCategory); await commit(f, firstRelease)
+  const ordered = decodeMarketPage(await (await f.json('/catalog', query)).json())
+  const categories = ordered.releases.map(release => release.manifest.categoryIds[0])
+  assert.ok(categories.indexOf('genre') < categories.indexOf('tools'))
 })

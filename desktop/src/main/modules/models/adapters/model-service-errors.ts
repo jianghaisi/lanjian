@@ -51,3 +51,33 @@ export async function readModelError(response: Response, signal?: AbortSignal): 
   } catch { return '' }
   finally { bound.removeEventListener('abort', abort); await reader.cancel().catch(() => {}); reader.releaseLock() }
 }
+
+/**
+ * 只有“再试一次可能成功”的故障才值得无限重试：超时、连接中断、429 限流、5xx。
+ * 密钥、余额、权限、型号不存在、请求被拒、回复格式无效等错误重试多少次都不会变好，
+ * 必须立刻把原因交给作者，否则界面会永远停在“生成中”。
+ */
+const RETRYABLE = /(超时|无法连接|暂时不可用|请求受限（429）|返回 5\d\d)/
+// 用完整短语而不是单个词：429 的提示里也会提到“余额不足”，不能因此判定为不可重试。
+const PERMANENT = /(接口密钥无效|余额不足或配额已用完|拒绝访问（403）|防火墙拦截|型号不存在（404）|请求被服务拒绝|无法解析|超过读取上限)/
+
+export function isRetryableModelError(error: unknown): boolean {
+  if (!isAppError(error) || error.code !== 'FEATURE_UNAVAILABLE') return false
+  if (PERMANENT.test(error.message)) return false
+  return RETRYABLE.test(error.message)
+}
+
+/** 指数退避，但保持在上限内；调用方一旦取消就立刻停止等待。 */
+export async function retryDelayMs(attempt: number, signal?: AbortSignal): Promise<void> {
+  const wait = Math.min(30_000, 2_000 * Math.max(1, attempt))
+  if (signal?.aborted) return
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(finish, wait)
+    function finish() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+    signal?.addEventListener('abort', finish, { once: true })
+  })
+}

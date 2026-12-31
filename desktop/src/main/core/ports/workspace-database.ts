@@ -1,12 +1,44 @@
+import { createHash } from 'node:crypto'
 import type { ChapterLifecycleState } from '../../modules/manuscript/domain/chapter-lifecycle'
+import { isValidBodyMirrorRelativePath, isValidOutlineMirrorRelativePath } from '../../modules/manuscript/domain/mirror-paths'
 import type { ReviewReadPort, ReviewWritePort } from '../../modules/document-review/domain/review-storage'
 import type { ChapterCard } from '../../modules/manuscript/domain/chapter-card'
 import type { WorkspaceTaskContractSnapshot } from '../../modules/assistant/domain/task-template-contract'
 import type { AppendStoryEventVersionInput, StoryEventVersion, StoryEventVersionHeads } from '../../modules/timeline/domain/story-event-version'
+import type {
+  WorkspaceChapterPanelCharacter,
+  WorkspaceChapterPanelEntityRecordView,
+  WorkspaceChapterPanelField,
+  WorkspaceChapterPanelItemChange,
+  WorkspaceChapterPanelItemView,
+  WorkspaceChapterPanelRelation,
+  WorkspaceChapterPanelSnapshotView
+} from '../../../contracts/characters/types'
+
+export type WorkspaceExpectedVolumeMirrorEntry = {
+  kind: 'body' | 'outline'
+  sourceId: string
+  identityKey: string
+  title: string
+  currentRelativePath: string
+  targetRelativePath: string
+  contentHash: string
+  observedHash: string | null
+  mirrorStatus: WorkspaceMirrorStatus
+  content: string
+}
+
+export type WorkspaceVolumeMirrorRelocationInput = {
+  kind: 'body' | 'outline'
+  sourceId: string
+  fromRelativePath: string
+  toRelativePath: string
+  contentHash: string
+}
 
 export const WORKSPACE_DATABASE_RELATIVE_PATH = '.webnovel/workspace.sqlite' as const
-export const WORKSPACE_DATABASE_SCHEMA_VERSION = 48
-export const WORKSPACE_AUTOSAVE_CHECKPOINT_WINDOW_MS = 30_000
+export const WORKSPACE_DATABASE_SCHEMA_VERSION = 62
+export const WORKSPACE_AUTOSAVE_CHECKPOINT_WINDOW_MS = 300_000
 
 export type LegacyWorkspaceChapter = {
   legacyChapterId: number
@@ -18,12 +50,42 @@ export type LegacyWorkspaceChapter = {
   mirrorRelativePath: string
 }
 
+export type LegacyWorkspaceJsonMirror = {
+  relativePath: string
+  content: string
+  contentHash: string
+  observedHash: string | null
+}
+
+export type LegacyWorkspaceEntities = {
+  mirror: LegacyWorkspaceJsonMirror
+  entities: WorkspaceEntityInput[]
+  relations: WorkspaceEntityRelationInput[]
+}
+
+export type LegacyWorkspaceIdeas = {
+  mirror: LegacyWorkspaceJsonMirror
+  ideas: WorkspaceIdeaInput[]
+}
+
+export type LegacyWorkspaceMaterials = {
+  mirror: LegacyWorkspaceJsonMirror
+  sources: WorkspaceMaterialSourceRecord[]
+}
+
+export type LegacyWorkspaceEvents = {
+  mirror: LegacyWorkspaceJsonMirror
+  events: WorkspaceCanonicalEventRecord[]
+}
+
 export type LegacyWorkspaceSnapshot = {
   /** Canonical current-project identity used only to reopen the same local work item. */
   workItemId: string
   projectName: string
   projectManifestHash: string
   sourceFingerprint: string
+  /** True when the file project is old enough to require a fresh current-schema database. */
+  rebuildRequired?: boolean
   chapters: LegacyWorkspaceChapter[]
   outlines?: LegacyWorkspaceOutline[]
   totalWords: number
@@ -34,6 +96,10 @@ export type LegacyWorkspaceSnapshot = {
     observedHash: string | null
   }
   promptProfile?: LegacyWorkspacePromptProfile
+  entities?: LegacyWorkspaceEntities
+  ideas?: LegacyWorkspaceIdeas
+  materials?: LegacyWorkspaceMaterials
+  events?: LegacyWorkspaceEvents
 }
 
 export type LegacyWorkspacePromptProfile = {
@@ -53,7 +119,7 @@ export type LegacyWorkspacePromptProfile = {
 export type LegacyWorkspaceOutline = {
   legacyKey: string
   parentLegacyKey?: string
-  nodeType: 'summary' | 'volume' | 'stage' | 'chapter'
+  nodeType: 'summary' | 'volume' | 'chapter'
   seq: number
   title: string
   content: string
@@ -99,7 +165,7 @@ export type WorkspaceBodyRevisionRecord = {
 
 export type WorkspaceMirrorPlan = {
   action: 'write' | 'delete'
-  sourceType: 'chapter_markdown' | 'chapter_order_json' | 'outline_markdown' | 'outline_planning_state_json' | 'ai_settings_json' | 'workspace_config_json' | 'project_config_json' | 'foundation_json' | 'prompt_profile_json' | 'chapter_card_json' | 'character_aliases_json' | 'character_state_json' | 'story_entities_json' | 'ideas_json' | 'idea_generation_json' | 'outline_expansion_json' | 'resource_ledger_json' | 'foreshadow_ledger_json' | 'material_sources_json' | 'canonical_events_json'
+  sourceType: 'chapter_markdown' | 'chapter_order_json' | 'outline_markdown' | 'outline_planning_state_json' | 'ai_settings_json' | 'workspace_config_json' | 'project_config_json' | 'foundation_json' | 'prompt_profile_json' | 'chapter_card_json' | 'character_state_json' | 'story_entities_json' | 'ideas_json' | 'idea_generation_json' | 'outline_expansion_json' | 'resource_ledger_json' | 'foreshadow_ledger_json' | 'material_sources_json' | 'canonical_events_json'
   status?: WorkspaceMirrorStatus
   sourceId: string
   sourceVersionId: string
@@ -122,7 +188,7 @@ export type WorkspaceMirrorPlanFilter = {
 export type WorkspaceOutlineRecord = {
   legacyKey: string
   parentLegacyKey: string | null
-  nodeType: 'summary' | 'volume' | 'stage' | 'chapter'
+  nodeType: 'summary' | 'volume' | 'chapter'
   seq: number
   title: string
   content: string
@@ -185,10 +251,10 @@ export type WorkspaceProjectWritingConfigInput = Partial<WorkspaceProjectWriting
 
 export type WorkspaceFoundationConfig = {
   creationPath: 'materials' | 'research'
-  sourceNotes: string
   worldView: string
   useRealms: boolean
   useSystem: boolean
+  characters?: Array<{ id: string; name: string; introduction: string }>
 }
 
 export type WorkspaceFoundationConfigWriteResult = {
@@ -235,11 +301,6 @@ export type WorkspacePromptProfileRecord = {
 
 export type WorkspacePromptProfileWriteResult = {
   profile: WorkspacePromptProfileRecord
-  mirror: WorkspaceMirrorPlan
-}
-
-export type WorkspaceCharacterAliasWriteResult = {
-  aliases: WorkspaceCharacterAliasRecord[]
   mirror: WorkspaceMirrorPlan
 }
 
@@ -329,6 +390,24 @@ export type WorkspaceAutosaveCheckpointFinalizeResult = {
   insertedVersion: boolean
 }
 
+/** Durable autosave for formal total, volume and chapter outlines (never stages). */
+export type WorkspaceOutlineAutosaveCheckpoint = {
+  id: string; legacyKey: string; baseVersionId: string; title: string; content: string
+  status: WorkspaceAutosaveCheckpointStatus; mergeWindowMs: number; windowEndsAt: string
+  conflictCurrentVersionId: string | null; finalizedVersionId: string | null; operationCount: number
+}
+export type WorkspaceOutlineAutosaveStageInput = {
+  legacyKey: string; baseVersionId: string; clientOperationId: string
+  title: string; content: string; mergeWindowMs?: number
+}
+export type WorkspaceOutlineAutosaveFinalizeResult = {
+  checkpoint: WorkspaceOutlineAutosaveCheckpoint; outline: WorkspaceOutlineRecord | null
+  mirror: WorkspaceMirrorPlan | null; insertedVersion: boolean
+}
+export type WorkspaceOutlineHistoryEntry = {
+  id: string; versionNo: number; title: string; content: string
+  createdAt: string; reason: 'manual' | 'autosave' | 'ai' | 'restore' | 'legacy_import'; isCurrent: boolean
+}
 export type WorkspaceFactBatchStatus = 'PENDING' | 'IN_REVIEW' | 'APPROVED' | 'PARTIALLY_APPROVED' | 'REJECTED' | 'SUPERSEDED' | 'STALE'
 export type WorkspaceFactChangeDecision = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DEFERRED'
 export type WorkspaceFactChangeType = 'NEW' | 'CHANGED' | 'CONFIRMS' | 'CONTRADICTS'
@@ -663,22 +742,6 @@ export type WorkspaceModelConfigRecord = WorkspaceModelConfigInput & {
   createdAt: string
   updatedAt: string
 }
-
-export type WorkspaceCharacterAliasInput = {
-  canonicalName: string
-  aliases: string[]
-}
-
-export type WorkspaceCharacterAliasRecord = {
-  characterId: string
-  canonicalName: string
-  alias: string
-  normalizedAlias: string
-  validFromChapterId: number | null
-  validToChapterId: number | null
-  createdAt: string
-}
-
 export type WorkspaceEntityType = 'character' | 'location' | 'item' | 'organization' | 'world_rule'
 
 export type WorkspaceEntityInput = {
@@ -687,6 +750,9 @@ export type WorkspaceEntityInput = {
   canonicalName: string
   profileJson?: string
   status?: 'candidate' | 'approved' | 'archived'
+  nameStatus?: 'unnamed' | 'named'
+  kind?: string
+  attributesJson?: string
 }
 
 export type WorkspaceEntityRecord = {
@@ -696,6 +762,9 @@ export type WorkspaceEntityRecord = {
   normalizedName: string
   profileJson: string
   status: 'candidate' | 'approved' | 'archived'
+  nameStatus: 'unnamed' | 'named'
+  kind: string
+  attributesJson: string
   createdAt: string
   updatedAt: string
 }
@@ -724,15 +793,40 @@ export type WorkspaceEntityRelationWriteResult = {
   mirror: WorkspaceMirrorPlan
 }
 
-export type WorkspaceIdeaStatus = 'candidate' | 'approved' | 'archived'
-export type WorkspaceIdeaPromotionType = 'world_rule' | 'summary'
+export type WorkspaceEntityRefSlot = 'character' | 'location' | 'item' | 'organization'
+export type WorkspaceEntityRefOwnerType = 'event' | 'chapter_outline'
+
+export type WorkspaceEntityRefInput = {
+  slot: WorkspaceEntityRefSlot
+  entityId: string
+}
+
+export type WorkspaceEntityRefRecord = WorkspaceEntityRefInput & {
+  id: string
+  ownerType: WorkspaceEntityRefOwnerType
+  ownerId: string
+  ordinal: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** 章纲引用的读取结果：槽位即对象类型，名称每次按 `entities.canonical_name` 解析。 */
+export type WorkspaceChapterOutlineEntityRefRecord = WorkspaceEntityRefRecord & {
+  entityType: WorkspaceEntityType
+  entityName: string
+  entityNameStatus: 'unnamed' | 'named'
+}
+
+/** 便签类别只用于整理参考资料，不改变保存语义。 */
+export const workspaceIdeaTargetTypes = ['character', 'location', 'item', 'organization', 'world_rule', 'event', 'outline'] as const
+export type WorkspaceIdeaTargetType = (typeof workspaceIdeaTargetTypes)[number]
 
 export type WorkspaceIdeaInput = {
   generationSource?: { taskId: string; optionIndex: number }
   id?: string
   title: string
   content: string
-  status?: WorkspaceIdeaStatus
+  targetType?: WorkspaceIdeaTargetType | null
 }
 
 export type WorkspaceIdeaRecord = {
@@ -740,9 +834,7 @@ export type WorkspaceIdeaRecord = {
   id: string
   title: string
   content: string
-  status: WorkspaceIdeaStatus
-  promotedToType: WorkspaceIdeaPromotionType | null
-  promotedToId: string | null
+  targetType: WorkspaceIdeaTargetType | null
   createdAt: string
   updatedAt: string
 }
@@ -832,15 +924,10 @@ export type WorkspaceAiSettingsDocument = WorkspaceCharacterStateDocument
 export type WorkspaceAiSettingsWriteResult = WorkspaceCharacterStateWriteResult
 /** Private model-assignment transaction guard; existing AI callers may omit it. */
 export type WorkspaceAiSettingsWriteGuard = { projectId: string; revision: number | null; assertActive(): void }
-export type WorkspaceConfigDocumentKind = 'timeline' | 'realms' | 'power_system' | 'cheat_system' | 'system_ui' | 'world_map'
+export type WorkspaceConfigDocumentKind = 'timeline' | 'realms' | 'power_system' | 'cheat_system' | 'system_ui' | 'world_map' | 'automation'
 export type WorkspaceConfigDocument = WorkspaceCharacterStateDocument
 export type WorkspaceConfigWriteResult = WorkspaceCharacterStateWriteResult
 
-export type WorkspaceIdeaPromotionResult = {
-  idea: WorkspaceIdeaRecord
-  entity: WorkspaceEntityRecord
-  mirrors: WorkspaceMirrorPlan[]
-}
 
 export type WorkspaceResourceLedgerInput = {
   operationKey: string
@@ -864,6 +951,65 @@ export type WorkspaceResourceLedgerRecord = {
   createdAt: string
 }
 
+export type WorkspaceChapterLedgerPlanInput = {
+  resourceEntityId: string
+  delta: number
+  note?: string
+}
+
+export type WorkspaceChapterLedgerPlanRecord = {
+  id: string
+  chapterId: string
+  resourceEntityId: string
+  resourceName: string
+  delta: number
+  note: string
+  ordinal: number
+}
+
+/** 章纲定额变更后受影响的正文修订（PRD R9 / design §3.3）。 */
+export type WorkspaceChapterLedgerRevisionStatus = 'pending' | 'applied' | 'superseded'
+
+export type WorkspaceChapterLedgerRevisionRecord = {
+  id: string
+  legacyChapterId: number
+  status: WorkspaceChapterLedgerRevisionStatus
+  /** 触发修订的章纲定额指纹（章纲确认后的正式账目）。 */
+  planFingerprint: string
+  /** 已确认章纲的契约指纹与章纲内容哈希；缺失表示上游没有给出可证明版本。 */
+  outlineFingerprint: string | null
+  outlineHash: string | null
+  /** 修订前正文版本，也是 AI 任务基线。 */
+  baseBodyVersionId: string
+  resultingBodyVersionId: string | null
+  sourceTaskRunId: string | null
+  sourceArtifactId: string | null
+  reason: string
+  conflicts: import('../../modules/review/domain/chapter-ledger-revision').ChapterLedgerRevisionConflict[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type WorkspaceChapterLedgerRevisionInput = {
+  id: string
+  legacyChapterId: number
+  planFingerprint: string
+  outlineFingerprint?: string | null
+  outlineHash?: string | null
+  baseBodyVersionId: string
+  reason?: string
+  conflicts: import('../../modules/review/domain/chapter-ledger-revision').ChapterLedgerRevisionConflict[]
+}
+
+export type WorkspaceChapterLedgerRevisionResolution = {
+  id: string
+  status: WorkspaceChapterLedgerRevisionStatus
+  reason?: string
+  resultingBodyVersionId?: string | null
+  sourceTaskRunId?: string | null
+  sourceArtifactId?: string | null
+}
+
 export type WorkspaceResourceBalanceRecord = {
   resourceEntityId: string
   resourceName: string
@@ -883,6 +1029,17 @@ export type WorkspaceResourceLedgerWriteResult = {
   mirror: WorkspaceMirrorPlan | null
   idempotent: boolean
 }
+
+export type {
+  WorkspaceChapterPanelCharacter,
+  WorkspaceChapterPanelEntityRecordView,
+  WorkspaceChapterPanelField,
+  WorkspaceChapterPanelItemChange,
+  WorkspaceChapterPanelItemView,
+  WorkspaceChapterPanelRelation,
+  WorkspaceChapterPanelSnapshotView,
+  WorkspaceChapterPanelVisibility
+} from '../../../contracts/characters/types'
 
 export type WorkspaceForeshadowStatus = 'open' | 'resolved' | 'discarded'
 export type WorkspaceForeshadowAction = 'plant' | 'advance' | 'misdirect' | 'resolve' | 'hold' | 'discard'
@@ -1017,6 +1174,7 @@ export type ShadowImportPreview = {
   chapterCount: number
   totalWords: number
   blockers: ShadowImportBlocker[]
+  rebuildRequired?: boolean
 }
 
 export type ShadowImportResult = {
@@ -1031,6 +1189,8 @@ export type WorkspaceDatabaseInspection = {
   schemaVersion: number
   foreignKeys: boolean
   journalMode: string
+  outlineCount: number
+  completedShadowImportFingerprint: string | null
   project: {
     id: string
     name: string
@@ -1064,6 +1224,7 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   textAuthority(): 'legacy-sqlite' | 'files-v1'
   recoverManuscriptCommits(): void
   projectWritingConfig(): WorkspaceProjectWritingConfig
+  renameProjectTitle(title: string, manifestHash: string): void
   updateProjectWritingConfig(input: WorkspaceProjectWritingConfigInput, expectedConfigHash?: string): WorkspaceProjectWritingConfigWriteResult
   foundationConfig(): WorkspaceFoundationConfig | null
   foundationMirror(): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null
@@ -1087,18 +1248,23 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   formalBodyVersion(legacyChapterId: number, versionId: string): WorkspaceChapterRecord
   formalManuscriptRevision(): string
   formalOutlineReady(): boolean
+  formalOutline?(legacyKey: string): WorkspaceOutlineRecord | undefined
   formalOutlines(filter?: WorkspaceOutlineFilter): WorkspaceOutlineRecord[]
   formalOutlinesAsync?(): Promise<WorkspaceOutlineRecord[]>
-  chapterEventSnapshot(chapterId: number, volume: number): import('../../modules/planning/domain/chapter-event-adoption').ChapterEventStorageSnapshot
-  adoptChapterEvent(input: import('../../modules/planning/domain/chapter-event-adoption').ChapterEventAdoption): import('../../modules/planning/domain/chapter-event-adoption').ChapterEventOutput
-  recoverChapterEvent(operationId: string): import('../../modules/planning/domain/chapter-event-adoption').ChapterEventOutput
   writeFormalOutline(input: WorkspaceOutlineWriteInput): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; insertedVersion: boolean }
+  /** Explicit first save only: create a volume and, if absent, its empty total root atomically. */
+  createFormalVolumeOutline(input: { volume: number; title: string; content: string }): { outline: WorkspaceOutlineRecord; mirror: WorkspaceMirrorPlan; totalMirror?: WorkspaceMirrorPlan }
   appendFormalOutlineChildren(input: WorkspaceOutlineChildrenAppendInput): WorkspaceOutlineRecord[]
   reservedOutlineKeys(): string[]
   writeFormalChapter(input: WorkspaceChapterWriteInput): WorkspaceChapterWriteResult
   applyWritingAgentArtifact(input: WorkspaceWritingAgentApplicationInput): WorkspaceWritingAgentApplicationResult
   startChapterFromOutline(chapterId: number, expectedRevision: string): { chapter: WorkspaceChapterRecord; created: boolean; mirror: WorkspaceMirrorPlan | null }
   createFormalChapter(minimumId?: number): WorkspaceChapterWriteResult
+  stageOutlineAutosaveCheckpoint(input: WorkspaceOutlineAutosaveStageInput): { checkpoint: WorkspaceOutlineAutosaveCheckpoint; merged: boolean; idempotent: boolean }
+  finalizeOutlineAutosaveCheckpoint(checkpointId: string): WorkspaceOutlineAutosaveFinalizeResult
+  listOutlineAutosaveCheckpoints(legacyKey?: string): WorkspaceOutlineAutosaveCheckpoint[]
+  discardOutlineAutosaveCheckpoint(checkpointId: string): WorkspaceOutlineAutosaveCheckpoint
+  formalOutlineHistory(legacyKey: string): WorkspaceOutlineHistoryEntry[]
   stageAutosaveCheckpoint(input: WorkspaceAutosaveCheckpointStageInput): WorkspaceAutosaveCheckpointStageResult
   finalizeAutosaveCheckpoint(checkpointId: string): WorkspaceAutosaveCheckpointFinalizeResult
   listAutosaveCheckpoints(legacyChapterId?: number): WorkspaceAutosaveCheckpointRecord[]
@@ -1117,6 +1283,8 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   restoreArchivedFormalChapter(legacyChapterId: number): WorkspaceChapterWriteResult
   pendingMirrorPlans(filter?: WorkspaceMirrorPlanFilter): WorkspaceMirrorPlan[]
   readableMirrorPlans(filter?: WorkspaceMirrorPlanFilter): WorkspaceMirrorPlan[]
+  expectedVolumeMirrorPlans(): WorkspaceExpectedVolumeMirrorEntry[]
+  applyVolumeMirrorLayoutRelocation(entries: WorkspaceVolumeMirrorRelocationInput[]): void
   /** Recheck held plans before filesystem publication; retired event plans fail closed. */
   assertMirrorPlanCurrent(plan: WorkspaceMirrorPlan): void
   acknowledgeMirror(plan: WorkspaceMirrorPlan, status: WorkspaceMirrorStatus, observedHash?: string, errorCode?: string): void
@@ -1146,14 +1314,32 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   upsertModelConfig(input: WorkspaceModelConfigInput): WorkspaceModelConfigRecord
   reconcileModelConfigs(inputs: WorkspaceModelConfigInput[]): WorkspaceModelConfigRecord[]
   listModelConfigs(): WorkspaceModelConfigRecord[]
-  replaceCharacterAliases(input: WorkspaceCharacterAliasInput): WorkspaceCharacterAliasWriteResult
-  listCharacterAliases(): WorkspaceCharacterAliasRecord[]
   upsertEntity(input: WorkspaceEntityInput): WorkspaceEntityWriteResult
   listEntities(entityType?: WorkspaceEntityType): WorkspaceEntityRecord[]
+  deleteEntity(entityId: string): WorkspaceMirrorPlan
+  replaceEntityRefs(ownerType: WorkspaceEntityRefOwnerType, ownerId: string, refs: WorkspaceEntityRefInput[]): WorkspaceEntityRefRecord[]
+  listEntityRefs(ownerType: WorkspaceEntityRefOwnerType, ownerId: string): WorkspaceEntityRefRecord[]
+  entityRefsForEntity(entityId: string): WorkspaceEntityRefRecord[]
+  /** 只读批量读取多个归属者的引用；命中只按 entity_id，名称不参与匹配。 */
+  listEntityRefsForOwners(ownerType: WorkspaceEntityRefOwnerType, ownerIds: string[]): WorkspaceEntityRefRecord[]
+  /**
+   * 章纲的四槽位引用。归属者是章纲节点（`outline_nodes.id`），由章节序解析，
+   * 调用方因此永远不需要知道节点 ID；名称只在读取时按当前正式名解析。
+   */
+  chapterOutlineEntityRefs(legacyChapterId: number): WorkspaceChapterOutlineEntityRefRecord[]
+  /** 整体替换章纲引用：传空数组即解除本章全部引用（删除门禁据此放行）。 */
+  replaceChapterOutlineEntityRefs(legacyChapterId: number, refs: WorkspaceEntityRefInput[]): WorkspaceChapterOutlineEntityRefRecord[]
+  /**
+   * 确认章纲时把已选引用重新落到当前章纲节点上：逐条重新校验
+   * 「对象属于本作品、类型与槽位一致」，返回落库条数。
+   */
+  materializeChapterOutlineEntityRefs(legacyChapterId: number): number
   upsertEntityRelation(input: WorkspaceEntityRelationInput): WorkspaceEntityRelationWriteResult
   listEntityRelations(entityId?: string): WorkspaceEntityRelationRecord[]
   upsertIdea(input: WorkspaceIdeaInput): WorkspaceIdeaWriteResult
-  listIdeas(status?: WorkspaceIdeaStatus): WorkspaceIdeaRecord[]
+  listIdeas(): WorkspaceIdeaRecord[]
+  deleteIdea(ideaId: string): WorkspaceMirrorPlan
+  deleteIdea(ideaId: string): WorkspaceMirrorPlan
   ideasMirror(): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null
   formalMaterialSourcesReady(): boolean
   importMaterialSources(sources: WorkspaceMaterialSourceRecord[], observedMirrorHash?: string): WorkspaceMaterialSourcesWriteResult
@@ -1161,11 +1347,14 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   searchMaterialSources(queryTerms: string[], pinnedSourceIds?: string[], limit?: number): WorkspaceMaterialSourceRecord[]
   addMaterialSources(sources: WorkspaceMaterialSourceRecord[]): WorkspaceMaterialSourcesWriteResult
   updateMaterialSource(source: WorkspaceMaterialSourceRecord): WorkspaceMaterialSourceWriteResult
+  deleteMaterialSource(sourceId: string): WorkspaceMirrorPlan
   materialSourcesMirror(): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null
   formalCanonicalEventsReady(): boolean
   importCanonicalEvents(events: WorkspaceCanonicalEventRecord[], observedMirrorHash?: string): WorkspaceCanonicalEventsWriteResult
   listCanonicalEvents(): WorkspaceCanonicalEventRecord[]
   createCanonicalEvent(event: WorkspaceCanonicalEventRecord): WorkspaceCanonicalEventWriteResult
+  /** 就地修改尚未确认的候选事件；已确认事件必须走版本流程。 */
+  updateCanonicalEventCandidate(id: string, input: { time: string; characters: string[]; location: string; event: string; result?: string }): WorkspaceCanonicalEventWriteResult
   approveCanonicalEvent(id: string): WorkspaceCanonicalEventWriteResult
   listCanonicalEventVersions(eventId: string): StoryEventVersion[]
   canonicalEventVersionHeads(eventId: string): StoryEventVersionHeads | null
@@ -1192,10 +1381,18 @@ export interface WorkspaceDatabasePort extends ReviewReadPort, ReviewWritePort {
   workspaceConfig(kind: WorkspaceConfigDocumentKind): WorkspaceConfigDocument
   replaceWorkspaceConfig(kind: WorkspaceConfigDocumentKind, expectedContentHash: string, content: string, contentHash: string): WorkspaceConfigWriteResult
   workspaceConfigMirror(kind: WorkspaceConfigDocumentKind): { relativePath: string; contentHash: string; status: WorkspaceMirrorStatus } | null
-  promoteIdeaToWorldRule(ideaId: string, expectedUpdatedAt: string): WorkspaceIdeaPromotionResult
-  promoteIdeaToSummary(ideaId: string, expectedUpdatedAt: string): { idea: WorkspaceIdeaRecord; outline: WorkspaceOutlineRecord; mirrors: WorkspaceMirrorPlan[] }
   resourceLedger(resourceEntityId?: string): WorkspaceResourceLedgerView
   appendResourceLedger(input: WorkspaceResourceLedgerInput): WorkspaceResourceLedgerWriteResult
+  replaceChapterLedgerPlan(legacyChapterId: number, entries: WorkspaceChapterLedgerPlanInput[]): WorkspaceChapterLedgerPlanRecord[]
+  chapterLedgerPlan(legacyChapterId: number): WorkspaceChapterLedgerPlanRecord[]
+  /** 只读综合面板：按章节序截断，未来才出现的对象与状态一律不返回。 */
+  chapterPanelSnapshot(throughPosition: number | null): WorkspaceChapterPanelSnapshotView
+  materializeChapterLedger(legacyChapterId: number): WorkspaceMirrorPlan | null
+  /** 该章已经落账的章纲账目（`source = 'chapter_outline'`），用于区分旧/新定额。 */
+  chapterMaterializedLedger(legacyChapterId: number): Array<{ resourceEntityId: string; resourceName: string; delta: number }>
+  recordChapterLedgerRevision(input: WorkspaceChapterLedgerRevisionInput): WorkspaceChapterLedgerRevisionRecord
+  resolveChapterLedgerRevision(input: WorkspaceChapterLedgerRevisionResolution): WorkspaceChapterLedgerRevisionRecord
+  chapterLedgerRevisions(filter?: { status?: WorkspaceChapterLedgerRevisionStatus; legacyChapterId?: number }): WorkspaceChapterLedgerRevisionRecord[]
   foreshadowLedger(status?: WorkspaceForeshadowStatus): WorkspaceForeshadowLedgerView
   recordForeshadowAction(input: WorkspaceForeshadowActionInput): WorkspaceForeshadowActionWriteResult
   upsertRealTrialChapter(input: WorkspaceRealTrialChapterInput): WorkspaceRealTrialChapterRecord
@@ -1233,7 +1430,6 @@ export type WorkspaceEventReadPort = Pick<WorkspaceDatabasePort,
     readonly projectId: string | null
     settlements?(): import("../../modules/timeline/domain/prose-event-settlement").SettlementReadPort
     eventChapterCatalog(): WorkspaceEventChapterCatalog
-    chapterEventSnapshot(chapterId: number, volume: number): import('../../modules/planning/domain/chapter-event-adoption').ChapterEventStorageSnapshot
     /** Presence only, never a verified receipt or permission to replay migration. */
     hasEventMigrationEvidence(): boolean
     /** Verified historical receipt only; no migration retry or consumer transition. */
@@ -1251,7 +1447,7 @@ export type WorkspaceEventReadPort = Pick<WorkspaceDatabasePort,
 
 /** Recovery previews receive no writes and pin a private, verified read snapshot. */
 export type WorkspaceRecoveryReadPort = Pick<WorkspaceDatabasePort,
-  'storageMode' | 'textAuthority' | 'projectWritingConfig' | 'formalBodyVersion' | 'chapterPlanning' | 'formalOutlineReady' | 'formalChapters' | 'formalOutlines' | 'readableMirrorPlans' | 'close'>
+  'storageMode' | 'textAuthority' | 'projectWritingConfig' | 'formalBodyVersion' | 'chapterPlanning' | 'formalOutlineReady' | 'formalChapters' | 'formalOutline' | 'formalOutlines' | 'readableMirrorPlans' | 'close'>
 
 export interface WorkspaceDatabaseFactory {
   openDocumentReviewReadOnly?(workItemId: string): Promise<ReviewReadPort | null>
@@ -1259,6 +1455,8 @@ export interface WorkspaceDatabaseFactory {
   readProjectIdentity?(workItemId: string): Promise<{ title: string; genre: string } | null>
   open(workItemId: string): Promise<WorkspaceDatabasePort>
   openExisting(workItemId: string): Promise<WorkspaceDatabasePort | null>
+  /** Creates a current-schema database under an isolated temporary project root. */
+  openIsolated?(root: string): Promise<WorkspaceDatabasePort>
   /** Explicit AI save only: require an existing current schema; never create or migrate. */
   openModelSettingsWrite?(workItemId: string): Promise<WorkspaceDatabasePort>
   /** Optional for older injected adapters; callers must fail closed, never fall back to openExisting. */
@@ -1284,6 +1482,10 @@ export function assertLegacyWorkspaceSnapshot(snapshot: LegacyWorkspaceSnapshot)
     throw new Error('影子导入章节顺序镜像无效')
   }
   if (snapshot.promptProfile) assertLegacyPromptProfile(snapshot.promptProfile)
+  if (snapshot.entities) assertLegacyEntities(snapshot.entities)
+  if (snapshot.ideas) assertLegacyIdeas(snapshot.ideas)
+  if (snapshot.materials) assertLegacyMaterials(snapshot.materials)
+  if (snapshot.events) assertLegacyEvents(snapshot.events)
   const ids = new Set<number>()
   const positions = new Set<number>()
   let totalWords = 0
@@ -1297,10 +1499,7 @@ export function assertLegacyWorkspaceSnapshot(snapshot: LegacyWorkspaceSnapshot)
     if (!chapter.title || !isSha256(chapter.contentHash) || !Number.isSafeInteger(chapter.wordCount) || chapter.wordCount < 0) {
       throw new Error('影子导入章节内容无效')
     }
-    const mirrorSegments = chapter.mirrorRelativePath.split('/')
-    if (!chapter.mirrorRelativePath.startsWith('正文/')
-      || chapter.mirrorRelativePath.includes('\\')
-      || mirrorSegments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    if (!isValidBodyMirrorRelativePath(chapter.mirrorRelativePath)) {
       throw new Error('影子导入镜像路径无效')
     }
     ids.add(chapter.legacyChapterId)
@@ -1312,15 +1511,76 @@ export function assertLegacyWorkspaceSnapshot(snapshot: LegacyWorkspaceSnapshot)
   }
   const outlineKeys = new Set<string>()
   for (const outline of snapshot.outlines ?? []) {
-    if (!/^(total|volume-[1-9]\d*|stage-[1-9]\d*|chapter-[1-9]\d*)$/.test(outline.legacyKey) || outlineKeys.has(outline.legacyKey)
-      || !['summary', 'volume', 'stage', 'chapter'].includes(outline.nodeType) || !Number.isSafeInteger(outline.seq) || outline.seq < 1
-      || !outline.title.trim() || !isSha256(outline.contentHash) || outline.mirrorRelativePath.includes('\\')
-      || !outline.mirrorRelativePath.startsWith('大纲/') || outline.mirrorRelativePath.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
+    if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(outline.legacyKey) || outlineKeys.has(outline.legacyKey)
+      || !['summary', 'volume', 'chapter'].includes(outline.nodeType) || !Number.isSafeInteger(outline.seq) || outline.seq < 1
+      || !outline.title.trim() || !isSha256(outline.contentHash)
+      || !isValidOutlineMirrorRelativePath(outline.mirrorRelativePath)) {
       throw new Error('影子导入大纲结构无效')
     }
     if (outline.parentLegacyKey && !outlineKeys.has(outline.parentLegacyKey)) throw new Error('影子导入大纲父级无效')
     outlineKeys.add(outline.legacyKey)
   }
+}
+
+function assertLegacyJsonMirror(mirror: LegacyWorkspaceJsonMirror, relativePath: string): void {
+  if (!mirror || mirror.relativePath !== relativePath || !isSha256(mirror.contentHash) || mirror.content.length > 64 * 1024 * 1024
+    || mirror.contentHash !== sha256Text(mirror.content)
+    || (mirror.observedHash !== null && !isSha256(mirror.observedHash))) throw new Error('影子导入 JSON 镜像无效')
+}
+
+function assertLegacyEntities(value: LegacyWorkspaceEntities): void {
+  assertLegacyJsonMirror(value.mirror, '.webnovel/story-state/entities.json')
+  if (!Array.isArray(value.entities) || !Array.isArray(value.relations)) throw new Error('影子导入设定结构无效')
+  const ids = new Set<string>()
+  for (const entity of value.entities) {
+    if (!entity || !entity.id || ids.has(entity.id) || !['character', 'location', 'item', 'organization', 'world_rule'].includes(entity.entityType)
+      || typeof entity.canonicalName !== 'string' || typeof entity.profileJson !== 'string' || typeof entity.attributesJson !== 'string') throw new Error('影子导入设定对象无效')
+    ids.add(entity.id)
+    JSON.parse(entity.profileJson); JSON.parse(entity.attributesJson)
+  }
+  const relationKeys = new Set<string>()
+  for (const relation of value.relations) {
+    const key = `${relation.subjectEntityId}\u0000${relation.predicate}\u0000${relation.objectEntityId}`
+    if (!ids.has(relation.subjectEntityId) || !ids.has(relation.objectEntityId) || relation.subjectEntityId === relation.objectEntityId
+      || relationKeys.has(key) || !relation.predicate.trim()) throw new Error('影子导入设定关系无效')
+    relationKeys.add(key)
+  }
+}
+
+function assertLegacyIdeas(value: LegacyWorkspaceIdeas): void {
+  assertLegacyJsonMirror(value.mirror, '.webnovel/ideas/ideas.json')
+  if (!Array.isArray(value.ideas)) throw new Error('影子导入灵感结构无效')
+  const ids = new Set<string>()
+  for (const idea of value.ideas) {
+    if (!idea || !idea.id || ids.has(idea.id) || !idea.title.trim() || !idea.content.trim()) throw new Error('影子导入灵感无效')
+    ids.add(idea.id)
+  }
+}
+
+function assertLegacyMaterials(value: LegacyWorkspaceMaterials): void {
+  assertLegacyJsonMirror(value.mirror, '.webnovel/research/sources.json')
+  if (!Array.isArray(value.sources)) throw new Error('影子导入资料结构无效')
+  const ids = new Set<string>()
+  for (const source of value.sources) {
+    if (!source || !source.id || ids.has(source.id) || !source.title.trim() || !source.capturedAt || !isSha256(source.contentHash)) throw new Error('影子导入资料无效')
+    ids.add(source.id)
+  }
+}
+
+function assertLegacyEvents(value: LegacyWorkspaceEvents): void {
+  assertLegacyJsonMirror(value.mirror, '.webnovel/research/events.json')
+  if (!Array.isArray(value.events)) throw new Error('影子导入事件结构无效')
+  const ids = new Set<string>()
+  for (const event of value.events) {
+    if (!event || !event.id || ids.has(event.id) || !event.characters.length || !event.event.trim() || !event.evidenceRefs.length
+      || !event.evidenceRefs.every((ref) => ref && typeof ref.sourceId === 'string' && typeof ref.excerpt === 'string')) throw new Error('影子导入事件无效')
+    ids.add(event.id)
+  }
+  if (value.events.some((event) => event.evidenceRefs.some((ref) => !value.events || !ref.sourceId))) throw new Error('影子导入事件证据无效')
+}
+
+function sha256Text(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
 }
 
 function assertLegacyPromptProfile(profile: LegacyWorkspacePromptProfile): void {

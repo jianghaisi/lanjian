@@ -476,7 +476,8 @@ test('v5 two books reference one API, retain independent model choices and survi
   const body: any[] = []
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => { body.push(JSON.parse(String(init.body))); return Response.json({ choices: [{ message: { content: '完整合成正文' } }] }) })
   await new AiClient(f.runtime.projectAi).complete('隔离测试')
-  assert.equal(body[0].model, 'alias-b'); assert.equal(body[0].max_tokens, 8192); assert.equal('temperature' in body[0], false)
+  // 默认不发送输出上限，由服务用自己的默认值；这里只锁住模型路由与采样未泄漏。
+  assert.equal(body[0].model, 'alias-b'); assert.equal(body[0].max_tokens, undefined); assert.equal('temperature' in body[0], false)
   const third = await f.create('AdaptiveC')
   assert.equal(JSON.parse(await readFile(join(third, '.webnovel/ai-settings.json'), 'utf8')).shared.model, 'alias-a')
 })
@@ -511,7 +512,7 @@ test('native catalog metadata is bounded, tied to revision, used by actual tests
   assert.equal(result.catalog?.entries[0].outputTokenLimit, 2048); assert.doesNotMatch(JSON.stringify(result), /omit-me|synthetic-metadata-secret/)
   const policy = { version: 1 as const, mode: 'custom' as const, overrides: { temperature: 0 } }
   const first = await f.api.test({ id: c.id, revision: c.revision, model: 'custom-writing', parameterPolicy: policy })
-  assert.deepEqual(requests[0].generationConfig, { maxOutputTokens: 2048, temperature: 0 }); assert.match(first.parameterFingerprint!, /^[a-f0-9]{64}$/)
+  assert.deepEqual(requests[0].generationConfig, { temperature: 0 }); assert.match(first.parameterFingerprint!, /^[a-f0-9]{64}$/)
   const second = await f.api.test({ id: c.id, revision: c.revision, model: 'custom-writing', parameterPolicy: { ...policy, overrides: { temperature: 1 } } })
   assert.notEqual(second.parameterFingerprint, first.parameterFingerprint)
   const rotated = await f.api.update({ expectedRevision: catalog.revision, id: c.id, connectionRevision: c.revision, apiKey: 'synthetic-rotated' })

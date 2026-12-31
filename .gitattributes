@@ -7,3 +7,7 @@
 # picking either side (task state lives in task.json, not index.md). See
 # .trellis/spec/cli/backend/directory-structure.md for details.
 .trellis/workspace/*/journal-*.md merge=union
+
+# Preserve exact LF byte hashes for sample novel Markdown/JSON mirrors paired with workspace.sqlite
+examples/** text eol=lf
+*.sqlite binary

@@ -9,7 +9,7 @@ import { AppError } from '../../../src/main/core/errors/app-error'
 import { inspectEventMigrationSources } from '../../../src/main/modules/timeline/domain/event-migration-review'
 import { storyEventSignature } from '../../../src/main/modules/timeline/domain/story-event'
 import {
-  assertAppendStoryEventVersionInput, assertStoryEventDisplayMetadata, assertStoryEventVersionPayload,
+  assertAppendStoryEventVersionInput, assertStoryEventDisplayMetadata, assertStoryEventVersionPayload, storyEventNamedContent,
   storyEventVersionPayload, type AppendStoryEventVersionInput, type StoryEventContent, type StoryEventVersionPayload
 } from '../../../src/main/modules/timeline/domain/story-event-version'
 import type { WorkspaceDatabasePort } from '../../../src/main/core/ports/workspace-database'
@@ -57,7 +57,7 @@ async function fixture(context: TestContext) {
     raw.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE')
     raw.prepare("INSERT INTO projects (id,name,status,legacy_manifest_hash,storage_mode,created_at,updated_at) VALUES ('book-one','隔离显示字段','active',?,'sqlite',?,?)").run('a'.repeat(64), stamp, stamp)
     raw.exec('UPDATE projects SET canonical_events_ready=1, material_sources_ready=1')
-    const content = payload().content
+    const content = storyEventNamedContent(payload().content)
     raw.prepare(`INSERT INTO canonical_events (id,project_id,time_ref,location_text,event_text,result_text,confidence,status,event_signature,slot_signature,created_at,approved_at)
       VALUES ('event-one','book-one',?,?,?,NULL,1,'approved',?,'retained-slot',?,?)`)
       .run(content.time, content.location, content.event, storyEventSignature(content), stamp, stamp)
@@ -132,7 +132,7 @@ test('display serialization is property-order independent and returns detached m
   assertStoryEventVersionPayload(reversed)
   const a = storyEventVersionPayload(value), b = storyEventVersionPayload(reversed)
   assert.equal(JSON.stringify(a), JSON.stringify(b))
-  a.content.characters.push('后改')
+  a.content.characters!.push('后改')
   a.content.title = '后来修改'
   assert.deepEqual(value.content.characters, ['归与', '和光'])
   assert.equal(value.content.title, metadata.title)
@@ -143,7 +143,8 @@ test('title, raw text and result changes independently participate in the immuta
   const variants = [base, ...[{ title: '改题' }, { rawCharacters: '归与，和光' }, { result: '' }, { result: '结果' }]
     .map(change => ({ ...base, content: { ...base.content, ...change } }))]
   assert.equal(new Set(variants.map(value => hash(JSON.stringify(storyEventVersionPayload(value))))).size, variants.length)
-  assert.equal(new Set(variants.map(value => storyEventSignature(value.content))).size, 1) // suggestion signature is not a version hash
+  assert.equal(new Set(variants.map(value => storyEventSignature({ ...value.content, characters: value.content.characters ?? [],
+    location: value.content.location ?? '' }))).size, 1) // suggestion signature is not a version hash
 })
 
 test('metadata validation rejects non-records rather than treating them as absent optional fields', () => {

@@ -29,7 +29,7 @@ export function chapterMatchesQuery(chapter: Chapter, query: string): boolean {
 
 export function preferredChapterForOpen(chapters: Chapter[], preferredId?: number | null): Chapter | null {
   if (!chapters.length) return null
-  return chapters.find((chapter) => chapter.id === preferredId) ?? chapters[0]!
+  return chapters.find((chapter) => chapter.id === preferredId) ?? chapters.at(-1)!
 }
 
 export function projectChapterVolumeGroups(

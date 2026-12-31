@@ -3,22 +3,60 @@ import { randomUUID } from 'node:crypto'
 import { atomicJson, fileMatches, installError, ownedPath, readSmallJson, type DownloadArtifact } from './install-files'
 
 export type DownloadTransport = (url: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>
-const allowedHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'files.pythonhosted.org', 'huggingface.co', 'cdn-lfs.huggingface.co', 'cdn-lfs-us-1.hf.co', 'cdn-lfs.hf.co', 'cas-bridge.xethub.hf.co', 'us.aws.cdn.hf.co'])
+const defaultAllowedHosts = new Set([
+  'github.com',
+  'release-assets.githubusercontent.com',
+  'files.pythonhosted.org',
+  'huggingface.co',
+  'cdn-lfs.huggingface.co',
+  'cdn-lfs-us-1.hf.co',
+  'cdn-lfs.hf.co',
+  'cas-bridge.xethub.hf.co',
+  'us.aws.cdn.hf.co',
+  'hf-mirror.com',
+  'cdn-lfs.hf-mirror.com',
+  'cas-bridge.xethub.hf-mirror.com'
+])
+
+export type DownloadUrlPolicy = {
+  rewriteUrl?: (url: string) => string
+  extraAllowedHosts?: () => ReadonlySet<string>
+  allowLoopbackHttp?: () => boolean
+}
+
 export type ArtifactFetch = (url: string, options: { headers: Record<string,string>; signal: AbortSignal; redirect: 'manual'; credentials: 'omit' }) => Promise<Response>
-export function artifactTransport(request: ArtifactFetch = fetch): DownloadTransport { return async (source, headers, signal) => {
-  let url = new URL(source)
-  for (let hop = 0; hop < 6; hop++) {
-    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || !allowedHosts.has(url.hostname)) throw installError('模型下载来源不在已审核清单中。')
-    let response:Response
-    try { response = await request(url.toString(), { headers, signal, redirect: 'manual', credentials: 'omit' }) }
-    catch { signal.throwIfAborted(); throw installError('无法连接模型下载源，请检查网络后重试。') }
-    if (![301, 302, 303, 307, 308].includes(response.status)) return response
-    const location = response.headers.get('location'); await response.body?.cancel()
-    if (!location) break
-    url = new URL(location, url)
+
+export function artifactTransport(request: ArtifactFetch = fetch, policy?: DownloadUrlPolicy): DownloadTransport {
+  return async (source, headers, signal) => {
+    const rewritten = policy?.rewriteUrl ? policy.rewriteUrl(source) : source
+    let url = new URL(rewritten)
+    for (let hop = 0; hop < 6; hop++) {
+      const extraHosts = policy?.extraAllowedHosts?.()
+      const isLoopback = Boolean(policy?.allowLoopbackHttp?.()) && url.protocol === 'http:' && url.hostname === '127.0.0.1'
+      const isHttpsAllowed =
+        url.protocol === 'https:' &&
+        (!url.port || url.port === '443') &&
+        (defaultAllowedHosts.has(url.hostname) || Boolean(extraHosts?.has(url.hostname)))
+      if (url.username || url.password || (!isHttpsAllowed && !isLoopback)) {
+        throw installError('模型下载来源不在已审核清单中。')
+      }
+      let response: Response
+      try {
+        response = await request(url.toString(), { headers, signal, redirect: 'manual', credentials: 'omit' })
+      } catch {
+        signal.throwIfAborted()
+        throw installError('无法连接模型下载源，请检查网络或切换镜像通道后重试。')
+      }
+      if (![301, 302, 303, 307, 308].includes(response.status)) return response
+      const location = response.headers.get('location')
+      await response.body?.cancel()
+      if (!location) break
+      url = new URL(location, url)
+    }
+    throw installError('模型下载来源跳转异常，请稍后重试。')
   }
-  throw installError('模型下载来源跳转异常，请稍后重试。')
-} }
+}
+
 export const fetchModelArtifact = artifactTransport()
 function strongETag(value: unknown): value is string { return typeof value === 'string' && /^"[^"\r\n]{1,250}"$/.test(value) }
 

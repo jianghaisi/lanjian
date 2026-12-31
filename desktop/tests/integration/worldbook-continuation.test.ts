@@ -35,7 +35,6 @@ const steps = [
   { id: 20, from: '石桥', to: '酒馆', summary: '承接标记乙：白衡抵达酒馆，停在门外。' },
   { id: 30, from: '酒馆', to: '书院', summary: '承接标记丙：白衡抵达书院，停在门外。' }
 ]
-const secret = '隐秘印记：白衡掌心有青色印痕'
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'lanjian-worldbook-continuation-'))
@@ -57,7 +56,7 @@ async function fixture(t: TestContext) {
   const retrieval = new LocalRetrievalService(projects, documents, undefined, authority)
   const workspace = new WorkspaceService(projects, planning, library, documents, undefined, retrieval, authority)
   await workspace.saveBookProfile({ ...await workspace.bookProfile(), targetWordsPerChapter: 300, chapterGenerationMode: 'reviewed' })
-  await workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '', worldView: '雨中的旧城。', useRealms: false, useSystem: false })
+  await workspace.saveFoundation({ creationPath: 'materials', worldView: '雨中的旧城。', useRealms: false, useSystem: false })
   const material = await library.createSource({ title: '离线测试行程', excerpt: '白衡从城门出发，经过石桥和酒馆，抵达书院。', userNotes: '' })
   const eventIds = new Map<number, string>()
   for (const [index, step] of steps.entries()) {
@@ -83,8 +82,7 @@ async function fixture(t: TestContext) {
     assert.deepEqual((await workspace.chapterEvents(step.id)).map(event => event.id), [eventIds.get(step.id)])
   }
   const entity = await authority.saveStoryEntity(project.path, { entityType: 'character', canonicalName: '白衡', status: 'approved', profileJson: JSON.stringify({ worldbook: {
-    ...emptyWorldbookEntry(), description: '公开设定：白衡在旧城教书。', authorNotes: '作者私记：最后一章才解决异闻。',
-    secrets: [{ id: 'mark', text: secret, revealChapterId: 30, knownBy: [] }]
+    ...emptyWorldbookEntry(), description: '公开设定：白衡在旧城教书。', authorNotes: '作者私记：最后一章才解决异闻。'
   } }) })
   let activeStep = steps[0]
   let outcome: 'pass' | 'reject' | 'network' = 'pass'
@@ -155,7 +153,7 @@ test('three chapters use real planning, frozen lore, approved continuity and exp
     assert.equal(calls[0].context, calls[1].context)
     assert.match(calls[0].context, /公开设定：白衡在旧城教书/)
     assert.doesNotMatch(calls[0].context, /作者私记/)
-    assert.equal(calls[0].context.includes(secret), index === 2)
+    assert.doesNotMatch(calls[0].context, /作者私记|secrets|revealChapterId|knownBy/, '秘密功能已下线，档案只有公开设定进入生成提示')
     if (index > 0) {
       assert.ok(calls[0].context.includes(steps[index - 1].summary))
       const pack = await f.workspace.contextFactPack(step.id)
@@ -222,3 +220,4 @@ test('review rejection, stale lore and interrupted review preserve both manuscri
   assert.equal((await restored.status(rejected.id)).artifact?.status, 'complete')
   assert.equal((await restored.status(interrupted.id)).partial?.content, interrupted.partial?.content)
 })
+

@@ -7,8 +7,9 @@ import { parseChapterFileName, summarizeChapterFiles } from '../../manuscript/do
 import { measureManuscript } from '../../../../contracts/manuscript/manuscript-metrics'
 import { canonicalDirectory, projectDirectory, projectExistingPath, projectTargetPath } from '../../../platform/storage/project-path'
 import { readJson, writeJson } from '../../../platform/storage/json-store'
+import { createHash } from 'node:crypto'
 import { SettingsStore } from '../../../platform/settings/settings-store'
-import { readLibraryLastEditedChapter } from './library-last-edited-chapter'
+import { readLibraryShelfMetadata } from './library-last-edited-chapter'
 import { ProjectCreation, type ProjectModelInitialization } from './project-creation'
 import { BookExecutionContext } from './book-execution-context'
 import { BookTaskRegistry } from './book-task-registry'
@@ -31,9 +32,13 @@ type ProjectState = {
 type TrashAdapter = { trashItem: (path: string) => Promise<void> }
 export type ProjectMetadata = Omit<ProjectSummary, 'manuscript'>
 export type ProjectIdentityAuthority = (path: string) => Promise<{ title: string; genre?: string } | null>
+export type ProjectIdentityRenameAuthority = (path: string, title: string, manifestHash: string) => Promise<void>
 
 export const CURRENT_PROJECT_SCHEMA_VERSION = 2
 const PROJECT_READ_RETRY_DELAYS_MS = [25, 75, 150] as const
+/** Registered works are resolved in small parallel batches: a large shelf must not become a serial disk walk. */
+const PROJECT_SCAN_BATCH = 8
+const PROJECT_SUMMARY_BATCH = 6
 
 export class ProjectService {
   private readonly execution = new BookExecutionContext()
@@ -80,7 +85,8 @@ export class ProjectService {
       trashItem: async () => { throw new AppError('FEATURE_UNAVAILABLE', '系统回收站服务未配置') }
     },
     private readonly identityAuthority?: ProjectIdentityAuthority,
-    initializeStorage?: (root: string) => Promise<void>
+    initializeStorage?: (root: string) => Promise<void>,
+    private readonly renameIdentity?: ProjectIdentityRenameAuthority
   ) { this.creation = new ProjectCreation(root => this.settings.setCurrentProject(root), CURRENT_PROJECT_SCHEMA_VERSION, initializeStorage) }
 
   private summary(path: string): Promise<ProjectSummary>
@@ -112,14 +118,24 @@ export class ProjectService {
     // Omit statistics entirely; this is not a claim that manuscript files are valid.
     if (!includeManuscript) return metadata
     const identityConflict = !formalIdentity && projectVersion(state) < CURRENT_PROJECT_SCHEMA_VERSION && Boolean(manifestTitle) && manifestTitle !== folderTitle
-    const manuscriptFiles = await readdir(join(path, '正文')).catch(() => [])
-    const manuscriptFilesSummary = summarizeChapterFiles(manuscriptFiles)
-    const wordCount = await countManuscriptWords(path, manuscriptFiles)
+    const [manuscriptEntries, shelfMeta] = await Promise.all([
+      listManuscriptFileEntries(path),
+      identityConflict ? Promise.resolve(undefined) : readLibraryShelfMetadata(path).catch(() => undefined)
+    ])
+    const manuscriptFilesSummary = summarizeChapterFiles(manuscriptEntries.map((item) => item.baseName))
+    const useSqliteCounts =
+      !identityConflict &&
+      manuscriptFilesSummary.duplicateIds.length === 0 &&
+      shelfMeta?.authoritativeCounts !== undefined &&
+      shelfMeta.authoritativeCounts.chapterCount === manuscriptFilesSummary.chapterCount
+    const wordCount = useSqliteCounts
+      ? shelfMeta!.authoritativeCounts!.wordCount
+      : await countManuscriptWords(path, manuscriptEntries)
     // Broken optional metadata must not hide an otherwise accessible book.
     // Never guess from mirrors when a formal database cannot be read.
     const lastEditedChapter = identityConflict || manuscriptFilesSummary.duplicateIds.length
       ? undefined
-      : await readLibraryLastEditedChapter(path).catch(() => undefined)
+      : shelfMeta?.lastEditedChapter
     const duplicateLabel = manuscriptFilesSummary.duplicateIds.slice(0, 3).map((id) => `第 ${id} 章`).join('、')
     const manuscript = identityConflict
       ? {
@@ -152,15 +168,28 @@ export class ProjectService {
     const excluded = new Set(value.excludedProjects.map(item => pathIdentity(resolve(item))))
     const libraryRoot = value.libraryRoot ?? await this.inferRegisteredLibraryRoot(value.recentProjects, excluded)
     const discovered = libraryRoot ? await this.libraryProjectPaths(libraryRoot) : []
+    // A work registered twice (recent list and shelf) is read once, in registration order.
+    const candidates: string[] = []
+    const queued = new Set<string>()
     for (const path of [...value.recentProjects, ...discovered]) {
-      const candidateIdentity = pathIdentity(resolve(path))
-      if (excluded.has(candidateIdentity) || seen.has(candidateIdentity)) continue
-      const project = await this.registeredProjectSummary(path)
-      if (!project) continue
-      const identity = pathIdentity(project.path)
-      if (seen.has(identity)) continue
-      seen.add(identity)
-      projects.push(project)
+      const identity = pathIdentity(resolve(path))
+      if (excluded.has(identity) || queued.has(identity)) continue
+      queued.add(identity)
+      candidates.push(path)
+    }
+    // Summaries read the disk, so they run in small parallel batches while the order stays
+    // the registration order the author already knows.
+    for (let offset = 0; offset < candidates.length; offset += PROJECT_SUMMARY_BATCH) {
+      const batch = await Promise.all(
+        candidates.slice(offset, offset + PROJECT_SUMMARY_BATCH).map(path => this.registeredProjectSummary(path))
+      )
+      for (const project of batch) {
+        if (!project) continue
+        const identity = pathIdentity(project.path)
+        if (seen.has(identity)) continue
+        seen.add(identity)
+        projects.push(project)
+      }
     }
     // Opening a registered work intentionally does not reorder the shelf. Resolve
     // the continuation target from the existing confirmed-switch preference.
@@ -201,22 +230,32 @@ export class ProjectService {
     catch (error) {
       throw new AppError('STORAGE_ERROR', '作品库目录暂时无法读取，请重试。原作品文件没有改动。', { recoverable: true, cause: error })
     }
+    const directories = entries
+      .filter(entry => entry.isDirectory())
+      .sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
     const projects: string[] = []
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))) {
-      if (!entry.isDirectory()) continue
-      const candidate = join(root, entry.name)
-      let children: string[]
-      try {
-        const guarded = await projectExistingPath(root, candidate)
-        children = await readdir(guarded)
-        if (!children.includes('.webnovel') && !children.includes('正文') && !children.includes('大纲')) continue
-        projects.push(await canonicalDirectory(guarded))
-      } catch (error) {
-        if (isMissing(error)) continue
-        throw new AppError('STORAGE_ERROR', '作品库中有目录暂时无法读取，请重试。原作品文件没有改动。', { recoverable: true, cause: error })
-      }
+    // Folders are probed in parallel batches: a library with hundreds of works must not
+    // become one realpath+readdir round trip per folder on the opening path.
+    for (let offset = 0; offset < directories.length; offset += PROJECT_SCAN_BATCH) {
+      const batch = await Promise.all(
+        directories.slice(offset, offset + PROJECT_SCAN_BATCH).map(entry => this.libraryProjectPath(root, entry))
+      )
+      for (const project of batch) if (project) projects.push(project)
     }
     return projects
+  }
+
+  private async libraryProjectPath(root: string, entry: Dirent): Promise<string | null> {
+    const candidate = join(root, entry.name)
+    try {
+      const guarded = await projectExistingPath(root, candidate)
+      const children = await readdir(guarded)
+      if (!children.includes('.webnovel') && !children.includes('正文') && !children.includes('大纲') && !children.includes('卷纲') && !children.includes('总纲.md')) return null
+      return await canonicalDirectory(guarded)
+    } catch (error) {
+      if (isMissing(error)) return null
+      throw new AppError('STORAGE_ERROR', '作品库中有目录暂时无法读取，请重试。原作品文件没有改动。', { recoverable: true, cause: error })
+    }
   }
 
   private async registeredProjectSummary(path: string): Promise<ProjectSummary | null> {
@@ -261,6 +300,26 @@ export class ProjectService {
   async importProject(path: string): Promise<{ project: ProjectSummary }> {
     const canonical = await this.recognizedProject(path)
     await this.settings.setCurrentProject(canonical)
+    return { project: await this.summary(canonical) }
+  }
+
+  async renameProject(path: string, titleValue: string): Promise<{ project: ProjectSummary }> {
+    const canonical = await this.recognizedProject(path)
+    const title = titleValue.trim()
+    if (!title || title.length > 120 || /[<>:"/\\|?*\u0000-\u001f]/.test(title) || /[. ]$/.test(title)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)) {
+      throw new AppError('VALIDATION_ERROR', '作品名无效。', { recoverable: true })
+    }
+    const statePath = await projectExistingPath(canonical, join(canonical, '.webnovel', 'state.json'))
+    const state = await readJson<ProjectState>(statePath, {})
+    const next = {
+      ...state,
+      project_info: { ...(state.project_info ?? {}), title },
+      updated_at: new Date().toISOString()
+    }
+    const manifest = `${JSON.stringify(next, null, 2)}\n`
+    await writeJson(statePath, next)
+    await this.renameIdentity?.(canonical, title, createHash('sha256').update(manifest).digest('hex'))
     return { project: await this.summary(canonical) }
   }
 
@@ -488,7 +547,7 @@ export class ProjectService {
       throw error
     }
     const entries = await readdir(canonical)
-    if (!entries.includes('.webnovel') && !entries.includes('正文') && !entries.includes('大纲')) {
+    if (!entries.includes('.webnovel') && !entries.includes('正文') && !entries.includes('大纲') && !entries.includes('卷纲') && !entries.includes('总纲.md')) {
       throw new AppError('VALIDATION_ERROR', '所选文件夹不是可识别的小说项目', { recoverable: true })
     }
     return canonical
@@ -522,12 +581,43 @@ function positiveInteger(value: unknown): number | undefined {
   return Number.isSafeInteger(number) && number > 0 ? number : undefined
 }
 
-async function countManuscriptWords(root: string, files: string[]): Promise<number> {
-  const chapters = files.filter((file) => Boolean(parseChapterFileName(file)))
+type ManuscriptFileEntry = {
+  relativeFromProse: string
+  baseName: string
+}
+
+async function listManuscriptFileEntries(root: string): Promise<ManuscriptFileEntry[]> {
+  const proseRoot = join(root, '正文')
+  const topEntries = await readdir(proseRoot, { withFileTypes: true }).catch(() => [] as Dirent[])
+  const collected: ManuscriptFileEntry[] = []
+  const volumeDirs: string[] = []
+  for (const entry of topEntries) {
+    if (entry.isFile()) {
+      collected.push({ relativeFromProse: entry.name, baseName: entry.name })
+    } else if (entry.isDirectory()) {
+      volumeDirs.push(entry.name)
+    }
+  }
+  if (volumeDirs.length) {
+    const nestedGroups = await Promise.all(
+      volumeDirs.map(async (dirName) => {
+        const subEntries = await readdir(join(proseRoot, dirName), { withFileTypes: true }).catch(() => [] as Dirent[])
+        return subEntries
+          .filter((sub) => sub.isFile())
+          .map((sub) => ({ relativeFromProse: join(dirName, sub.name), baseName: sub.name }))
+      })
+    )
+    for (const group of nestedGroups) collected.push(...group)
+  }
+  return collected
+}
+
+async function countManuscriptWords(root: string, files: ManuscriptFileEntry[]): Promise<number> {
+  const chapters = files.filter((file) => Boolean(parseChapterFileName(file.baseName)))
   let total = 0
-  for (let start = 0; start < chapters.length; start += 24) {
-    const counts = await Promise.all(chapters.slice(start, start + 24).map(async (file) => {
-      const chapterPath = await projectExistingPath(root, join(root, '正文', file))
+  for (let start = 0; start < chapters.length; start += 48) {
+    const counts = await Promise.all(chapters.slice(start, start + 48).map(async (file) => {
+      const chapterPath = await projectExistingPath(root, join(root, '正文', file.relativeFromProse))
       return measureManuscript(await readFile(chapterPath, 'utf8')).wordCount
     }))
     total += counts.reduce((sum, count) => sum + count, 0)

@@ -21,7 +21,8 @@ test('registry has unique, documented exact rules; gateways remain unknown until
     assert.equal(modelCapabilities({ ...target, baseUrl: 'https://gateway.invalid/v1' }).source, 'unknown')
     const result = compile(rule.id)
     assert.equal(result.model, 'retained-alias-HIGH-20261005'); assert.equal(result.capabilities.source, 'author-binding')
-    assert.equal(Object.keys(result.parameters).length, 1)
+    const sendsLimit = rule.protocols[0] === 'anthropic-native'
+    assert.equal(Object.keys(result.parameters).length, sendsLimit ? 1 : 0)
   }
 })
 test('Claude 5.5 only supports Messages adaptive thinking and effort; invalid sampling cannot silently degrade', () => {
@@ -31,7 +32,7 @@ test('Claude 5.5 only supports Messages adaptive thinking and effort; invalid sa
   assert.equal(compile('claude-opus-5-5', { maxTokens: 4096 }).outputTokens, 4096)
 })
 test('GPT Responses nests effort; Chat tools restrictions and sampling are mode dependent', () => {
-  assert.deepEqual(compile('gpt-6.1-sol', { reasoning: { effort: 'high' } }, 'openai-responses').parameters, { max_output_tokens: 32768, reasoning: { effort: 'high' } })
+  assert.deepEqual(compile('gpt-6.1-sol', { reasoning: { effort: 'high' } }, 'openai-responses').parameters, { reasoning: { effort: 'high' } })
   assert.throws(() => compile('gpt-6.1-sol', { temperature: 0 }))
   const value = compile('gpt-6-sol', { temperature: 0, topP: 0, reasoning: { effort: 'none' } })
   assert.equal(value.parameters.temperature, 0); assert.equal(value.outputTokens, 16384)
@@ -57,7 +58,8 @@ test('gateway parameter bindings do not assert official Chat tool restrictions o
   const unbound: ModelProfile = { connectionId: 'c', model: 'gpt-6.1-sol', parameterPolicy: { version: 2, mode: 'auto' } }
   const result = compileGeneration(unbound, 'prose', { protocol: 'openai-compatible', baseUrl: 'https://gateway.invalid/v1', model: unbound.model }, 'tools')
   assert.equal(result.capabilities.source, 'unknown')
-  assert.deepEqual(result.parameters, { max_tokens: 8192 })
+  // 未声明上限、作者也未自定义：请求里不带输出上限字段，由服务决定。
+  assert.deepEqual(result.parameters, {})
 })
 
 test('exact official endpoints keep their tool restrictions even with an alternate parameter binding', () => {
@@ -79,7 +81,7 @@ test('exact official endpoints keep their tool restrictions even with an alterna
   }
 })
 test('Gemini levels and token budgets stay separate and endpoint metadata narrows rule limits', () => {
-  assert.deepEqual(compile('gemini-3.8-flash', { reasoning: { effort: 'medium' } }).parameters, { maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'medium' } })
+  assert.deepEqual(compile('gemini-3.8-flash', { reasoning: { effort: 'medium' } }).parameters, { thinkingConfig: { thinkingLevel: 'medium' } })
   assert.throws(() => compile('gemini-3.8-flash', { reasoning: { effort: 'minimal' } }))
   assert.equal((compile('gemini-2.5-flash', { reasoning: { budgetTokens: 0 } }).parameters.thinkingConfig as any).thinkingBudget, 0)
   assert.throws(() => compile('gemini-2.5-pro', { reasoning: { budgetTokens: 0 } }))

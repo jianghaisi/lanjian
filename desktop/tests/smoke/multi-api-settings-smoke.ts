@@ -38,7 +38,9 @@ export async function runMultiApiSettingsSmoke(
     }
     const openSettingsSection = async (id) => {
       document.querySelector('[data-activity="settings"]')?.click()
-      const nav = await until(() => document.querySelector('[data-testid="settings-nav-' + id + '"]'))
+      const sectionCategory = { connection: 'ai', routing: 'ai', 'local-models': 'ai', context: 'ai', writing: 'writing', prompts: 'writing', appearance: 'common', companion: 'common', project: 'data', trial: 'data', advanced: 'advanced' }
+      document.querySelector('[data-floating-window=navigation] [data-window-tab="' + sectionCategory[id] + '"]')?.click()
+      const nav = await until(() => document.querySelector('[data-testid="settings-section-tab-' + id + '"]'))
       nav?.click()
       return until(() => document.querySelector('[data-testid="settings-page-' + id + '"]'))
     }
@@ -115,7 +117,7 @@ export async function runMultiApiSettingsSmoke(
         }).filter(item => item.scrollWidth > item.clientWidth + 1 || item.right > item.pageRight + 1).slice(0, 12)
 
       currentStep = 'auto-load-model-catalog'
-      document.querySelector('[data-testid="settings-nav-routing"]')?.click()
+      document.querySelector('[data-testid="settings-section-tab-routing"]')?.click()
       const automaticRoutingPage = await until(() => document.querySelector('[data-testid="settings-page-routing"]'))
       const automaticCatalogLoaded = await until(() => {
         const trigger = automaticRoutingPage?.querySelector('[data-testid="shared-model-select"]')
@@ -128,7 +130,7 @@ export async function runMultiApiSettingsSmoke(
       })
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       if (!automaticCatalogLoaded) return { ok: false, step: 'model-catalog-not-loaded-after-save' }
-      document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+      document.querySelector('[data-testid="settings-section-tab-connection"]')?.click()
       await until(() => document.querySelector('[data-testid="settings-page-connection"]'))
       cards = document.querySelectorAll('.ai-connection-card')
 
@@ -149,7 +151,7 @@ export async function runMultiApiSettingsSmoke(
       if (!geminiProbe) return { ok: false, step: 'gemini-own-endpoint-probe-failed', result: document.querySelector('.connection-result')?.textContent || '' }
 
       currentStep = 'assign-models'
-      document.querySelector('[data-testid="settings-nav-routing"]')?.click()
+      document.querySelector('[data-testid="settings-section-tab-routing"]')?.click()
       const routingPage = await until(() => document.querySelector('[data-testid="settings-page-routing"]'))
       if (!routingPage) return { ok: false, step: 'routing-page-missing' }
       clickByText(routingPage, '.routing-choice button', '分别设置')
@@ -185,13 +187,13 @@ export async function runMultiApiSettingsSmoke(
       if (!savedRouting) return { ok: false, step: 'routing-not-persisted' }
 
       currentStep = 'reload-settings-view'
-      document.querySelector('[data-testid="settings-nav-connection"]')?.click()
+      document.querySelector('[data-testid="settings-section-tab-connection"]')?.click()
       await until(() => document.querySelectorAll('.ai-connection-card').length === 2)
       const reloadedPasswords = Array.from(document.querySelectorAll('[data-testid="settings-page-connection"] input[type="password"]'))
       if (reloadedPasswords.length !== 2 || reloadedPasswords.some(input => input.value !== '')) {
         return { ok: false, step: 'credential-visible-after-navigation' }
       }
-      document.querySelector('[data-testid="settings-nav-routing"]')?.click()
+      document.querySelector('[data-testid="settings-section-tab-routing"]')?.click()
       await until(() => document.querySelector('[data-testid="task-model-select-prose"]'))
       const proseModel = document.querySelector('[data-testid="task-model-select-prose"]')
       const outlineModel = document.querySelector('[data-testid="task-model-select-outline"]')

@@ -22,14 +22,15 @@
     "test:live-evaluation-runner": "node scripts/evaluate-live-consistency.mjs --test-runner",
     "test:smoke": "npm run typecheck && electron-vite build --mode smoke && node scripts/electron-smoke.mjs",
     "test:multi-book-writing": "node scripts/multi-book-writing-smoke.mjs",
-    "audit:book": "node scripts/audit-book-preflight.cjs"
+    "audit:book": "node scripts/audit-book-preflight.cjs",
+    "typecheck:vue": "node scripts/typecheck-vue.mjs --noEmit -p tsconfig.json",
+    "audit:buttons": "node scripts/audit-button-styles.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.3",
     "@codemirror/view": "^6.43.11",
-    "@copilotkit/vue": "1.75.1",
     "@lanjian/writing-plugin-contracts": "file:../packages/writing-plugin-contracts",
     "@lanjian/writing-plugin-package": "file:../packages/writing-plugin-package",
     "@lucide/vue": "^1.41.0",
@@ -38,17 +39,13 @@
     "markdown-it": "14.3.2",
     "motion": "13.4.0",
     "openid-client": "6.8.8",
-    "pixi-live2d-display": "^0.4.0",
-    "pixi.js": "^6.5.10",
     "quickjs-emscripten": "0.32.0",
-    "three": "0.180.0",
     "vue": "^3.5.24",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@types/markdown-it": "14.1.2",
     "@types/node": "^26.3.0",
-    "@types/three": "0.180.0",
     "@types/yauzl": "3.4.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "electron": "^44.0.0",
@@ -57,14 +54,13 @@
     "playwright": "^1.63.0",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
-    "vite": "^7.2.4"
+    "typescript5": "npm:typescript@^5.9.3",
+    "vite": "^7.2.4",
+    "vue-tsc": "^3.3.13"
   },
   "overrides": {
     "postcss": "^8.5.28",
-    "nanoid": "^3.3.18",
-    "pixi-live2d-display": {
-      "gh-pages": "^6.3.0"
-    }
+    "nanoid": "^3.3.18"
   },
   "build": {
     "appId": "cn.zuolan.novelwriter",
@@ -74,13 +70,15 @@
     },
     "files": [
       "out/**/*",
-      "licenses/**/*"
+      "licenses/**/*",
+      "scripts/lanjian-mcp-stdio.mjs"
     ],
     "asarUnpack": [
       "**/local-models/**/*",
       "out/main/writing-plugins/**/*",
       "out/main/chunks/**/*",
-      "out/main/inspiration/**/*"
+      "out/main/inspiration/**/*",
+      "scripts/lanjian-mcp-stdio.mjs"
     ],
     "win": {
       "target": [

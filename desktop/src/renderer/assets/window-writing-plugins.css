@@ -1,0 +1,165 @@
+/* Keep the real plugin library, permission review, and author drafts within the
+   existing settings paper. These styles do not alter install or adoption state. */
+/* 写作插件分区与设置页其它分区同一强调色：不再把 --jade 局部改写成 --gold，
+   否则这一页会退回绛红，和左侧导航、窗口标题竖标记不一致。 */
+:root[data-ui-style=spatial] .settings-page:has(>.writing-plugins) {
+  --paper:var(--surface-raised);--ink-muted:var(--muted);
+  scroll-padding-block:16px;
+}
+:root[data-ui-style=spatial] .settings-page:has(>.writing-plugins)>.settings-page-header {
+  min-block-size:0;align-items:center;gap:16px;margin:0 0 20px;padding:0 0 18px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .settings-page:has(>.writing-plugins)>.settings-page-header h2 { margin-block:4px 6px;font:600 26px/1.4 var(--serif); }
+:root[data-ui-style=spatial] .settings-page:has(>.writing-plugins)>.settings-page-header p { margin-block:4px;font-size:13px;line-height:1.65; }
+:root[data-ui-style=spatial] .settings-page:has(>.writing-plugins)>.settings-page-header>span { display:none; }
+:root[data-ui-style=spatial] .writing-plugins { container-name:writing-plugins;max-inline-size:none;gap:16px;font:14px/1.7 var(--sans); }
+:root[data-ui-style=spatial] .writing-plugins :is(h3,h4,strong,p,li,legend,label,button) { overflow-wrap:anywhere; }
+:root[data-ui-style=spatial] .writing-plugins :is(header,.plugin-heading,.plugin-toolbar) { min-inline-size:0;flex-wrap:wrap;gap:10px 16px; }
+:root[data-ui-style=spatial] .writing-plugins :is(header,.plugin-heading,.plugin-toolbar)>div { min-inline-size:0; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation { align-items:center;gap:10px 16px;padding-bottom:10px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav { min-inline-size:0;flex-wrap:wrap;gap:4px 22px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav button { min-block-size:32px;white-space:nowrap;font-size:13px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav button[aria-current] { color:var(--ink); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav button[aria-current]::after { inset-block-end:0;background:var(--gold); }
+:root[data-ui-style=spatial] .writing-plugins .archive-action { min-block-size:36px;border-radius:6px;white-space:normal;font:500 13px/1.4 var(--sans);transition:background 160ms,border-color 160ms,color 160ms,box-shadow 200ms,transform 180ms; }
+:root[data-ui-style=spatial] .writing-plugins .archive-action:not(.primary):not(.danger) { border-color:var(--line);background:transparent;color:var(--ink); }
+:root[data-ui-style=spatial] .writing-plugins .archive-action:not(.primary):not(.danger):hover:not(:disabled) { border-color:var(--jade);background:var(--jade-wash); }
+:root[data-ui-style=spatial] .writing-plugins .archive-action.primary { color:var(--paper);background:var(--studio-action,var(--jade));border-color:var(--studio-action,var(--jade));box-shadow:0 3px 0 color-mix(in srgb,var(--jade) 58%,var(--ink)); }
+:root[data-ui-style=spatial] .writing-plugins .archive-action.primary:hover:not(:disabled) { background:var(--studio-action-hover,var(--jade-deep));box-shadow:0 4px 0 color-mix(in srgb,var(--jade) 58%,var(--ink));transform:translateY(-1px); }
+:root[data-ui-style=spatial] .writing-plugins .archive-action:active:not(:disabled) { transform:translateY(1px);box-shadow:none; }
+:root[data-ui-style=spatial] .writing-plugins :is(.plugin-panel,.book-composition,.draft-editor,.install-card,.templates button) {
+  border-color:var(--line);border-radius:6px;background:linear-gradient(118deg,var(--surface-raised),var(--surface));
+  box-shadow:inset 0 1px var(--surface-raised),0 3px 10px #211c1708;
+}
+:root[data-ui-style=spatial] .writing-plugins :is(.plugin-panel,.book-composition,.draft-editor) { padding:20px; }
+:root[data-ui-style=spatial] .writing-plugins :is(.plugin-panel h3,.book-composition h3,.draft-editor h3) { font:600 21px/1.5 var(--serif); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-heading { align-items:baseline; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-status { white-space:normal; }
+:root[data-ui-style=spatial] .writing-plugins :is(.plugin-meta,.plugin-scope,.plugin-eyebrow) { opacity:1;color:var(--muted);font-size:12px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-editor select { min-inline-size:0;max-inline-size:100%;inline-size:min(100%,360px); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-grant { align-items:flex-start;flex-wrap:wrap;gap:6px 10px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-grant input { flex:none;margin-block-start:4px; }
+:root[data-ui-style=spatial] .writing-plugins fieldset { min-inline-size:0; }
+:root[data-ui-style=spatial] .writing-plugins :is(input:not([type=checkbox]),textarea,select) { max-inline-size:100%;border-radius:3px;font:inherit; }
+:root[data-ui-style=spatial] .writing-plugins .source-views button { border-radius:3px;min-block-size:32px; }
+:root[data-ui-style=spatial] .writing-plugins .filter-fields :is(label,.search) { min-inline-size:0;max-inline-size:100%; }
+:root[data-ui-style=spatial] .writing-plugins .filter-fields label { flex:1 1 180px; }
+:root[data-ui-style=spatial] .writing-plugins .book-composition { border-inline-start:2px solid var(--gold); }
+:root[data-ui-style=spatial] .writing-plugins .book-composition header>span { font-size:12px;color:var(--muted); }
+:root[data-ui-style=spatial] .writing-plugins :is(.choice>span,.choice>div) { min-inline-size:0; }
+:root[data-ui-style=spatial] .writing-plugins .personal-plugins { gap:18px; }
+:root[data-ui-style=spatial] .writing-plugins .personal-plugins>nav { scroll-padding-inline:8px;overscroll-behavior-inline:contain; }
+:root[data-ui-style=spatial] .writing-plugins .personal-plugins>nav button { border-radius:3px; }
+:root[data-ui-style=spatial] .writing-plugins .draft-editor .metadata { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+:root[data-ui-style=spatial] .writing-plugins .guidance-heading>div { min-inline-size:0;flex-basis:200px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading { gap:14px 20px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading h3 { font:600 25px/1.4 var(--serif); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-search { gap:10px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .search-input { min-block-size:40px;border-radius:24px;padding-inline:14px;background:var(--surface-raised); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-filters { margin:0;padding-bottom:10px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-filters>summary { min-block-size:30px;font-size:12px;padding-block:4px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .results-heading { align-items:center;flex-wrap:wrap;gap:6px 12px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog { gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr)); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog-item { min-height:218px;padding:0;border-radius:6px 10px 10px 4px;background:var(--surface);box-shadow:2px 3px 0 var(--surface-raised),3px 4px 0 var(--line),0 6px 12px #28493f07; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog-item:is(:hover,:focus-visible):not(:disabled) { border-color:var(--jade);background:var(--surface-raised);box-shadow:2px 4px 0 var(--surface-raised),3px 5px 0 var(--line),0 10px 20px #28493f12;transform:translateY(-3px); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover { min-height:124px;padding:16px 16px 16px 22px;border-radius:3px 9px 0 0; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover-title strong { font:600 19px/1.45 var(--serif); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .plugin-mark { border-radius:3px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .card-description { -webkit-line-clamp:2;font-size:12px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-empty { padding:28px 20px;border-radius:10px; }
+:root[data-ui-style=spatial] .writing-plugins :is(.plugin-error,.plugin-notice,.message) { overflow-wrap:anywhere; }
+:root[data-ui-style=spatial] .writing-plugins :is(button,input,select,textarea,summary,a):focus-visible { outline-color:var(--gold); }
+
+/* Native detail dialogs escape the floating window's bounds. Their own size
+   container, rather than the underlying workbench, controls the reading columns. */
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail {
+  container:plugin-detail / inline-size;inline-size:min(940px,calc(100vw - 32px));max-block-size:calc(100dvh - 32px);
+  border:1px solid var(--line-strong);border-radius:6px;background:linear-gradient(120deg,var(--surface-raised),var(--surface));
+  box-shadow:inset 0 1px var(--surface-raised),0 24px 72px #0004;
+}
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail::backdrop { background:#17171366;backdrop-filter:blur(5px); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-header { padding:20px 24px;gap:16px;flex-wrap:nowrap; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-title { max-block-size:25dvh; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-title h3 { font:600 25px/1.4 var(--serif); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-close { min-inline-size:34px;min-block-size:34px;border-radius:3px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-scroll { padding:20px 24px;scroll-padding-block:16px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-actions {
+  flex:none;padding:12px 24px;border-top:1px solid var(--line);background:var(--surface-raised);
+}
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-actions>.actions { margin:0; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-actions .archive-action { min-block-size:36px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .install-card { padding:18px;border-block-start:2px solid var(--gold); }
+@container plugin-detail (max-width:720px) {
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-layout { grid-template-columns:minmax(0,1fr);gap:18px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-title>.plugin-mark { display:none; }
+}
+@container writing-plugins (max-width:640px) {
+  :root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav { gap:4px 14px; }
+  :root[data-ui-style=spatial] .writing-plugins :is(.plugin-toolbar,.plugin-heading,.book-composition>header) { align-items:flex-start;flex-direction:column; }
+  :root[data-ui-style=spatial] .writing-plugins :is(.plugin-panel,.book-composition,.draft-editor) { padding:14px 16px; }
+  :root[data-ui-style=spatial] .writing-plugins :is(.draft-editor .metadata,.workflow-editor .options) { grid-template-columns:minmax(0,1fr); }
+  :root[data-ui-style=spatial] .writing-plugins .draft-editor .wide { grid-column:auto; }
+  :root[data-ui-style=spatial] .writing-plugins .market-search { flex-wrap:wrap; }
+  :root[data-ui-style=spatial] .writing-plugins .market-search>.search-input { flex-basis:180px; }
+  :root[data-ui-style=spatial] .writing-plugins .filter-row { gap:10px; }
+  :root[data-ui-style=spatial] .writing-plugins .advanced-filters { margin-inline-start:0; }
+  :root[data-ui-style=spatial] .writing-plugins .parameters { margin-inline-start:0; }
+  :root[data-ui-style=spatial] .writing-plugins .saved-parameter { grid-template-columns:minmax(0,1fr);gap:4px; }
+}
+@container paper-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .settings-page:has(>.writing-plugins) { padding:12px 18px 24px; }
+  :root[data-ui-style=spatial] .settings-page:has(>.writing-plugins)>.settings-page-header { display:none; }
+  :root[data-ui-style=spatial] .writing-plugins { gap:10px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-navigation { gap:6px 12px;padding-bottom:6px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market { gap:8px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading { gap:6px 12px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading h3 { font-size:20px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-browser-grid { grid-template-columns:156px minmax(0,1fr);gap:8px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-browser-main { padding:10px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar { padding-block:8px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-filters { padding-bottom:4px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-filters>summary { min-block-size:24px;padding-block:2px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .results-heading>div { display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .results-heading h4 { font:600 15px/1.7 var(--serif); }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog { grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:10px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog-item { min-height:180px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover { min-height:102px;padding:10px 11px 9px 14px;gap:9px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .book-info { padding:9px 11px 10px 14px;gap:8px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .card-description { -webkit-line-clamp:2; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .market-empty { padding:16px;gap:10px; }
+}
+/* Plugin navigation and cards keep one visual language: text categories, one accent, dense information. */
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation { gap:18px; padding-bottom:8px; flex-wrap:nowrap; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation-title { flex:none; color:var(--ink); font:600 16px/1.4 var(--serif); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav { flex:1 1 auto; flex-wrap:nowrap; gap:4px 18px; overflow:auto; scrollbar-width:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav::-webkit-scrollbar { display:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-navigation nav button[aria-current]::after { inset-block-end:-9px; background:var(--jade); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading-mark,
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .empty-mark,
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .plugin-mark { display:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-heading { gap:0; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-browser-grid { grid-template-columns:164px minmax(0,1fr); gap:14px; min-height:0; height:100%; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar { position:static; padding:4px 0 8px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar-item { min-height:32px; padding:5px 10px; border-radius:4px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar-item>svg { display:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar-item.selected { box-shadow:none; transform:none; color:var(--ink); background:color-mix(in srgb,var(--jade) 7%,var(--surface)); border-color:color-mix(in srgb,var(--jade) 24%,var(--line)); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-sidebar-item.selected::before { background:var(--jade); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .market-browser-main { height:100%; min-height:0; padding:10px 12px; gap:8px; border-radius:8px; box-shadow:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog { min-height:0; height:100%; overflow:auto; grid-auto-rows:minmax(150px,auto); gap:10px; padding:1px 2px 10px 1px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog-item { min-height:150px; border-radius:5px; background:var(--surface-raised); box-shadow:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .catalog-item:is(:hover,:focus-visible):not(:disabled) { box-shadow:0 0 0 1px color-mix(in srgb,var(--jade) 18%,transparent); transform:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover { min-height:84px; gap:8px; padding:10px 12px; border-inline-start:3px solid var(--jade); background:color-mix(in srgb,var(--jade) 6%,var(--surface-raised)); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover[data-category] { border-inline-start-color:var(--jade); background:color-mix(in srgb,var(--jade) 6%,var(--surface-raised)); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover-title { gap:0; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover-title strong { font-size:16px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-cover-categories { color:var(--jade); }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .book-info { padding:8px 12px 9px; gap:5px; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .knowledge-open-plugin>span { width:auto; height:auto; border:0; border-radius:0; background:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .knowledge-open-plugin>span:hover { transform:none; }
+:root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-title>.plugin-mark { display:none; }
+@media (max-height:540px) {
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-header { padding:12px 16px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-title h3 { font-size:21px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-scroll { padding:14px 16px; }
+  :root[data-ui-style=spatial] .writing-plugins .plugin-market .detail-actions { padding:10px 16px; }
+}

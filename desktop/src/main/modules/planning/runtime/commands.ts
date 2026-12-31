@@ -1,8 +1,12 @@
+import { resolve } from 'node:path'
 import { decodeUpstreamReviewArgs } from '../../../../contracts/planning/upstream-review-contracts'
-import { decodeFormalSkeletonPreviewArgs, decodeFormalSkeletonTokenArgs, decodeChapterEventAdoptionArgs } from '../../../../contracts/planning/ipc'
+import { decodeOutlineAutosaveStageArgs } from '../../../../contracts/planning/ipc'
+import { decodeOutlineHistoryKeyArgs, decodeOutlineHistoryRestoreArgs } from '../../../../contracts/planning/ipc'
+import { decodeVolumeGenerationArgs } from '../../../../contracts/planning/ipc'
+import { estimatePlanningTokens, planningFixedBlock, planningInputBudget } from '../domain/planning-context'
+import { decodeAutosaveCheckpointIdArgs } from '../../../../contracts/manuscript/ipc'
 import type { IpcRegistrar } from '../../../platform/ipc/validated-ipc'
 import { AppError } from '../../../core/errors/app-error'
-import { ChapterSkeletonJobService } from '../application/chapter-skeleton-job-service'
 import { ChapterDetailJobService } from '../application/chapter-detail-job-service'
 import { DocumentService } from '../../manuscript/application/document-service'
 import { ProjectService } from '../../library/application/project-service'
@@ -13,15 +17,20 @@ import { PlanningPackageService } from '../application/planning-package-service'
 import { IdeaGenerationService } from '../application/idea-generation-service'
 import { OutlineExpansionTaskService } from '../application/outline-expansion-task-service'
 import { OutlineExpansionAdoptionService } from '../application/outline-expansion-adoption-service'
+import { VolumeGenerationJobService } from '../application/volume-generation-job-service'
 import { SqliteManuscriptService } from '../../manuscript/application/sqlite-manuscript-service'
+import type { ChapterLedgerRevisionRunner } from '../application/chapter-ledger-revision-runner'
+import type { ChapterOutlineConfirmation } from '../application/chapter-outline-confirmation'
+import { chapterLedgerRevisionQueueView } from '../application/chapter-ledger-revision-queue'
 import {
   decodeIdeaSaveArgs,
+  decodeIdeaDeleteArgs,
   decodeIdeaGenerationArgs,
   decodeOutlineExpansionArgs,
   decodePlanningOutlineKeyArgs,
-  decodeIdeaPromotionArgs,
   decodeWritingAgentRetryArgs,
   decodeChapterIdArgs,
+  decodeOutlineVolumeNumberArgs,
   decodeChapterOutlineUpdateArgs,
   decodeChapterMirrorRecoveryTokenArgs,
   decodeJobIdArgs,
@@ -42,11 +51,8 @@ import {
   decodePlanningVolumeStructureArgs,
   decodeOutlineUpdateArgs,
   decodeOutlineVolumeCreateArgs,
-  decodeOutlineStageCreateArgs,
-  decodeOutlineStageUpdateArgs,
   decodePlannedChapterUpdateArgs,
   decodePlannedChapterStartArgs,
-  decodeOutlineChapterStagePlacementArgs,
   decodeOutlineVolumeRenameArgs,
   decodeOutlineEventPlacementArgs,
   decodeOutlineEventChapterPlacementArgs,
@@ -65,13 +71,16 @@ interface Dependencies {
   planningJobs: PlanningJobService
   projects: ProjectService
   planningPackages: PlanningPackageService
-  chapterSkeletonJobs: ChapterSkeletonJobService
   chapterDetailJobs: ChapterDetailJobService
   sqliteManuscripts: SqliteManuscriptService
   ideaGenerations: IdeaGenerationService
   outlineExpansions: OutlineExpansionTaskService
   workspace: WorkspaceService
+  volumeGeneration: VolumeGenerationJobService
   outlineExpansionAdoptions: OutlineExpansionAdoptionService
+  ledgerRevisions: ChapterLedgerRevisionRunner
+  /** 章纲确认即记账的唯一入口（界面与项目级自动化共用）。 */
+  outlineConfirmations: ChapterOutlineConfirmation<Awaited<ReturnType<OutlinePlanningService['confirmChapterOutline']>>>
 }
 
 export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Dependencies): void {
@@ -81,18 +90,46 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
     planningJobs,
     projects,
     planningPackages,
-    chapterSkeletonJobs,
     chapterDetailJobs,
     sqliteManuscripts,
     ideaGenerations,
     outlineExpansions,
     workspace,
-    outlineExpansionAdoptions
+    volumeGeneration,
+    outlineExpansionAdoptions,
+    ledgerRevisions,
+    outlineConfirmations
   } = dependencies
+  /**
+   * 章纲定额变更后的待处理清单。章节序号与标题在这里补齐，
+   * 冲突段落原文与模型原文在投影里被丢弃（见 chapterLedgerRevisionQueueView）。
+   */
+  const ledgerRevisionQueue = async () => chapterLedgerRevisionQueueView({
+    records: await sqliteManuscripts.chapterLedgerRevisions(await projects.currentPath(), { status: 'pending' }),
+    chapters: (await documents.chapters()).map((chapter) => ({
+      id: chapter.id,
+      position: chapter.position,
+      title: chapter.title
+    })),
+    running: ledgerRevisions.running,
+    lastFailure: ledgerRevisions.lastFailure(),
+    checkedAt: new Date().toISOString()
+  })
+  registerValidatedIpc(ipcMain, 'outlines:autosave-stage', decodeOutlineAutosaveStageArgs, input => documents.stageOutlineAutosave(input))
+  registerValidatedIpc(ipcMain, 'outlines:autosave-finalize', decodeAutosaveCheckpointIdArgs, id => documents.finalizeOutlineAutosave(id))
+  registerValidatedIpc(ipcMain, 'outlines:autosave-recoveries', decodeNoArgs, () => documents.outlineAutosaveRecoveries())
+  registerValidatedIpc(ipcMain, 'outlines:autosave-discard', decodeAutosaveCheckpointIdArgs, id => documents.discardOutlineAutosaveRecovery(id))
+  registerValidatedIpc(ipcMain, 'outlines:history', decodeOutlineHistoryKeyArgs, key => documents.outlineHistory(key))
+  registerValidatedIpc(ipcMain, 'outlines:restore-history', decodeOutlineHistoryRestoreArgs, (key, id, expected) => documents.restoreOutlineHistory(key, id, expected))
+  // The job owner is the book root captured when the job started (`ProjectSummary.id` is
+  // the canonical book path). Compare paths — not a raw string — against the same source
+  // `planning:start` used, and never reload the whole manuscript summary on every poll.
   const ownedJob = async <T extends { workItemId: string }, R>(read: () => T, action: (job: T) => R): Promise<R> => {
-    const owner = (await projects.currentSummary()).id
+    const owner = await projects.currentPath()
     const job = read()
-    if (job.workItemId !== owner) throw new AppError('NOT_FOUND', '任务不属于当前作品。', { recoverable: true })
+    if (!sameBookPath(job.workItemId, owner)) {
+      throw new AppError('NOT_FOUND', '任务不属于当前作品。', { recoverable: true, details: { jobBook: job.workItemId, currentBook: owner } })
+    }
     return action(job)
   }
   registerValidatedIpc(ipcMain, 'planning:generate-chapter-story', decodeChapterIdArgs, chapterId => projects.runInCurrentBook(() => dependencies.chapterStoryContracts.generate(chapterId)))
@@ -107,6 +144,9 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'outlines:tree', decodeNoArgs, () => documents.outlineTree())
   registerValidatedIpc(ipcMain, 'outlines:planning-status', decodeOptionalChapterIdArgs, (chapterId) =>
     outlinePlanning.status(chapterId)
+  )
+  registerValidatedIpc(ipcMain, 'outlines:chronicle-chapter-plans', decodeNoArgs, () =>
+    outlinePlanning.chronicleChapterPlans()
   )
   registerValidatedIpc(ipcMain, 'outlines:acknowledge-review', decodeOutlineVolumeArgs, (volume) =>
     outlinePlanning.acknowledgeOutlineReview(volume)
@@ -123,12 +163,6 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'outlines:create-volume', decodeOutlineVolumeCreateArgs, (title) =>
     outlinePlanning.createVolume(title)
   )
-  registerValidatedIpc(ipcMain, 'outlines:create-stage', decodeOutlineStageCreateArgs, (volume, title) =>
-    documents.createStage(volume, title)
-  )
-  registerValidatedIpc(ipcMain, 'outlines:update-stage', decodeOutlineStageUpdateArgs, (stage, title, content) =>
-    documents.updateStage(stage, title, content)
-  )
   registerValidatedIpc(ipcMain, 'outlines:get-planned-chapter', decodeChapterIdArgs, (id) =>
     documents.getPlannedChapter(id)
   )
@@ -138,14 +172,20 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'outlines:start-planned-chapter', decodePlannedChapterStartArgs, (input) =>
     outlinePlanning.startPlannedChapter(input)
   )
-  registerValidatedIpc(
-    ipcMain,
-    'outlines:place-chapter-in-stage',
-    decodeOutlineChapterStagePlacementArgs,
-    (chapterId, stage, volume) => documents.placeChapterInStage(chapterId, stage, volume)
-  )
   registerValidatedIpc(ipcMain, 'outlines:rename-volume', decodeOutlineVolumeRenameArgs, (volume, title) =>
     outlinePlanning.renameVolume(volume, title)
+  )
+  registerValidatedIpc(ipcMain, 'outlines:delete-volume', decodeOutlineVolumeNumberArgs, (volume) =>
+    outlinePlanning.deleteVolume(volume)
+  )
+  registerValidatedIpc(ipcMain, 'outlines:restore-volume', decodeOutlineVolumeNumberArgs, (volume) =>
+    outlinePlanning.restoreVolume(volume)
+  )
+  registerValidatedIpc(ipcMain, 'outlines:delete-planned-chapter', decodeChapterIdArgs, (chapterId) =>
+    outlinePlanning.deletePlannedChapter(chapterId)
+  )
+  registerValidatedIpc(ipcMain, 'outlines:restore-planned-chapter', decodeChapterIdArgs, (chapterId) =>
+    outlinePlanning.restorePlannedChapter(chapterId)
   )
   registerValidatedIpc(ipcMain, 'outlines:place-event', decodeOutlineEventPlacementArgs, (eventId, volume) =>
     outlinePlanning.placeEvent(eventId, volume)
@@ -162,8 +202,21 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'outlines:review-chapter', decodeChapterIdArgs, (chapterId) =>
     outlinePlanning.reviewChapterOutline(chapterId)
   )
+  // 章纲确认即记账：确认章纲 → 记住重算前的定额 → 覆盖账目并重算余额 → 调度受影响正文修订。
+  // 项目级自动化调用同一个入口，两边的余额与后续重算结果因此必然一致。
   registerValidatedIpc(ipcMain, 'outlines:confirm-chapter', decodeChapterIdArgs, (chapterId) =>
-    outlinePlanning.confirmChapterOutline(chapterId)
+    outlineConfirmations.confirm(chapterId)
+  )
+  // 待处理清单（只读）：作者能看到哪一章、为什么、影响哪些定额，且不含正文片段。
+  registerValidatedIpc(ipcMain, 'outlines:ledger-revision-queue', decodeNoArgs, () =>
+    projects.runInCurrentBook(ledgerRevisionQueue)
+  )
+  // 重试入口：跑同一条正式服务；失败既留失败记录，也作为可读错误返回给作者。
+  registerValidatedIpc(ipcMain, 'outlines:retry-ledger-revisions', decodeNoArgs, () =>
+    projects.runInCurrentBook(async () => {
+      await ledgerRevisions.retry()
+      return ledgerRevisionQueue()
+    })
   )
   registerValidatedIpc(ipcMain, 'chapter-outlines:list', decodeNoArgs, () => documents.chapterOutlines())
   registerValidatedIpc(ipcMain, 'chapter-outlines:preview-external-mirror', decodeChapterIdArgs, (id) =>
@@ -184,14 +237,11 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'planning:start', decodeNoArgs, () =>
     projects.runBookTask('自动谋篇', async () => planningJobs.start((await projects.currentSummary()).id), id => planningJobs.status(id))
   )
-  registerValidatedIpc(ipcMain, 'planning:job', decodeJobIdArgs, jobId => projects.runInCurrentBook(async () => planningJobs.read(jobId, (await projects.currentSummary()).id)))
-  registerValidatedIpc(ipcMain, 'planning:details', decodeJobIdArgs, jobId => projects.runInCurrentBook(async () => planningJobs.read(jobId, (await projects.currentSummary()).id, true)))
-  registerValidatedIpc(ipcMain, 'planning:recent', decodeNoArgs, () => projects.runInCurrentBook(async () => planningJobs.recent((await projects.currentSummary()).id)))
-  registerValidatedIpc(ipcMain, 'planning:cancel', decodeJobIdArgs, jobId => projects.runInCurrentBook(async () => planningJobs.cancelSaved(jobId, (await projects.currentSummary()).id)))
-  for (const [channel, saveOnly] of [['planning:retry', false], ['planning:retry-save', true]] as const) {
-    registerValidatedIpc(ipcMain, channel, decodeWritingAgentRetryArgs, (jobId, operationId) =>
-      projects.runBookTask('自动谋篇', async () => planningJobs.retry(jobId, operationId, (await projects.currentSummary()).id, saveOnly), id => planningJobs.status(id)))
-  }
+  registerValidatedIpc(ipcMain, 'planning:start-volume-plan', decodeNoArgs, () =>
+    projects.runBookTask('生成卷名候选', async () => planningJobs.start((await projects.currentSummary()).id, 'volumePlan'), id => planningJobs.status(id))
+  )
+  registerValidatedIpc(ipcMain, 'planning:job', decodeJobIdArgs, (jobId) => ownedJob(() => planningJobs.status(jobId), job => job))
+  registerValidatedIpc(ipcMain, 'planning:cancel', decodeJobIdArgs, (jobId) => ownedJob(() => planningJobs.status(jobId), () => planningJobs.cancel(jobId)))
   registerValidatedIpc(ipcMain, 'planning:draft', decodeNoArgs, () => planningPackages.get())
   registerValidatedIpc(ipcMain, 'planning:save-draft', decodePlanningPackageArgs, (proposal) =>
     planningPackages.save(proposal)
@@ -200,6 +250,25 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'planning:recover-damaged-draft', decodeNoArgs, () =>
     planningPackages.recoverDamagedDraft()
   )
+  registerValidatedIpc(ipcMain, 'planning:material-index', decodeNoArgs, () => workspace.planningMaterialIndex())
+  registerValidatedIpc(ipcMain, 'planning:context-estimate', decodeNoArgs, async () => {
+    const [profile, foundation, powerSystem, cheatSystem, realms, systemTemplate, bundle, budget] = await Promise.all([
+      workspace.bookProfile(), workspace.foundation(true), workspace.powerSystem(true),
+      workspace.cheatSystem(true), workspace.realms(true), workspace.systemTemplate(true),
+      workspace.planningContextBundle(), workspace.contextBudgetPreferences()
+    ])
+    const fixedBlock = planningFixedBlock({
+      profile,
+      settings: { foundation, powerSystem, cheatSystem, realms, systemTemplate },
+      include: ['worldView', 'characters', 'realms', 'powerSystem', 'cheatSystem', 'systemTemplate']
+    })
+    // 必带上下文（已保存总纲/正式设定/事件约束）不计入“可挑选素材”的预算占用，只报总额。
+    const mandatoryTokens = estimatePlanningTokens(bundle.fixed)
+    const budgetTokens = planningInputBudget(budget)
+    const fixedTokens = estimatePlanningTokens(fixedBlock) + mandatoryTokens
+    const materialTokens = estimatePlanningTokens(bundle.materials)
+    return { budgetTokens, fixedTokens, materialTokens, exceeds: fixedTokens + materialTokens > budgetTokens }
+  })
   registerValidatedIpc(ipcMain, 'planning:preview-total-adoption', decodePlanningProposalIdArgs, (proposalId) =>
     planningPackages.previewTotalAdoption(proposalId)
   )
@@ -230,12 +299,6 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'planning:adopt-chapter-detail', decodePlanningChapterDetailAdoptionArgs, (input) =>
     planningPackages.adoptChapterDetail(input)
   )
-  registerValidatedIpc(ipcMain, 'planning:preview-chapter-events', decodePlanningChapterDetailAdoptionPreviewArgs,
-    (proposalId, chapterId) => planningPackages.previewChapterEvents(proposalId, chapterId))
-  registerValidatedIpc(ipcMain, 'planning:preview-chapter-event-adoption', decodeChapterEventAdoptionArgs,
-    (proposalId, chapterId, event) => planningPackages.previewChapterEventAdoption(proposalId, chapterId, event))
-  registerValidatedIpc(ipcMain, 'planning:adopt-chapter-event', decodeFormalSkeletonTokenArgs, token => planningPackages.adoptChapterEvent(token))
-  registerValidatedIpc(ipcMain, 'planning:recover-chapter-event', decodeFormalSkeletonTokenArgs, operationId => planningPackages.recoverChapterEvent(operationId))
   registerValidatedIpc(
     ipcMain,
     'planning:preview-character-seed-adoption',
@@ -263,20 +326,6 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'planning:adopt-cheat-system', decodePlanningCheatSystemAdoptionArgs, (input) =>
     planningPackages.adoptCheatSystem(input)
   )
-  registerValidatedIpc(ipcMain, 'planning:preview-formal-skeleton', decodeFormalSkeletonPreviewArgs, (proposalId, volume) => planningPackages.previewFormalSkeleton(proposalId, volume))
-  registerValidatedIpc(ipcMain, 'planning:adopt-formal-skeleton', decodeFormalSkeletonTokenArgs, token => planningPackages.adoptFormalSkeleton(token))
-  registerValidatedIpc(ipcMain, 'planning:chapter-skeleton-status', decodePlanningProposalIdArgs, (proposalId) =>
-    planningPackages.chapterSkeletonStatus(proposalId)
-  )
-  registerValidatedIpc(ipcMain, 'planning:start-chapter-skeleton', decodePlanningProposalIdArgs, (proposalId) =>
-    projects.runBookTask('章节安排', () => chapterSkeletonJobs.start(proposalId), id => chapterSkeletonJobs.status(id))
-  )
-  registerValidatedIpc(ipcMain, 'planning:chapter-skeleton-job', decodeJobIdArgs, (jobId) =>
-    ownedJob(() => chapterSkeletonJobs.status(jobId), job => job)
-  )
-  registerValidatedIpc(ipcMain, 'planning:cancel-chapter-skeleton', decodeJobIdArgs, (jobId) =>
-    ownedJob(() => chapterSkeletonJobs.status(jobId), () => chapterSkeletonJobs.cancel(jobId))
-  )
   registerValidatedIpc(ipcMain, 'planning:chapter-detail-statuses', decodePlanningProposalIdArgs, (proposalId) =>
     planningPackages.chapterDetailStatuses(proposalId)
   )
@@ -284,7 +333,7 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
     ipcMain,
     'planning:start-chapter-detail',
     decodePlanningChapterDetailArgs,
-    (proposalId, volume) => projects.runBookTask('详细章纲', () => chapterDetailJobs.start(proposalId, volume), id => chapterDetailJobs.status(id))
+    (proposalId, volume, mode) => projects.runBookTask('详细章纲', () => chapterDetailJobs.start(proposalId, volume, mode), id => chapterDetailJobs.status(id))
   )
   registerValidatedIpc(ipcMain, 'planning:chapter-detail-job', decodeJobIdArgs, (jobId) =>
     ownedJob(() => chapterDetailJobs.status(jobId), job => job)
@@ -298,6 +347,10 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'workspace:save-idea', decodeIdeaSaveArgs, async (input) =>
     sqliteManuscripts.saveIdea(await projects.currentPath(), input)
   )
+  registerValidatedIpc(ipcMain, 'workspace:delete-idea', decodeIdeaDeleteArgs, async (ideaId) => {
+    await sqliteManuscripts.deleteIdea(await projects.currentPath(), ideaId)
+    return { deleted: true }
+  })
   registerValidatedIpc(ipcMain, 'workspace:start-idea-generation', decodeIdeaGenerationArgs, (input) =>
     projects.runBookTask('灵感生成', () => ideaGenerations.start(input), id => ideaGenerations.status(id))
   )
@@ -323,21 +376,16 @@ export function registerPlanningIpc(ipcMain: IpcRegistrar, dependencies: Depende
   registerValidatedIpc(ipcMain, 'workspace:adopt-outline-expansion', decodeJobIdArgs, (token) =>
     outlineExpansionAdoptions.adopt(token)
   )
+  registerValidatedIpc(ipcMain, 'planning:start-volume-generation', decodeVolumeGenerationArgs, (proposalId, orders, mode, materialIds) => volumeGeneration.start(proposalId, orders, mode, materialIds))
+  registerValidatedIpc(ipcMain, 'planning:volume-generation-job', decodeJobIdArgs, id => volumeGeneration.status(id))
+  registerValidatedIpc(ipcMain, 'planning:cancel-volume-generation', decodeJobIdArgs, id => volumeGeneration.cancel(id))
   registerValidatedIpc(ipcMain, 'workspace:list-idea-generations', decodeNoArgs, () => ideaGenerations.recent())
   registerValidatedIpc(ipcMain, 'workspace:idea-generation', decodeJobIdArgs, (id) => ideaGenerations.status(id))
   registerValidatedIpc(ipcMain, 'workspace:cancel-idea-generation', decodeJobIdArgs, (id) => ideaGenerations.cancel(id))
-  registerValidatedIpc(
-    ipcMain,
-    'workspace:promote-idea-world-rule',
-    decodeIdeaPromotionArgs,
-    async (ideaId, expectedUpdatedAt) =>
-      sqliteManuscripts.promoteIdeaToWorldRule(await projects.currentPath(), ideaId, expectedUpdatedAt)
-  )
-  registerValidatedIpc(
-    ipcMain,
-    'workspace:promote-idea-summary',
-    decodeIdeaPromotionArgs,
-    async (ideaId, expectedUpdatedAt) =>
-      sqliteManuscripts.promoteIdeaToSummary(await projects.currentPath(), ideaId, expectedUpdatedAt)
-  )
+}
+
+/** Book identity is the canonical book root path; Windows paths are compared case-insensitively. */
+function sameBookPath(left: string, right: string): boolean {
+  const identity = (value: string) => (process.platform === 'win32' ? resolve(value).toLocaleLowerCase('en-US') : resolve(value))
+  return identity(left) === identity(right)
 }

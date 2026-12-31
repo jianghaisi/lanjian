@@ -103,7 +103,7 @@ try {
     const list = await api.modelConnections.list(), made = await api.modelConnections.create({ expectedRevision: list.revision, name: '方法隔离验证', baseUrl, protocol: 'openai-compatible', apiKey: 'synthetic-only' })
     const connection = made.connections.find(c => c.name === '方法隔离验证'), edit = await api.modelConnections.book()
     await api.modelConnections.saveBook({ token: edit.token, patch: { routingMode: 'shared', globalReferences: [{ id: 'policy-model', globalConnectionId: connection.id }], globalRevisions: [{ id: connection.id, revision: connection.revision }], shared: { connectionId: 'policy-model', model: 'policy-test', temperature: .6, topP: 1, maxTokens: 8192 } } })
-    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials', sourceNotes: '只核对方法组合和已保存资料。' })
+    await api.workspace.saveFoundation({ ...await api.workspace.getFoundation(), creationPath: 'materials' })
     if (!(await api.chapters.list()).length) { const chapter = await api.chapters.create(); if (chapter.id !== 1) throw Error('Unexpected fixture chapter identity') }
     const storage = await api.projects.sqliteStorageStatus()
     if (storage.storageMode !== 'sqlite') {
@@ -219,3 +219,4 @@ try {
   server.closeAllConnections(); await new Promise(r => server.close(r))
   assert.equal(await realpath(root), root); assert.ok(root.startsWith(parent + '\\')); await rm(root, { recursive: true, force: true })
 }
+

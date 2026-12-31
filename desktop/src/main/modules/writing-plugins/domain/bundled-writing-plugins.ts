@@ -9,7 +9,7 @@ const previewSchema: ToolSchema = { type: 'object', properties: { original: text
 // This string is data on the host. It executes only inside the existing guest VM.
 function planningSource(toolId: string, instruction: string, review = false): string {
   return `export async function execute(toolId, input, sdk) {
-  if (toolId !== ${JSON.stringify(toolId)} || !/^(total|volume-[1-9][0-9]*|stage-[1-9][0-9]*)$/.test(input.outlineKey) || typeof input.focus !== 'string' || input.focus.length > 2000${review ? " || !Number.isSafeInteger(input.chapterId) || input.chapterId < 1" : ''}) throw new Error('Invalid planning input');
+  if (toolId !== ${JSON.stringify(toolId)} || !/^(total|volume-[1-9][0-9]*)$/.test(input.outlineKey) || typeof input.focus !== 'string' || input.focus.length > 2000${review ? " || !Number.isSafeInteger(input.chapterId) || input.chapterId < 1" : ''}) throw new Error('Invalid planning input');
   const truncatedSources = [], sections = [];
   function include(label, value, limit) {
     if (typeof value !== 'string' || !value.trim()) throw new Error('Missing saved source');
@@ -46,7 +46,7 @@ export function usefulWritingPluginSources(): DraftContent[] {
     packages.push({ manifestText: JSON.stringify(manifest), files: [{ path: 'main.js', content: source }, { path: 'NOTICE.txt', content: notice }] })
   }
   function planning(id: string, name: string, description: string, categories: string[], tags: string[], toolId: string, instruction: string, review = false) {
-    const properties: Record<string, ToolSchema> = { outlineKey: text(100, '已保存大纲标识：total、volume-N 或 stage-N；先查询实际标识。'), focus: text(2000, '作者本轮关注与约束；无补充时传空字符串。') }
+    const properties: Record<string, ToolSchema> = { outlineKey: text(100, '已保存大纲标识：total 或 volume-N；先查询实际标识。'), focus: text(2000, '作者本轮关注与约束；无补充时传空字符串。') }
     if (review) properties.chapterId = { type: 'integer', minimum: 1, description: '要核对的已保存章节 ID。' }
     add(id, name, description, categories, tags, { id: toolId, description, effect: 'derive', capabilities: ['book.read', 'planning.read', ...(review ? ['manuscript.read'] : []), 'model.generate'], inputSchema: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }, outputSchema: reportSchema }, planningSource(toolId, instruction, review), writingPluginNotices.methodology)
   }

@@ -21,6 +21,7 @@ __pycache__/
 /desktop/dist-*/
 /desktop/release/
 /desktop/artifacts/
+/desktop/.tmp/
 /web/dist/
 /web/dist-*/
 /web/test-results/
@@ -66,3 +67,10 @@ Thumbs.db
 /desktop/src/renderer/assets/visuals/reference-yang-fang-courtyard.jpg
 /desktop/src/renderer/assets/visuals/lanjian-quartet-master-v2.png
 /desktop/src/renderer/assets/visuals/lanjian-quartet-workbench-v2.png
+
+# Track bundled public sample novel workspace
+!/examples/
+!/examples/潮声灯塔/
+!/examples/潮声灯塔/**
+!/examples/潮声灯塔/.webnovel/
+!/examples/潮声灯塔/.webnovel/**

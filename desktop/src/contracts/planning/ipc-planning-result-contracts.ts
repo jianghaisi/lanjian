@@ -2,17 +2,14 @@ import { characterStateResult, planningStatusResult, type IpcValueDecoder } from
 import { decodeChapterStoryConstraints } from './chapter-story-contract'
 import { decodeCreativePolicyRecords } from '../writing-plugins/creative-policy'
 import { uuid as validUuid } from '../core/validation'
-import { decodeChapterEventAdoptionArgs, MAX_CHAPTER_ADOPTION_EVENTS } from './chapter-event-contracts'
 
-const jobChannels = ['planning:start', 'planning:job', 'planning:cancel', 'planning:details', 'planning:retry', 'planning:retry-save']
-const skeletonJobChannels = ['planning:start-chapter-skeleton', 'planning:chapter-skeleton-job', 'planning:cancel-chapter-skeleton']
+const jobChannels = ['planning:start', 'planning:start-volume-plan', 'planning:job', 'planning:cancel']
 const detailJobChannels = ['planning:start-chapter-detail', 'planning:chapter-detail-job', 'planning:cancel-chapter-detail']
 
 export const planningIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>> = {
-  'planning:recent': (value, path) => { if (!Array.isArray(value) || value.length > 50) invalid(path); (value as unknown[]).forEach((job, index) => planningJob(job, `${path}[${index}]`)); return value },
   ...Object.fromEntries(jobChannels.map((channel) => [channel, planningJob])),
-  ...Object.fromEntries(skeletonJobChannels.map((channel) => [channel, skeletonJob])),
   ...Object.fromEntries(detailJobChannels.map((channel) => [channel, detailJob])),
+  ...Object.fromEntries(['planning:start-volume-generation', 'planning:volume-generation-job', 'planning:cancel-volume-generation'].map(channel => [channel, volumeGenerationJob])),
   'planning:generate-chapter-story': (value, path) => { const v = object(value, path); if (!text(v.content, `${path}.content`, 100_000).trim()) invalid(path); return value },
   'planning:prepare-chapter-story-contract': (value, path) => { const v = object(value, path); validUuid(v.token, `${path}.token`); integer(v.chapterId, `${path}.chapterId`, 1, 1_000_000); formalDigest(v.outlineHash, `${path}.outlineHash`); try { decodeChapterStoryConstraints(v.constraints) } catch { invalid(`${path}.constraints`) }; return value },
   'planning:adopt-chapter-story-contract': planningStatusResult,
@@ -20,6 +17,25 @@ export const planningIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>>
   'planning:save-draft': planningPackage,
   'planning:discard-draft': successResult,
   'planning:recover-damaged-draft': recoveryResult,
+  'planning:material-index': (value, path) => {
+    if (!Array.isArray(value) || value.length > 20_000) invalid(path)
+    value.forEach((item, index) => {
+      const record = object(item, `${path}[${index}]`)
+      text(record.id, `${path}[${index}].id`, 512)
+      oneOf(record.kind, ['便签', '自备资料', '联网采风'], `${path}[${index}].kind`)
+      text(record.title, `${path}[${index}].title`, 500)
+      integer(record.characters, `${path}[${index}].characters`, 0, 100_000_000)
+    })
+    return value
+  },
+  'planning:context-estimate': (value, path) => {
+    const record = object(value, path)
+    integer(record.budgetTokens, `${path}.budgetTokens`, 1_000, 10_000_000)
+    integer(record.fixedTokens, `${path}.fixedTokens`, 0, 10_000_000)
+    integer(record.materialTokens, `${path}.materialTokens`, 0, 100_000_000)
+    if (typeof record.exceeds !== 'boolean') invalid(`${path}.exceeds`)
+    return value
+  },
   'planning:preview-total-adoption': totalPreview,
   'planning:adopt-total': proposalAndPlanning('totalOutline'),
   'planning:preview-volume-structure': volumeStructurePreview,
@@ -27,10 +43,6 @@ export const planningIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>>
   'planning:preview-volume-outline-adoption': volumeOutlinePreview,
   'planning:adopt-volume-outline': proposalAndPlanning('volumeOutlines', true),
   'planning:preview-chapter-detail-adoption': chapterDetailPreview,
-  'planning:preview-chapter-events': chapterEventPreview,
-  'planning:preview-chapter-event-adoption': chapterEventAdoptionPreview,
-  'planning:adopt-chapter-event': chapterEventAdoptionResult,
-  'planning:recover-chapter-event': chapterEventAdoptionResult,
   'planning:adopt-chapter-detail': proposalAndPlanning('chapterOutlines', true),
   'planning:preview-character-seed-adoption': characterSeedPreview,
   'planning:adopt-character-seeds': characterSeedResult,
@@ -40,60 +52,24 @@ export const planningIpcValueDecoders: Readonly<Record<string, IpcValueDecoder>>
   'planning:adopt-power-system': overviewResult('powerSystem'),
   'planning:preview-cheat-system-adoption': cheatSystemPreview,
   'planning:adopt-cheat-system': overviewResult('cheatSystem'),
-  'planning:chapter-skeleton-status': skeletonStatus,
-  'planning:preview-formal-skeleton': formalSkeletonPreview,
-  'planning:adopt-formal-skeleton': formalSkeletonView,
   'planning:chapter-detail-statuses': listOf(detailStatus)
 }
 
-function chapterEventAdoptionPreview(value: unknown, path: string): unknown {
-  const v = object(value, path)
-  validUuid(v.token, `${path}.token`); validUuid(v.operationId, `${path}.operationId`)
-  identifier(v.proposalId, `${path}.proposalId`)
-  integer(v.chapterId, `${path}.chapterId`, 1, 1000000)
-  if (!text(v.chapterContent, `${path}.chapterContent`, 500000).trim()) invalid(`${path}.chapterContent`)
-  if (typeof v.replacesChapter !== 'boolean') invalid(`${path}.replacesChapter`)
-  integer(v.existingEventCount, `${path}.existingEventCount`, 0, 50000)
-  if (v.replacementImpact !== undefined) {
-    const impact = object(v.replacementImpact, `${path}.replacementImpact`)
-    for (const key of ['chapterIds', 'skeletonChapterIds']) {
-      const ids = array(impact[key], `${path}.replacementImpact.${key}`)
-      if (ids.length > 50000 || new Set(ids).size !== ids.length) invalid(`${path}.replacementImpact.${key}`)
-      ids.forEach(id => integer(id, `${path}.replacementImpact.${key}`, 1, 1000000))
-    }
+function volumeGenerationJob(value: unknown, path: string): unknown {
+  const job = object(value, path)
+  validUuid(job.id, `${path}.id`)
+  identifier(job.workItemId, `${path}.workItemId`)
+  identifier(job.proposalId, `${path}.proposalId`)
+  oneOf(job.status, ['running', 'completed', 'cancelled', 'failed'], `${path}.status`)
+  for (const key of ['orders', 'completed', 'skipped']) {
+    const list = array(job[key], `${path}.${key}`)
+    if (list.length > 100) invalid(`${path}.${key}`)
+    list.forEach(item => integer(item, `${path}.${key}`, 1, 100))
   }
-  if (Array.isArray(v.event)) invalid(`${path}.event`)
-  decodeChapterEventAdoptionArgs([v.proposalId, v.chapterId, v.event])
-  if (v.events !== undefined) {
-    if (!Array.isArray(v.events) || v.events.length < 2) invalid(`${path}.events`)
-    const [, , events] = decodeChapterEventAdoptionArgs([v.proposalId, v.chapterId, v.events])
-    const [, , event] = decodeChapterEventAdoptionArgs([v.proposalId, v.chapterId, v.event])
-    if (!Array.isArray(events) || JSON.stringify(events[0]) !== JSON.stringify(event)) invalid(`${path}.event`)
-  }
+  if (job.current !== null) integer(job.current, `${path}.current`, 1, 100)
+  if (job.error !== undefined) text(job.error, `${path}.error`, 1000)
   return value
 }
-function chapterEventAdoptionResult(value: unknown, path: string): unknown {
-  const v = object(value, path)
-  integer(v.chapterId, `${path}.chapterId`, 1, 1000000)
-  validUuid(v.eventId, `${path}.eventId`); validUuid(v.eventVersionId, `${path}.eventVersionId`)
-  if (typeof v.mirrorsPending !== 'boolean' || typeof v.candidateReceiptPending !== 'boolean') invalid(path)
-  if (v.events !== undefined) {
-    if (!Array.isArray(v.events) || v.events.length < 2 || v.events.length > MAX_CHAPTER_ADOPTION_EVENTS) invalid(`${path}.events`)
-    const ids = new Set<string>()
-    for (const item of v.events as unknown[]) {
-      const event = object(item, `${path}.events`)
-      validUuid(event.eventId, `${path}.eventId`); validUuid(event.eventVersionId, `${path}.eventVersionId`)
-      for (const id of [event.eventId, event.eventVersionId] as string[]) {
-        if (ids.has(id)) invalid(`${path}.events`)
-        ids.add(id)
-      }
-    }
-    const first = (v.events as Array<Record<string, unknown>>)[0]
-    if (first.eventId !== v.eventId || first.eventVersionId !== v.eventVersionId) invalid(`${path}.events`)
-  }
-  return value
-}
-
 function planningPackage(value: unknown, path: string): unknown {
   const result = object(value, path)
   if (result.creativePolicy !== undefined) decodeCreativePolicyRecords(result.creativePolicy)
@@ -109,7 +85,6 @@ function planningPackage(value: unknown, path: string): unknown {
   text(total.summary, `${path}.totalOutline.summary`, 2_000_000)
   text(total.content, `${path}.totalOutline.content`, 2_000_000)
   array(result.volumes, `${path}.volumes`).forEach((item, index) => volume(item, `${path}.volumes[${index}]`))
-  if (result.chapterSkeleton !== undefined) chapterSkeleton(result.chapterSkeleton, `${path}.chapterSkeleton`)
   if (result.chapterDetails !== undefined) array(result.chapterDetails, `${path}.chapterDetails`).forEach((item, index) => chapterDetailVolume(item, `${path}.chapterDetails[${index}]`))
   if (result.adoption !== undefined) adoption(result.adoption, `${path}.adoption`)
   return value
@@ -123,23 +98,9 @@ function characterSeed(value: unknown, path: string): void {
 function volume(value: unknown, path: string): void {
   const result = object(value, path)
   positive(result.order, `${path}.order`)
+  if (result.outlinePending !== undefined && result.outlinePending !== true) invalid(`${path}.outlinePending`)
   if (result.storyContent !== undefined && !text(result.storyContent, `${path}.storyContent`, 100_000).trim()) invalid(`${path}.storyContent`)
   for (const field of ['title', 'goal', 'summary', 'ending'] as const) text(result[field], `${path}.${field}`, 2_000_000)
-}
-
-function chapterSkeleton(value: unknown, path: string): void {
-  const result = object(value, path)
-  if (result.creativePolicy !== undefined) decodeCreativePolicyRecords(result.creativePolicy)
-  date(result.generatedAt, `${path}.generatedAt`)
-  fingerprints(result.basedOn, `${path}.basedOn`, ['totalOutlineFingerprint', 'volumePlanFingerprint'])
-  positive(result.targetWordsPerChapter, `${path}.targetWordsPerChapter`)
-  array(result.chapters, `${path}.chapters`).forEach((item, index) => {
-    const chapter = object(item, `${path}.chapters[${index}]`)
-    if (chapter.storyContent !== undefined && !text(chapter.storyContent, `${path}.chapters[${index}].storyContent`, 100_000).trim()) invalid(`${path}.storyContent`)
-    for (const field of ['chapter', 'volume', 'volumeChapter'] as const) positive(chapter[field], `${path}.chapters[${index}].${field}`)
-    for (const field of ['title', 'coreEvent', 'location', 'result'] as const) text(chapter[field], `${path}.chapters[${index}].${field}`, 100_000)
-    stringArray(chapter.characters, `${path}.chapters[${index}].characters`)
-  })
 }
 
 function chapterDetailVolume(value: unknown, path: string): void {
@@ -147,9 +108,9 @@ function chapterDetailVolume(value: unknown, path: string): void {
   if (result.creativePolicy !== undefined) decodeCreativePolicyRecords(result.creativePolicy)
   positive(result.volume, `${path}.volume`)
   date(result.generatedAt, `${path}.generatedAt`)
-  fingerprints(result.basedOn, `${path}.basedOn`, ['totalOutlineFingerprint', 'volumeOutlineFingerprint', 'skeletonFingerprint'])
+  fingerprints(result.basedOn, `${path}.basedOn`, ['totalOutlineFingerprint', 'volumeOutlineFingerprint'])
   const sources = object(result.basedOn, `${path}.basedOn`)
-  if (sources.formalSkeletonFingerprint !== undefined) formalDigest(sources.formalSkeletonFingerprint, `${path}.basedOn.formalSkeletonFingerprint`)
+  if (sources.bookProfileFingerprint !== undefined) fingerprint(sources.bookProfileFingerprint, `${path}.basedOn.bookProfileFingerprint`)
   array(result.chapters, `${path}.chapters`).forEach((item, index) => {
     const chapter = object(item, `${path}.chapters[${index}]`)
     if (chapter.storyContent !== undefined && !text(chapter.storyContent, `${path}.chapters[${index}].storyContent`, 100_000).trim()) invalid(`${path}.storyContent`)
@@ -185,36 +146,22 @@ function receipt(value: unknown, path: string, fingerprintFields: readonly strin
 
 function planningJob(value: unknown, path: string): unknown {
   const result = baseJob(value, path)
-  if (result.recovery !== undefined) {
-    const recovery = object(result.recovery, `${path}.recovery`)
-    if (typeof recovery.saved !== 'boolean') invalid(`${path}.recovery.saved`)
-    oneOf(recovery.action, ['review', 'stage', 'save', 'none'], `${path}.recovery.action`)
-  }
-  if (result.rawResult !== undefined) text(result.rawResult, `${path}.rawResult`, 8_000_000)
+  if (result.preview !== undefined) planningGenerationPreview(result.preview, `${path}.preview`)
+  if (result.rawResult !== undefined) text(result.rawResult, `${path}.rawResult`, 3_000_000)
   oneOf(result.stage, ['blueprint', 'totalOutline', 'volumePlan'], `${path}.stage`)
   const progress = object(result.progress, `${path}.progress`)
   count(progress.completed, `${path}.progress.completed`)
-  literal(progress.total, 3, `${path}.progress.total`)
-  if (Number(progress.completed) > 3) invalid(`${path}.progress.completed`)
+  if (Number(progress.total) < 1 || Number(progress.total) > 10) invalid(`${path}.progress.total`)
+  if (Number(progress.completed) > Number(progress.total)) invalid(`${path}.progress.completed`)
   text(progress.message, `${path}.progress.message`, 100_000)
   if (result.proposal !== undefined) planningPackage(result.proposal, `${path}.proposal`)
   if (result.error !== undefined) jobError(result.error, `${path}.error`, ['blueprint', 'totalOutline', 'volumePlan'])
   return value
 }
 
-function skeletonJob(value: unknown, path: string): unknown {
-  const result = baseJob(value, path)
-  if (result.rawResult !== undefined) text(result.rawResult, `${path}.rawResult`, 3_000_000)
-  identifier(result.proposalId, `${path}.proposalId`)
-  literal(result.stage, 'chapterSkeleton', `${path}.stage`)
-  progress(result.progress, `${path}.progress`)
-  if (result.proposal !== undefined) planningPackage(result.proposal, `${path}.proposal`)
-  if (result.error !== undefined) jobError(result.error, `${path}.error`, ['chapterSkeleton'])
-  return value
-}
-
 function detailJob(value: unknown, path: string): unknown {
   const result = baseJob(value, path)
+  if (result.preview !== undefined) planningGenerationPreview(result.preview, `${path}.preview`)
   if (result.rawResult !== undefined) text(result.rawResult, `${path}.rawResult`, 3_000_000)
   identifier(result.proposalId, `${path}.proposalId`)
   positive(result.volume, `${path}.volume`)
@@ -222,7 +169,20 @@ function detailJob(value: unknown, path: string): unknown {
   progress(result.progress, `${path}.progress`)
   if (result.proposal !== undefined) planningPackage(result.proposal, `${path}.proposal`)
   if (result.error !== undefined) jobError(result.error, `${path}.error`, ['chapterDetail'])
+  if (result.reviewNote !== undefined) text(result.reviewNote, `${path}.reviewNote`, 1_000)
   return value
+}
+
+function planningGenerationPreview(value: unknown, path: string): void {
+  const preview = object(value, path)
+  identifier(preview.operationId, `${path}.operationId`)
+  identifier(preview.workItemId, `${path}.workItemId`)
+  oneOf(preview.kind, ['text', 'named-items', 'structured'], `${path}.kind`)
+  oneOf(preview.transport, ['stream', 'staged'], `${path}.transport`)
+  bool(preview.streamUnavailable, `${path}.streamUnavailable`)
+  oneOf(preview.phase, ['preparing', 'generating', 'parsing'], `${path}.phase`)
+  text(preview.message, `${path}.message`, 100_000)
+  text(preview.content, `${path}.content`, 200_000)
 }
 
 function baseJob(value: unknown, path: string): Record<string, unknown> {
@@ -297,7 +257,7 @@ function chapterDetailPreview(value: unknown, path: string): unknown {
   fingerprint(result.upstreamFingerprint, `${path}.upstreamFingerprint`)
   previewDocument(result.current, `${path}.current`, false)
   candidateDocument(result.candidate, `${path}.candidate`, true)
-  countsAndBooleans(result.affected, `${path}.affected`, ['formalEvents'], ['confirmation'])
+  countsAndBooleans(result.affected, `${path}.affected`, [], ['confirmation'])
   return value
 }
 
@@ -319,7 +279,7 @@ function worldSeedPreview(value: unknown, path: string): unknown {
   const result = previewBase(value, path)
   previewDocument(result.current, `${path}.current`, false)
   previewDocument(result.candidate, `${path}.candidate`, false, false)
-  countsAndBooleans(result.preserved, `${path}.preserved`, [], ['sourceNotes', 'useRealms', 'useSystem'])
+  countsAndBooleans(result.preserved, `${path}.preserved`, [], ['useRealms', 'useSystem'])
   return value
 }
 
@@ -389,7 +349,7 @@ function worldSeedResult(value: unknown, path: string): unknown {
   requireAdoption(result.proposal, `${path}.proposal`, 'worldSeed')
   const foundation = object(result.foundation, `${path}.foundation`)
   oneOf(foundation.creationPath, ['research', 'materials'], `${path}.foundation.creationPath`)
-  for (const field of ['sourceNotes', 'worldView'] as const) text(foundation[field], `${path}.foundation.${field}`, 2_000_000)
+  text(foundation.worldView, `${path}.foundation.worldView`, 2_000_000)
   bool(foundation.useRealms, `${path}.foundation.useRealms`)
   bool(foundation.useSystem, `${path}.foundation.useSystem`)
   return value
@@ -410,16 +370,6 @@ function requireAdoption(value: unknown, path: string, field: string, list = fal
   const adoption = object(proposal.adoption, `${path}.adoption`)
   if (!Object.prototype.hasOwnProperty.call(adoption, field)) invalid(`${path}.adoption.${field}`)
   if (list && array(adoption[field], `${path}.adoption.${field}`).length === 0) invalid(`${path}.adoption.${field}`)
-}
-
-function skeletonStatus(value: unknown, path: string): unknown {
-  const result = object(value, path)
-  bool(result.exists, `${path}.exists`)
-  bool(result.stale, `${path}.stale`)
-  count(result.chapterCount, `${path}.chapterCount`)
-  count(result.volumeCount, `${path}.volumeCount`)
-  if (result.reason !== undefined) text(result.reason, `${path}.reason`, 100_000)
-  return value
 }
 
 function detailStatus(value: unknown, path: string): unknown {
@@ -543,89 +493,7 @@ function invalid(path: string): never {
   throw new TypeError(`Invalid IPC result at ${path}`)
 }
 
-function formalSkeletonView(value: unknown, path: string): unknown {
-  const v = object(value, path)
-  integer(v.volume, `${path}.volume`, 1, 1000)
-  formalDigest(v.fingerprint, `${path}.fingerprint`)
-  bool(v.canAdopt, `${path}.canAdopt`)
-  text(v.reason, `${path}.reason`, 2000)
-  const entries = array(v.entries, `${path}.entries`)
-  if (entries.length > 50000) throw new Error('Formal skeleton result exceeds bounds')
-  const ids = new Set<number>()
-  entries.forEach((raw, index) => {
-    const row = object(raw, `${path}.entries[${index}]`)
-    integer(row.chapter, `${path}.chapter`, 1, 1000000)
-    if (ids.has(row.chapter as number)) throw new Error('Duplicate skeleton chapter')
-    ids.add(row.chapter as number)
-    text(row.title, `${path}.title`, 200)
-    if (row.revision !== null) formalDigest(row.revision, `${path}.revision`)
-    oneOf(row.status, ['untracked', 'current', 'stale', 'changed'], `${path}.status`)
-    array(row.reasons, `${path}.reasons`).forEach(reason => text(reason, `${path}.reason`, 2000))
-  })
-  array(v.affectedChapterIds, `${path}.affectedChapterIds`).forEach(id => {
-    integer(id, `${path}.affectedChapterId`, 1, 1000000)
-    if (!ids.has(id as number)) throw new Error('Unknown affected skeleton chapter')
-  })
-  return value
-}
-function formalSkeletonPreview(value: unknown, path: string): unknown {
-  formalSkeletonView(value, path)
-  const v = object(value, path)
-  identifier(v.token, `${path}.token`)
-  identifier(v.proposalId, `${path}.proposalId`)
-  return value
-}
-
 function formalDigest(value: unknown, path: string): void {
   if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) invalid(path)
 }
 
-function chapterEventPreview(value: unknown, path: string): unknown {
-  const v = object(value, path)
-  identifier(v.workItemId, `${path}.workItemId`); identifier(v.proposalId, `${path}.proposalId`)
-  integer(v.chapterId, `${path}.chapterId`, 1, 1000000)
-  formalDigest(v.fingerprint, `${path}.fingerprint`)
-  oneOf(v.freshness, ['current', 'stale', 'untracked'], `${path}.freshness`)
-  const c = object(v.candidate, `${path}.candidate`)
-  if (c.time !== null) invalid(`${path}.candidate.time`)
-  text(c.title, `${path}.candidate.title`, 200)
-  for (const key of ['location', 'coreEvent', 'plannedResult', 'entryState', 'exitState']) text(c[key], `${path}.candidate.${key}`, 5000)
-  const texts = (input: unknown, name: string, max: number, length: number) => {
-    const values = array(input, name)
-    if (!values.length || values.length > max) invalid(name)
-    values.forEach((item, index) => { text(item, `${name}[${index}]`, length); if (!(item as string).trim()) invalid(name) })
-  }
-  texts(c.characters, `${path}.candidate.characters`, 500, 120)
-  texts(c.beats, `${path}.candidate.beats`, 8, 5000)
-  const events = array(v.formalEvents, `${path}.formalEvents`)
-  if (events.length > 200) invalid(`${path}.formalEvents`)
-  const ids = new Set<unknown>()
-  events.forEach((item, index) => {
-    const e = object(item, `${path}.formalEvents[${index}]`)
-    identifier(e.id, `${path}.event.id`)
-    if (ids.has(e.id)) invalid(`${path}.formalEvents`)
-    ids.add(e.id)
-    if (e.version !== null) identifier(e.version, `${path}.event.version`)
-    if (e.replaceable !== undefined) bool(e.replaceable, `${path}.event.replaceable`)
-    oneOf(e.phase, ['planned', 'realized', 'deviated', 'legacy-unknown'], `${path}.event.phase`)
-    for (const key of ['time', 'location', 'event']) text(e[key], `${path}.event.${key}`, 100000)
-    if (e.result !== null) text(e.result, `${path}.event.result`, 100000)
-    const people = array(e.characters, `${path}.event.characters`)
-    if (people.length > 1000) invalid(`${path}.event.characters`)
-    people.forEach(person => text(person, `${path}.event.character`, 2000))
-  })
-  const findings = array(v.findings, `${path}.findings`)
-  if (findings.length < 2 || findings.length > 3) invalid(`${path}.findings`)
-  const codes = new Set<unknown>()
-  findings.forEach(item => {
-    const f = object(item, `${path}.finding`)
-    oneOf(f.code, ['TIME_UNSPECIFIED', 'SOURCE_CHANGED', 'UNTRACKED_CANDIDATE', 'SEMANTIC_REVIEW_REQUIRED'], `${path}.finding.code`)
-    if (codes.has(f.code)) invalid(`${path}.findings`)
-    codes.add(f.code); text(f.message, `${path}.finding.message`, 2000)
-  })
-  if (!codes.has('TIME_UNSPECIFIED') || !codes.has('SEMANTIC_REVIEW_REQUIRED')
-    || (v.freshness === 'current' && findings.length !== 2)
-    || (v.freshness === 'stale' && !codes.has('SOURCE_CHANGED'))
-    || (v.freshness === 'untracked' && !codes.has('UNTRACKED_CANDIDATE'))) invalid(`${path}.findings`)
-  return value
-}

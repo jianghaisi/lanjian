@@ -2,8 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { WritingAgentContextPreview, WritingAgentContextSelection, WritingAgentSkillId, WritingAgentTask, WritingAgentTurn } from '../../../../contracts/index'
 import StudioIcon from '../../../ui/StudioIcon.vue'
-import ModelCatalogPicker from '../../models/components/ModelCatalogPicker.vue'
-import type { ModelCatalogChoice, ModelConnectionSummary } from '../../models/services/model-catalog'
+import TypewriterText from '../../../app/components/TypewriterText.vue'
+import ReviewFindingsPanel from './ReviewFindingsPanel.vue'
+import type { LiteraryFinding } from '../../../../contracts/review/types'
 
 type AgentConversationTurn = {
   id: string
@@ -22,8 +23,6 @@ const props = defineProps<{
   embedded?: boolean
   selectedCharacters: number
   insertionAnchorOffset?: number | null
-  models: ModelCatalogChoice[]
-  connections: ModelConnectionSummary[]
   activeTask?: WritingAgentTask | null
   recoverableTasks?: WritingAgentTask[]
   contextPreview?: WritingAgentContextPreview | null
@@ -34,8 +33,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   compose: [message:string]
-  send: [input: { message: string; operationId?: string; expectedContextHash?: string; model?: string; modelConnectionId?: string; maxTokensOverride?: number; preferredSkill?: WritingAgentSkillId; contextSelection: WritingAgentContextSelection }]
-  previewContext: [input: { message?: string; model?: string; modelConnectionId?: string; maxTokensOverride?: number; preferredSkill?: WritingAgentSkillId; contextSelection: WritingAgentContextSelection }]
+  send: [input: { message: string; operationId?: string; expectedContextHash?: string; preferredSkill?: WritingAgentSkillId; contextSelection: WritingAgentContextSelection }]
+  previewContext: [input: { message?: string; preferredSkill?: WritingAgentSkillId; contextSelection: WritingAgentContextSelection }]
   apply: [turnId: string, acceptedChangeIds?: string[], mode?: 'inline']
   discard: [turnId: string]
   pause: []
@@ -46,12 +45,12 @@ const emit = defineEmits<{
   applyPartial: [taskId: string]
   discardPartial: [taskId: string]
   adoptCard: [turnId: string, optionId: string]
+  locateQuote: [quote: string]
+  polishFindings: [findings: LiteraryFinding[]]
 }>()
 
 const message = ref('')
 const handoffOperationId = ref<string | undefined>()
-const maxTokensOverride = ref(2048)
-const selectedModel = ref<ModelCatalogChoice | null>(null)
 const preferredSkill = ref<WritingAgentSkillId | undefined>()
 const skillMenuOpen = ref(false)
 const contextPreviewOpen = ref(false)
@@ -62,7 +61,9 @@ const temporaryContextAdditions = ref<WritingAgentContextSelection['temporaryAdd
 const confirmingSend = ref(false)
 const requestedPreviewSignature = ref('')
 const resolvedPreviewSignature = ref('')
-const diffDecisions = ref<Record<string, Record<string, 'accepted' | 'rejected'>>>({})
+// 未记录的改动就是"待处理"，所以这里必须包含 pending，否则比较会被判成永不成立。
+type DiffDecision = 'accepted' | 'rejected' | 'pending'
+const diffDecisions = ref<Record<string, Record<string, DiffDecision>>>({})
 const threadEnd = ref<HTMLElement>()
 const composerInput = ref<HTMLTextAreaElement>()
 const skills: Array<{ id: WritingAgentSkillId; label: string; hint: string; mark: string }> = [
@@ -79,19 +80,10 @@ const skills: Array<{ id: WritingAgentSkillId; label: string; hint: string; mark
 
 const canSend = computed(() => Boolean(message.value.trim()) && !props.busy && !props.disabled)
 const selectedSkill = computed(() => skills.find((item) => item.id === preferredSkill.value))
-// Manual model IDs need not be returned by /models. Keep the explicitly chosen
-// route locally so catalog refreshes cannot silently turn it into the default.
-const modelChoices = computed(() => [...props.models, ...(selectedModel.value ? [selectedModel.value] : [])]
-  .filter((choice, index, all) => Boolean(choice.model.trim() && choice.connectionId.trim()) && all.findIndex((candidate) => candidate.model === choice.model && candidate.connectionId === choice.connectionId) === index))
-const selectedModelChoice = computed(() => modelChoices.value.find((choice) => choice.key === selectedModel.value?.key) || null)
-const selectedModelLabel = computed(() => selectedModelChoice.value?.label || '跟随当前操作的模型分配')
 const adjustableContextItems = computed(() => props.contextPreview?.items.filter((item) => !item.required) || [])
 const requiredContextItems = computed(() => props.contextPreview?.items.filter((item) => item.required) || [])
 const currentPreviewSignature = computed(() => JSON.stringify({
   message: message.value.trim(),
-  model: selectedModelChoice.value?.model || '',
-  connectionId: selectedModelChoice.value?.connectionId || '',
-  maxTokensOverride: selectedModelChoice.value?.connectionId === 'local:llama-cpp' ? maxTokensOverride.value : undefined,
   preferredSkill: preferredSkill.value || '',
   selectedCharacters: props.selectedCharacters,
   insertionAnchorOffset: props.insertionAnchorOffset ?? null,
@@ -131,13 +123,11 @@ watch(() => props.quickAction?.id, async (id) => {
   composerInput.value?.focus()
 }, { immediate: true })
 
-function sendMessage(input:{message:string;operationId?:string;model?:string;connectionId?:string;maxTokensOverride?:number}) {
+function sendMessage(input:{message:string;operationId?:string}) {
   if(props.disabled||props.busy)throw new Error('当前章节的写作依据尚未就绪，请先核对章纲与人物状态。')
   handoffOperationId.value=input.operationId
-  maxTokensOverride.value=input.maxTokensOverride ?? 2048
   message.value=input.message
   preferredSkill.value=undefined
-  selectedModel.value=input.model&&input.connectionId ? props.models.find(choice=>choice.model===input.model&&choice.connectionId===input.connectionId)||{key:input.connectionId+':'+input.model,connectionId:input.connectionId,model:input.model,label:input.model,connectionName:'',connectionHost:'',family:{id:'other',label:'其他',mark:'模',order:99},duplicateModel:false,discovered:false} as ModelCatalogChoice:null
   submit()
 }
 defineExpose({sendMessage})
@@ -153,13 +143,11 @@ function submit() {
 }
 
 function sendCurrentRequest() {
-  const modelChoice = selectedModelChoice.value
   const previewMatches = Boolean(props.contextPreview && resolvedPreviewSignature.value === currentPreviewSignature.value)
   emit('send', {
     message: message.value.trim(),
     ...(handoffOperationId.value ? { operationId: handoffOperationId.value } : {}),
     ...(previewMatches && props.contextPreview ? { expectedContextHash: props.contextPreview.contentHash } : {}),
-    ...(modelChoice ? { model: modelChoice.model, modelConnectionId: modelChoice.connectionId, ...(modelChoice.connectionId === 'local:llama-cpp' ? {maxTokensOverride:maxTokensOverride.value} : {}) } : {}),
     preferredSkill: preferredSkill.value,
     contextSelection: currentContextSelection()
   })
@@ -182,13 +170,7 @@ function currentContextSelection(): WritingAgentContextSelection {
 function requestContextPreview() {
   requestedPreviewSignature.value = currentPreviewSignature.value
   resolvedPreviewSignature.value = ''
-  const modelChoice = selectedModelChoice.value
-  emit('previewContext', { message: message.value.trim() || undefined, ...(modelChoice ? { model: modelChoice.model, modelConnectionId: modelChoice.connectionId, ...(modelChoice.connectionId === 'local:llama-cpp' ? {maxTokensOverride:maxTokensOverride.value} : {}) } : {}), preferredSkill: preferredSkill.value, contextSelection: currentContextSelection() })
-}
-
-function selectAgentModel(choice: ModelCatalogChoice | null) {
-  selectedModel.value = choice
-  maxTokensOverride.value = choice?.recommendedOutputTokens ?? 2048
+  emit('previewContext', { message: message.value.trim() || undefined, preferredSkill: preferredSkill.value, contextSelection: currentContextSelection() })
 }
 
 function confirmContextSend() {
@@ -387,13 +369,12 @@ function candidateLabel(turn: AgentConversationTurn) {
     <div class="agent-thread" data-testid="agent-thread" aria-live="polite">
       <section v-if="!embedded && !turns.length && !busy" class="agent-thread-empty">
         <span class="agent-empty-mark">助</span>
-        <h3>和助笔一起写这一章</h3>
-        <p>直接描述你的意图。我会阅读当前正文、章纲和已确认事实，所有改文都先放在对话里供你审阅。</p>
+        <h3>想从哪里开始？</h3>
         <div class="agent-quick-prompts" aria-label="常用写作要求">
-          <button type="button" data-testid="quick-draft-current-chapter" @click="fillPrompt('依据已确认章卡和当前正文，生成或续完本章候选；写到章卡出口即停止，不要提前进入下一章。', 'continue')">生成或续完本章</button>
+          <button type="button" data-testid="quick-draft-current-chapter" @click="fillPrompt('依据已确认章卡和当前正文，生成或续完本章候选；写到章卡出口即停止，不要提前进入下一章。', 'continue')">生成本章</button>
           <button type="button" @click="fillPrompt('依据章纲续写下一场，保持人物动机与实力一致。', 'continue')">续写下一场</button>
           <button type="button" @click="fillPrompt('检查这一章的人物动机、节奏与设定是否一致。', 'review')">检查本章</button>
-          <button type="button" @click="fillPrompt('给我三种不同的冲突升级或收尾走向，先作为章卡候选。', 'plan')">讨论后续</button>
+          <button type="button" @click="fillPrompt('给我三种不同的冲突升级或收尾走向，先作为章卡候选。', 'plan')">讨论走向</button>
         </div>
       </section>
 
@@ -450,15 +431,7 @@ function candidateLabel(turn: AgentConversationTurn) {
               <header><span>{{ turn.result.proposal.report.passed ? '检查通过' : '需要处理' }}</span><b>{{ turn.result.proposal.report.reviewMode === 'fast' ? '本地完整性检查' : turn.result.proposal.report.literaryFindings === undefined ? '章纲与事实检查' : '章纲、事实与文学检查' }}</b></header>
               <p>{{ turn.result.proposal.report.summary }}</p>
               <p v-if="turn.result.proposal.report.literaryFindings === undefined && turn.result.proposal.report.reviewMode !== 'fast'">这份历史报告未包含人物与场景专项检查。</p>
-              <details v-if="turn.result.proposal.report.literaryFindings?.length">
-                <summary>人物与场景问题 · {{ turn.result.proposal.report.literaryFindings.length }} 项</summary>
-                <div v-for="(finding, index) in turn.result.proposal.report.literaryFindings" :key="index">
-                  <p>{{ finding.severity === 'blocking' ? '需要修正' : '表达建议' }}：{{ finding.reason }}</p>
-                  <blockquote>{{ finding.candidateQuote }}</blockquote>
-                  <p v-if="finding.sourceQuote">依据：{{ finding.sourceQuote }}</p>
-                  <p>修改方向：{{ finding.correction }}</p>
-                </div>
-              </details>
+              <ReviewFindingsPanel v-if="turn.result.proposal.report.literaryFindings?.length" :findings="turn.result.proposal.report.literaryFindings" :disabled="disabled" @locate="emit('locateQuote', $event)" @polish="emit('polishFindings', $event)" />
               <ul v-if="candidateReviewIssues(turn).length"><li v-for="issue in candidateReviewIssues(turn)" :key="issue">{{ issue }}</li></ul>
               <footer v-if="!turn.result.proposal.report.passed"><span>正文尚未改变</span><button type="button" :data-testid="`prepare-agent-candidate-retry-${turn.id}`" :disabled="busy || disabled" @click="prepareCandidateRetry(turn)">修改要求后重试</button></footer>
             </section>
@@ -493,15 +466,14 @@ function candidateLabel(turn: AgentConversationTurn) {
       </template>
 
       <article v-if="busy" class="agent-message agent-message-assistant agent-message-running" data-testid="agent-running-view">
-        <header class="agent-message-meta"><span>岚</span><div><b>智能助笔</b><small>{{ selectedSkill?.label || '理解要求' }} · {{ selectedModelLabel }}</small></div></header>
-        <div class="agent-running-line"><i><span></span><span></span><span></span></i><p>{{ activeTask?.status === 'streaming' ? '正在生成，未完成内容会自动保留' : activeTask?.status === 'preparing' ? '正在冻结本次作品上下文' : '正在阅读当前章节与写作约束' }}</p></div>
-        <div v-if="activeTask?.partial?.content" class="agent-stream-preview" data-testid="writing-agent-stream-preview"><p>{{ activeTask.partial.content }}</p><small>已接收 {{ activeTask.partial.content.length }} 字符</small></div>
+        <header class="agent-message-meta"><span>岚</span><div><b>智能助笔</b><small>{{ selectedSkill?.label || '理解要求' }} · 本书模型</small></div></header>
+        <div class="agent-running-line"><i><span></span><span></span><span></span></i><p>{{ activeTask?.status === 'streaming' ? '正在生成；正文编辑器显示只读预览，取消或关闭后不会保留' : activeTask?.status === 'preparing' ? '正在冻结本次作品上下文' : '正在阅读当前章节与写作约束' }}</p></div>
         <details v-if="activeTask?.contextPackage" class="agent-context-package active" data-testid="writing-agent-context-package">
           <summary>本次上下文已冻结 · {{ contextSummary(activeTask) }}</summary>
           <p>内容来自当前作品的总纲、时间线、卷章纲、人物状态、设定和前文证据。</p>
           <ul><li v-for="context in activeTask.contextPackage.contexts" :key="context.id || `${context.task}-${context.label}`"><b>{{ context.label }}</b><small>{{ context.estimatedTokens ? `约 ${context.estimatedTokens.toLocaleString()} tokens` : `${context.characters.toLocaleString()} 字符` }}<template v-if="context.mode && context.mode !== 'full'"> · {{ contextModeLabel(context.mode) }}</template></small><em v-if="context.reasons?.length">{{ context.reasons.join(' · ') }}</em><pre>{{ context.preview }}</pre></li></ul>
         </details>
-        <footer v-if="activeTask" class="agent-running-actions"><small>暂停会保留现有片段；继续时建立可追踪的新一轮，不假装无缝续传</small><button type="button" data-testid="pause-writing-agent-task" @click="emit('pause')">暂停</button><button type="button" data-testid="cancel-writing-agent-task" @click="emit('cancel')">停止生成</button></footer>
+        <footer v-if="activeTask" class="agent-running-actions"><small>暂停或关闭会丢弃本次未完成预览；该章正文保持不变，继续时会建立可追踪的新一轮</small><button type="button" data-testid="pause-writing-agent-task" @click="emit('pause')">暂停</button><button type="button" data-testid="cancel-writing-agent-task" @click="emit('cancel')">停止生成</button></footer>
       </article>
       <div ref="threadEnd" class="agent-thread-end" aria-hidden="true"></div>
     </div>
@@ -550,7 +522,7 @@ function candidateLabel(turn: AgentConversationTurn) {
           <button type="button" :disabled="!temporaryContextText.trim() || temporaryContextAdditions.length >= 5" @click="addTemporaryContext">加入本次</button>
           <ul v-if="temporaryContextAdditions.length"><li v-for="item in temporaryContextAdditions" :key="item.id"><span><b>{{ item.label }}</b><small>{{ item.content.slice(0, 80) }}</small></span><button type="button" @click="removeTemporaryContext(item.id)">移除</button></li></ul>
         </div>
-        <footer :class="{ confirming: confirmingSend }"><small v-if="confirmingSend">{{ confirmationReady ? `${selectedSkill?.label || '问答'} · ${selectedModelLabel} · 范围已核对` : '发送内容有变化，请重新核对本次依据' }}</small><small v-else>只调整本次任务；冻结后可在对话中复查，未写入正式资料。</small><div><button v-if="confirmingSend" type="button" @click="closeContextPreview">返回修改</button><button type="button" :disabled="contextPreviewBusy" @click="requestContextPreview">刷新</button><button v-if="confirmingSend" class="confirm-send" type="button" :disabled="contextPreviewBusy || Boolean(contextPreview?.blockedMessage)" data-testid="confirm-writing-agent-send" @click="confirmContextSend">{{ confirmationReady ? '确认并发送' : '重新核对' }}</button></div></footer>
+        <footer :class="{ confirming: confirmingSend }"><small v-if="confirmingSend">{{ confirmationReady ? `${selectedSkill?.label || '问答'} · 本书模型 · 范围已核对` : '发送内容有变化，请重新核对本次依据' }}</small><small v-else>只调整本次任务；冻结后可在对话中复查，未写入正式资料。</small><div><button v-if="confirmingSend" type="button" @click="closeContextPreview">返回修改</button><button type="button" :disabled="contextPreviewBusy" @click="requestContextPreview">刷新</button><button v-if="confirmingSend" class="confirm-send" type="button" :disabled="contextPreviewBusy || Boolean(contextPreview?.blockedMessage)" data-testid="confirm-writing-agent-send" @click="confirmContextSend">{{ confirmationReady ? '确认并发送' : '重新核对' }}</button></div></footer>
       </section>
 
       <form v-if="!embedded" class="agent-composer" @submit.prevent="submit">
@@ -558,8 +530,6 @@ function candidateLabel(turn: AgentConversationTurn) {
         <div class="agent-composer-toolbar">
           <button class="agent-skill-trigger" type="button" :class="{ active: skillMenuOpen || selectedSkill }" :aria-expanded="skillMenuOpen" data-testid="open-agent-skills" @click="skillMenuOpen = !skillMenuOpen"><StudioIcon name="spark" :size="14" />{{ selectedSkill?.label || '选择操作' }}</button>
           <button class="agent-context-trigger" type="button" :class="{ active: contextPreviewOpen || pinnedContextIds.length || excludedContextIds.length || temporaryContextAdditions.length }" :aria-expanded="contextPreviewOpen" data-testid="open-writing-agent-context" @click="toggleContextPreview">依据<span v-if="contextPreview">{{ contextPreview.items.filter((item) => item.included).length }}</span></button>
-          <ModelCatalogPicker :choices="modelChoices" :connections="connections" :model="selectedModelChoice?.model || ''" :connection-id="selectedModelChoice?.connectionId || ''" label="" :disabled="busy || disabled" :compact="true" :allow-empty="true" :allow-manual="true" empty-label="跟随任务模型" test-id="writing-agent-model" @select="selectAgentModel"/>
-          <label v-if="selectedModelChoice?.connectionId === 'local:llama-cpp'" class="local-output-budget">本次最大输出 <input v-model.number="maxTokensOverride" type="number" min="128" max="4096" step="128" :disabled="busy" aria-label="本次本地最大输出"> tokens</label>
           <button class="agent-send" type="submit" :disabled="!canSend" data-testid="run-writing-agent" title="发送（Ctrl + Enter）" :aria-label="busy ? '助笔处理中' : alwaysConfirmBeforeSend ? '核对依据后发送' : '发送给智能助笔'"><StudioIcon name="arrow" :size="15" /></button>
         </div>
       </form>
@@ -568,6 +538,3 @@ function candidateLabel(turn: AgentConversationTurn) {
   </section>
 </template>
 
-<style scoped>
-.local-output-budget{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;font-size:.72rem;color:var(--muted);padding:.35rem 0}.local-output-budget input{width:5.2rem;padding:.3rem;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
-</style>

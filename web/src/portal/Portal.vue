@@ -2,7 +2,7 @@
 import { onMounted, ref, nextTick } from 'vue'
 import { record, siteLinks, type SiteLinks } from '@lanjian/hosted-contracts'
 import BrandLogo from '../../../desktop/src/renderer/ui/BrandLogo.vue'
-import SponsorCard from '../../../desktop/src/renderer/features/sponsors/SponsorCard.vue'
+import SponsorCard from './SponsorCard.vue'
 import { http, messageOf } from '../api/http'
 import './product.css'
 import ProductGlass from './ProductGlass.vue'

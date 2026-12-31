@@ -33,7 +33,6 @@ export function compareWorkspaceMemory(snapshot, bootstrap) {
   const fresh = {
     totalOutline: bootstrap.outlines.total?.content || '',
     volumeOutline: bootstrap.outlines.volumes.find(volume => volume.volume === prior.selectedVolume)?.content || '',
-    stageOutlines: bootstrap.outlines.stages || [],
     standaloneOutlineEntries: bootstrap.outlines.chapterOutlines || [],
     workspaceBootstrapIssues: bootstrap.issues,
     sourceCards: bootstrap.sources.sources, canonicalEvents: bootstrap.events.events,

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
 const root = await realpath(await mkdtemp(join(tmpdir(), 'lanjian-outline-entry-')))
-const output = resolve(process.argv[2] || 'artifacts/outline-entry-recovery')
+const output = resolve(process.argv[2] || '../.trellis/tasks/10-15-v3-outline-entry-recovery/research/native')
 await mkdir(output, { recursive: true })
 const story = '林舟拿着旧信来到档案室，想找到落款人。管理员让他核对登记簿，他发现信件落款与登记不符，决定去找当年的管理员。'
 const requests = []
@@ -72,7 +72,8 @@ try {
     await api.modelConnections.saveBook({ token: edit.token, patch: { routingMode: 'shared', globalReferences: [{ id: 'smoke', globalConnectionId: connection.id }], globalRevisions: [{ id: connection.id, revision: connection.revision }], shared: { connectionId: 'smoke', model: 'outline-synthetic', temperature: .6, topP: 1, maxTokens: 8192 } } })
     const profile = await api.workspace.getBookProfile()
     await api.workspace.saveBookProfile({ ...profile, plannedVolumes: 1, chaptersPerVolume: 18, targetWordsPerChapter: 2000 })
-    await api.workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '林舟核对旧信，发现不同后寻找管理员，误会解除。', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.workspace.saveFoundation({ creationPath: 'materials', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.research.createSource({ title: '大纲入口作者资料', sourceType: 'manual', excerpt: '林舟核对旧信，发现不同后寻找管理员，误会解除。', userNotes: '' })
   }, { root, baseUrl: `http://127.0.0.1:${server.address().port}/v1` })
   await openBook()
   await page.getByTestId('total-outline-start-guide').waitFor()

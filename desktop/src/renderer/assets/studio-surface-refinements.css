@@ -1,0 +1,303 @@
+/* Opt-in fixes verified in the current studio; classic surfaces keep their layout. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-workbench>.chronicle-auxiliary-heading {
+  display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;flex:0 0 auto;
+  gap:10px 20px;min-height:0;margin:0;padding:18px 24px!important;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading>div:first-child {
+  display:block;flex:1 1 240px;min-width:0;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading h2 { margin:0;font-size:24px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .chronicle-auxiliary-heading p { margin:6px 0 0;font:13px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-shell { padding:18px 24px; }
+
+/* Only the results scroll: search and close stay reachable at large zoom. */
+:root[data-ui-style=spatial] dialog.quick-chapter-open[open] {
+  display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;
+  height:min(580px,calc(100dvh - 32px));max-height:calc(100dvh - 32px);
+  padding:20px;border-left:5px solid var(--studio-mint);font-family:var(--sans);
+}
+:root[data-ui-style=spatial] .quick-chapter-open>:not(.quick-chapter-results) { flex:none; }
+:root[data-ui-style=spatial] .quick-chapter-open header { gap:12px;margin-bottom:12px; }
+:root[data-ui-style=spatial] .quick-chapter-open h2 { font:800 24px/1.4 'Lanjian Studio Serif',var(--serif); }
+:root[data-ui-style=spatial] dialog.quick-chapter-open[open] header button { width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;flex:none; }
+:root[data-ui-style=spatial] .app-frame dialog.quick-chapter-open[open] input { border-radius:10px;min-height:40px; }
+:root[data-ui-style=spatial] .quick-chapter-hint { margin:10px 0; }
+:root[data-ui-style=spatial] .quick-chapter-results { flex:1;min-height:0;max-block-size:none;overscroll-behavior:contain; }
+:root[data-ui-style=spatial] dialog.quick-chapter-open[open] .quick-chapter-results button { border-radius:8px;margin-bottom:2px;min-block-size:44px;font:14px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .quick-chapter-results button[aria-selected=true] { background:var(--jade-wash);color:var(--ink);box-shadow:inset 3px 0 var(--jade); }
+:root[data-ui-style=spatial] .quick-chapter-results button[aria-selected=true] small { color:var(--muted); }
+@media(max-height:480px) {
+  :root[data-ui-style=spatial] dialog.quick-chapter-open[open] { padding:12px 16px; }
+  :root[data-ui-style=spatial] .quick-chapter-open header { margin-bottom:8px; }
+  :root[data-ui-style=spatial] .quick-chapter-open header small { display:none; }
+  :root[data-ui-style=spatial] .quick-chapter-open h2 { font-size:20px;margin:0; }
+  :root[data-ui-style=spatial] .quick-chapter-hint { margin:6px 0; }
+}
+:root[data-ui-style=spatial] .book-task-popover { border:1px solid var(--line);border-left:4px solid var(--studio-mint);border-radius:12px;background:var(--surface-raised);box-shadow:0 5px 0 var(--studio-mint),0 12px 32px #203f3420; }
+:root[data-ui-style=spatial] .book-task-popover>header { border-bottom:1px solid var(--line);padding-bottom:10px; }
+:root[data-ui-style=spatial] .book-task-popover>header button { width:30px;height:30px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink); }
+
+/* Window chrome owns the functional title. Keep document names and header actions. */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.floating-navigation>.navigation-group-heading { padding:10px 18px 2px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.floating-navigation>.navigation-group-heading>p { margin:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .archive-page-heading-copy>:is(.eyebrow,h2),
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .model-workflow-heading>.model-heading-title,
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .chronicle-auxiliary-heading>div>h2,
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .review-paper-heading>div>div,
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .planning-start-guide>header>h2 { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .archive-page-heading {
+  min-height:0;gap:10px 16px;padding:0 0 12px;margin:0 0 16px;align-items:center;
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .archive-page-heading-copy { border:0;padding:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .archive-page-description { margin:0;font:13px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .model-workflow-heading { min-height:0;padding-block:12px;margin-bottom:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .chronicle-auxiliary-heading { padding-block:12px!important; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .chronicle-auxiliary-heading>div>p { margin:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench[data-floating-window=main] .planning-start-guide>header>p { flex-basis:auto;margin:0; }
+
+/* Use the editor's actual height: zoom and manual resize need the same layout. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor { container:manuscript-window / size; }
+@container manuscript-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head { padding:4px 0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar { min-height:38px;padding:2px 4px;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .writing-tool-group { padding:0;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar button { height:32px;min-height:32px;padding-block:2px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar .tool-label { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;padding:6px 12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row .manuscript-chapter-label { padding:0;border:0;font-size:14px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input { height:32px;padding:0;font-size:20px;line-height:1.4; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot { display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"status actions" "metrics actions";gap:2px 8px;min-height:42px;padding:4px 0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot>.workspace-storage-status { grid-area:status;min-width:0;margin:0;font-size:11px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-metrics { grid-area:metrics;display:flex;gap:4px;flex-wrap:wrap;white-space:normal;font-size:10px;line-height:1.4; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-actions { grid-area:actions;flex-wrap:nowrap;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot .save-action { height:32px;min-height:32px;padding:4px 8px;font-size:12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .archive-history-action span { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor .writing-layout-popover { max-block-size:calc(100cqh - 90px);overscroll-behavior:contain; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head:has(.manuscript-find) .writing-toolbar,
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor:has(.manuscript-find) .manuscript-title-row { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find { grid-template-columns:minmax(0,1fr) auto auto auto;padding:4px 0;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find label { grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find :is(input,button) { height:30px;min-height:30px;padding:2px 4px;font-size:12px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find .find-close { grid-column:4;grid-row:2; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-find label:nth-of-type(2) { grid-column:1; }
+}
+
+@container manuscript-window (max-height:280px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-head { padding:0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar { min-height:32px;padding-block:0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-toolbar button { height:28px;min-height:28px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row { padding:2px 12px;margin:0; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-title-row input { height:28px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .editor-foot { min-height:36px;padding-block:2px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript .cm-content { padding-top:6px;background-position:center 6px; }
+}
+
+:root[data-ui-style=spatial] .studio.windowed-workspace>.floating-navigation { container:navigation-window / size; }
+@container navigation-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .navigation-back { margin:4px 10px;padding:6px 10px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-view-nav { margin:4px 10px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-view-nav>button { min-height:30px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .chapter-explorer-tools { padding:6px 10px; }
+}
+
+@container manuscript-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-layout-popover { scroll-padding-top:42px; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-layout-popover>header { position:sticky;top:0;z-index:2;min-block-size:36px;padding-block:4px;background:var(--surface); }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .writing-layout-popover>header>div>span { display:none; }
+}
+
+/* A category starts at the top of its own page, not after a section divider. */
+:root[data-ui-style=spatial] .library-settings-content>section>:first-child {
+  margin-block-start:0;padding-block-start:0;border-block-start:0;
+}
+@media(max-width:960px) {
+  :root[data-ui-style=spatial] dialog.library-preferences-dialog { inset-inline:12px; }
+}
+@media(max-height:540px) {
+  :root[data-ui-style=spatial] dialog.library-preferences-dialog { inset-block-end:12px;block-size:calc(100dvb - var(--archive-topbar-size,3.125rem) - 12px); }
+  :root[data-ui-style=spatial] dialog.library-preferences-dialog>header { min-block-size:44px;padding-inline:16px; }
+  :root[data-ui-style=spatial] dialog.library-preferences-dialog>header h2 { font-size:20px; }
+  :root[data-ui-style=spatial] .library-preferences-dialog .library-settings-content { padding:12px 16px;scroll-padding-block:12px; }
+  :root[data-ui-style=spatial] .library-settings-layout>nav { padding:4px 8px;gap:2px; }
+  :root[data-ui-style=spatial] .library-settings-layout>nav>button { min-height:32px;padding:6px 8px; }
+  :root[data-ui-style=spatial] .library-settings-content .motion-preview-cards { gap:12px; }
+  :root[data-ui-style=spatial] .library-settings-content .motion-preview-card { gap:6px;padding-bottom:10px; }
+  :root[data-ui-style=spatial] .library-settings-content .motion-preview-card>:is(strong,span:last-child) { margin-inline:12px; }
+  :root[data-ui-style=spatial] .library-settings-content .motion-thumbnail { height:72px; }
+  :root[data-ui-style=spatial] .library-settings-content .boot-thumbnail { gap:2px; }
+  :root[data-ui-style=spatial] .library-settings-content .boot-thumbnail>b { font-size:24px; }
+  :root[data-ui-style=spatial] .library-settings-content .dolly-thumbnail img { width:68px;height:68px; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-empty { min-height:0;padding:14px;gap:8px; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-empty>:is(h4,p) { margin:0; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-empty>h4 { font-size:20px; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-empty>.archive-kicker { display:none; }
+}
+/* Keep the greeting visible when the assistant is resized; artwork is secondary. */
+@container assistant-window (max-height:400px) {
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .field-assistant-intro { display:grid;grid-template-columns:48px minmax(0,1fr);gap:4px 10px;padding:8px 12px;text-align:left; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .studio-assistant-still-life { grid-column:1;grid-row:1/3;width:48px;height:58px;margin:0;object-fit:contain; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .field-assistant-intro>span { display:none; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .field-assistant-intro>h3 { grid-column:2;margin:0;font-size:18px;text-align:left; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .field-assistant-intro>p { grid-column:2;margin:0;font-size:12px;line-height:1.6; }
+  :root[data-ui-style=spatial] .studio.windowed-workspace .global-assistant-host.assistant-workspace .field-assistant-intro>.assistant-starters { grid-column:1/-1; }
+}
+
+@media(max-height:540px) {
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .model-section-header { margin:0 0 10px;padding:0;gap:8px; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-workspace { gap:12px; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-index-heading { padding:8px 0; }
+  :root[data-ui-style=spatial] .library-settings-content .global-model-settings .connection-index :is(.archive-kicker,.empty-copy) { display:none; }
+}
+
+/* Native popover stays in the top layer; only its form body scrolls. */
+:root[data-ui-style=spatial] .map-generation-settings {
+  overflow:hidden;border:1px solid var(--line);border-top:4px solid var(--studio-mint);
+  border-radius:12px;background:var(--surface);color:var(--ink);
+  box-shadow:0 5px 0 color-mix(in srgb,var(--studio-mint) 75%,transparent),0 16px 40px #173f3926;
+}
+:root[data-ui-style=spatial] .map-generation-settings:popover-open { display:flex;flex-direction:column; }
+:root[data-ui-style=spatial] .map-generation-settings>header { flex:none;padding:10px 16px;gap:12px;background:var(--surface-raised); }
+:root[data-ui-style=spatial] .map-generation-settings>header small { display:none; }
+:root[data-ui-style=spatial] .map-generation-settings h3 { margin:0;font-size:20px; }
+:root[data-ui-style=spatial] .map-generation-settings>header button { flex:none;width:32px;height:32px;border-radius:50%;color:var(--ink); }
+:root[data-ui-style=spatial] .map-generation-settings .map-generator { min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:14px 16px;gap:12px; }
+:root[data-ui-style=spatial] .map-generation-settings .generator-intro { display:none; }
+:root[data-ui-style=spatial] .map-generation-settings :is(input,select) { min-width:0;border-radius:8px;background:var(--surface-raised);color:var(--ink); }
+:root[data-ui-style=spatial] .map-generation-settings button:focus-visible { outline:2px solid var(--jade);outline-offset:-3px; }
+:root[data-ui-style=spatial] .map-generation-settings .generate-map-action { border-radius:10px;background:var(--studio-coral);color:var(--ink);border-color:transparent; }
+@media(max-height:540px) {
+  :root[data-ui-style=spatial] .map-generation-settings { inset-block:12px auto;max-height:calc(100dvh - 24px); }
+}
+
+/* Author review: calm document typography and consistent paper actions. */
+:root[data-ui-style=spatial] .studio.floating-studio .outline-writing-toolbar { min-height:44px;padding:6px 12px!important;gap:8px; }
+:root[data-ui-style=spatial] .studio.floating-studio .outline-document-state span { font:12px/1.5 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-title-row { display:flex;align-items:center;gap:12px;padding:12px 20px; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-title-row input { min-width:0;height:32px;padding:0;font:600 22px/1.4 var(--serif); }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor[data-document-kind=total] .manuscript-chapter-label { display:none; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-chapter-label { border:0;padding:0;font:12px/1.5 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-head { padding:0; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor .writing-toolbar { min-height:40px;padding:4px 12px; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor .writing-toolbar button { min-height:30px;height:30px;padding-block:4px;font-size:13px; }
+:root[data-ui-style=spatial] .studio.floating-studio .editor-foot { box-sizing:border-box;padding:8px 16px;gap:8px 14px; }
+:root[data-ui-style=spatial] .studio.floating-studio .editor-foot :is(.workspace-storage-status,.manuscript-metrics) { font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-metrics { flex-wrap:wrap;gap:8px; }
+:root[data-ui-style=spatial] .studio.floating-studio .manuscript-metrics>i { width:3px;height:3px;border:0;border-radius:50%;background:var(--muted); }
+:root[data-ui-style=spatial] .studio.floating-studio .editor-foot .manuscript-actions { gap:8px; }
+:root[data-ui-style=spatial] .studio.floating-studio .editor-foot :is(.save-action,.history-action) { display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;min-height:34px;padding:6px 12px;border:1px solid var(--line);border-radius:18px;background:var(--surface-raised);font:500 13px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio button:is(.control-button.primary,.save-action,.ink-action,.generate-map-action) { background:var(--studio-action);color:var(--studio-action-ink);border:1px solid var(--studio-action);border-radius:18px; }
+:root[data-ui-style=spatial] .studio.floating-studio .workbench .editor-foot button.save-action { background:var(--studio-action);color:var(--studio-action-ink);border-color:var(--studio-action); }
+:root[data-ui-style=spatial] .studio.floating-studio button:is(.control-button.primary,.save-action,.ink-action,.generate-map-action):enabled:hover { background:var(--studio-action-hover);color:var(--studio-action-ink); }
+:root[data-ui-style=spatial] .studio.floating-studio .preparation-return { display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:18px;padding:6px 12px;background:var(--surface-raised);font:13px/1.5 var(--sans); }
+/* The return and filter controls share one row inside the same floating panel. */
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:has(.planning-sidebar)>.navigation-back { position:absolute;top:56px;left:12px;margin:0;padding:6px 8px;min-height:34px;max-width:92px;border-radius:18px;font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .planning-search { min-height:34px;box-sizing:border-box;margin:8px 12px 12px 110px;padding:4px 8px;gap:4px; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-search input { background:transparent; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-row { display:flex;align-items:center;min-width:0; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-row>.planning-document { flex:1;min-width:0;padding-right:4px; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-rename { flex:none;display:grid;place-items:center;width:28px;height:28px;margin-right:4px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted); }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-edit { display:flex;align-items:center;width:100%;min-width:0;padding:4px 8px;gap:4px; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-edit .outline-volume-name { display:flex;flex-wrap:wrap;flex:1;min-width:0;gap:4px; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-edit input { width:100%;min-width:0;padding:6px 8px;border:1px solid var(--jade);border-radius:8px;background:var(--surface-raised);font:13px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-edit button { border:1px solid var(--line);border-radius:12px;background:var(--surface-raised);padding:4px 8px;font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-volume-edit input:focus-visible { outline:1px solid var(--jade);outline-offset:0; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-tools { display:flex;gap:8px;padding:10px 12px; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-tools>p,.studio.floating-studio .planning-tools>button>span:last-child { display:none; }
+:root[data-ui-style=spatial] .studio.floating-studio .planning-tools>button { flex:1;min-width:0;width:auto;margin:0;padding:6px 8px;min-height:32px;border-radius:16px;background:var(--surface-raised);justify-content:center;white-space:nowrap; }
+@media(max-height:480px) { :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:has(.planning-sidebar)>.navigation-back { top:48px; } }
+@container window-stage (max-height:480px) { :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation:has(.planning-sidebar)>.navigation-back { top:48px; } }
+@container navigation-window (max-width:280px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .navigation-back-group { display:none; }
+  :root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .planning-search { margin-left:76px; }
+}
+
+/* Keep saved document controls in view; the text owns scrolling. */
+@container paper-window (max-height:480px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-document-workspace:not(:has(.planning-start-guide)) { display:flex;overflow:hidden; }
+  :root[data-ui-style=spatial] .studio.floating-studio .planning-document-workspace:not(:has(.planning-start-guide))>.annotated-document-editor { flex:1;height:auto;min-height:0; }
+  :root[data-ui-style=spatial] .studio.floating-studio .outline-writing-toolbar { min-height:36px;padding:2px 8px!important; }
+  :root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions { gap:4px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .outline-toolbar-actions button { min-height:28px;padding:4px 6px;font-size:12px; }
+}
+@container manuscript-window (max-height:280px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-title-row { padding:2px 12px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor:not([data-document-kind=body]) .manuscript-title-row input { height:28px;font-size:20px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor .writing-toolbar { min-height:32px;padding:0 8px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor .writing-toolbar button { height:28px;min-height:28px;padding-block:2px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .editor-foot { gap:2px 8px;padding:4px 10px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .editor-foot :is(.workspace-storage-status,.manuscript-metrics) { font-size:11px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .editor-foot :is(.save-action,.history-action) { height:30px;min-height:30px;padding:4px 8px;font-size:12px; }
+}
+:root[data-ui-style=spatial] .studio.floating-studio dialog.planning-dialog footer button.primary:not(:disabled) { background:var(--studio-action);color:var(--studio-action-ink);border-color:var(--studio-action);border-radius:18px; }
+
+@container manuscript-window (max-height:280px) {
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor[data-document-kind=body] .editor-foot { padding:2px 8px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor[data-document-kind=body] .manuscript-metrics { gap:4px;font:10px/1.4 var(--sans); }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor[data-document-kind=body] .manuscript-actions { gap:4px; }
+  :root[data-ui-style=spatial] .studio.floating-studio .manuscript-editor[data-document-kind=body] .editor-foot :is(.save-action,.history-action) { padding-inline:6px; }
+}
+
+/* Shared control finish. Keep author document typography and native window geometry intact. */
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio :is(.workbench,.global-assistant-host) button:is(.control-button.primary,.archive-action.primary,.save-action,.ink-action,.generate-map-action) {
+  background:var(--studio-action);color:var(--studio-action-ink);border-color:var(--studio-action);
+  border-radius:18px;box-shadow:0 2px 5px color-mix(in srgb,var(--studio-action) 16%,transparent);
+}
+:root[data-ui-style=spatial] .app-frame .studio.floating-studio :is(.workbench,.global-assistant-host) button:is(.control-button.primary,.archive-action.primary,.save-action,.ink-action,.generate-map-action):enabled:hover {
+  background:var(--studio-action-hover);border-color:var(--studio-action-hover);color:var(--studio-action-ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.workbench,.global-assistant-host) button:is(.control-button,.archive-action,.save-action) {
+  font-family:'Lanjian Studio Sans',var(--sans);transition:background-color 160ms,border-color 160ms,box-shadow 160ms,translate 160ms;
+}
+:root[data-ui-style=spatial] .studio.floating-studio :is(.workbench,.global-assistant-host) button:is(.control-button,.archive-action,.save-action):enabled:active { translate:0 1px;box-shadow:none; }
+:root[data-ui-style=spatial] .studio.floating-studio :is(.workbench,.global-assistant-host) :is(button,input,select,textarea):focus-visible { outline:2px solid var(--jade);outline-offset:3px; }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation>.navigation-back {
+  border-radius:18px;padding:8px 12px;background:color-mix(in srgb,var(--surface-raised) 90%,transparent);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .navigation-utilities>button {
+  border-radius:18px;padding:6px 12px;background:var(--surface-raised);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .navigation-module-shortcuts>button {
+  border-radius:14px;padding:6px 8px;background:var(--surface-raised);color:var(--ink);
+}
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation :is(.chapter-explorer-tools button,.chapter-explorer-tools input) { border-radius:10px; }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .manuscript-view-nav { gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface); }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .manuscript-view-nav>button { border:0;border-radius:8px; }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .chapter-tree-row-shell { margin:2px 8px;border-radius:10px;overflow:hidden; }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .chapter-tree-row { border:0;border-radius:10px;font-family:'Lanjian Studio Sans',var(--sans); }
+:root[data-ui-style=spatial] .studio.floating-studio .floating-navigation .chapter-tree-row.selected { background:var(--jade-wash);box-shadow:inset 3px 0 var(--jade); }
+:root[data-ui-style=spatial] .studio.floating-studio .profile-grid>.profile-premise { background:color-mix(in srgb,var(--jade-wash) 38%,var(--surface-raised));border-color:var(--line); }
+:root[data-ui-style=spatial] .studio.floating-studio .profile-length-summary { background:color-mix(in srgb,var(--jade-wash) 45%,var(--surface-raised)); }
+:root[data-ui-style=spatial] .studio.floating-studio .profile-grid>:is(fieldset,.profile-premise) { border-radius:12px; }
+@media(prefers-reduced-motion:reduce) {
+  :root[data-ui-style=spatial] .studio.floating-studio :is(.workbench,.global-assistant-host) button:is(.control-button,.archive-action,.save-action) { transition:none;translate:none; }
+}
+
+/* 正文工具栏：AI 生成入口；连续生成的章数在弹窗里选择 */
+.writing-toolbar .manuscript-ai-actions { display:flex;align-items:center;gap:6px;min-width:0; }
+.writing-toolbar .manuscript-ai-actions .ai-action-label { white-space:nowrap; }
+
+/* 书稿窗口：把编辑工具并入窗口标题行，正文因此多出一行可读空间。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench>.floating-window-chrome>.floating-window-tools { display:flex;align-items:center;flex:1 1 auto;min-width:0;gap:2px;overflow:hidden; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench>.floating-window-chrome>.floating-window-tools:empty { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace>.workbench>.floating-window-chrome:has(>.floating-window-tools:not(:empty))>.floating-window-title { flex:0 0 auto;max-width:38%; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar { display:flex;flex:1 1 auto;min-height:0;padding:0;gap:2px;flex-wrap:nowrap;border:0;background:transparent; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar .writing-tool-group { padding:0;margin:0;gap:2px;flex-wrap:nowrap;justify-content:flex-start; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar button { display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;min-height:28px;padding:2px 6px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:500 12px/1.4 var(--sans);white-space:nowrap; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar button:hover:not(:disabled) { background:var(--jade-wash);color:var(--ink); }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar button.active { background:var(--jade-wash);box-shadow:inset 0 -2px var(--jade); }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar button:disabled { opacity:.38; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar .editor-icon-tool { width:28px;min-width:28px;padding:0;display:inline-grid;place-items:center; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar .writing-toolbar-actions { display:flex;align-items:center;flex-wrap:nowrap;gap:4px;margin-inline-start:auto;padding-inline-start:8px;border-inline-start:1px solid var(--line);min-width:0; }
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar :is(.manuscript-ai-actions,.outline-toolbar-actions) button { min-height:28px;height:28px;padding:2px 8px;border:1px solid var(--line);border-radius:14px;box-shadow:none;font:500 12px/1.4 var(--sans); }
+/* 卷纲的 AI 按钮属于工具栏最右侧的那一组：容器自带头部分隔线，按钮不再换行到第二行。 */
+:root[data-ui-style=spatial] .floating-window-tools .writing-toolbar .writing-toolbar-actions > .outline-toolbar-actions { display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0; }
+:root[data-ui-style=spatial] .writing-toolbar .writing-toolbar-actions > .outline-toolbar-actions > .ai-function-button { white-space:nowrap; }
+/* 工具栏搬走后，正文头部不再留空行。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor.tools-in-window-chrome>.manuscript-head { padding:0;border:0;min-height:0; }
+/* 章节标题与“第 N 章”同号，标题行保持紧凑。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor[data-document-kind=body] .manuscript-title-row input { font-size:17px;height:28px; }
+/* 标题行与工具栏合并后保持紧凑，把高度让给正文。 */
+:root[data-ui-style=spatial] .studio.windowed-workspace .manuscript-editor[data-document-kind=body] .manuscript-title-row { align-items:center;padding-block:10px 8px; }
+@media (max-width:1180px) {
+  :root[data-ui-style=spatial] .floating-window-tools .writing-toolbar .tool-label { display:none; }
+}

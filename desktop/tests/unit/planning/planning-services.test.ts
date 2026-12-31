@@ -4,14 +4,13 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import type { BookProfile, FoundationData, OutlinePlanningStatus, PlanningPackageProposal } from '../../../src/contracts/index'
+import type { AiTask, BookProfile, FoundationData, OutlinePlanningStatus, PlanningChapterDetailVolumeProposal, PlanningPackageProposal } from '../../../src/contracts/index'
 import { decodePlanningChapterDetailAdoptionArgs, decodePlanningChapterDetailAdoptionPreviewArgs, decodePlanningCharacterSeedAdoptionArgs, decodePlanningCheatSystemAdoptionArgs, decodePlanningPackageArgs, decodePlanningPowerSystemAdoptionArgs, decodePlanningProposalIdArgs, decodePlanningTotalAdoptionArgs, decodePlanningVolumeOutlineAdoptionArgs, decodePlanningVolumeOutlinePreviewArgs, decodePlanningVolumeStructureArgs, decodePlanningWorldSeedAdoptionArgs } from '../../../src/contracts/ipc'
-import { PlanningDraftService, parsePlanningBlueprint, parsePlanningTotalOutline, parsePlanningVolumes, parseOutlineExpansion } from '../../../src/main/modules/planning/application/planning-draft-service'
+import { PlanningDraftService, parsePlanningBlueprint, parsePlanningTotalOutline, parsePlanningVolumes, parsePlanningVolumeTitles, parsePlanningVolumePlan, parseOutlineExpansion } from '../../../src/main/modules/planning/application/planning-draft-service'
 import { PlanningJobService } from '../../../src/main/modules/planning/application/planning-job-service'
-import { PlanningPackageService, renderPlanningChapterSkeletonVolume, renderPlanningTotalOutline, renderPlanningVolumeOutline, renderPlanningVolumeStructure } from '../../../src/main/modules/planning/application/planning-package-service'
-import { ChapterSkeletonService, parseChapterSkeletonVolume } from '../../../src/main/modules/planning/application/chapter-skeleton-service'
-import { ChapterSkeletonJobService } from '../../../src/main/modules/planning/application/chapter-skeleton-job-service'
-import { ChapterDetailService, parseChapterDetailBatch, renderPlanningChapterDetail } from '../../../src/main/modules/planning/application/chapter-detail-service'
+import { PlanningPackageService, renderPlanningTotalOutline, renderPlanningVolumeOutline, renderPlanningVolumeStructure } from '../../../src/main/modules/planning/application/planning-package-service'
+import { ChapterDetailService, chapterDetailBatchSize, parseChapterDetailBatch, renderPlanningChapterDetail } from '../../../src/main/modules/planning/application/chapter-detail-service'
+import { chapterDetailFingerprint } from '../../../src/main/modules/planning/domain/planning-chapter-detail'
 import { CharacterStateService } from '../../../src/main/modules/characters/application/character-state-service'
 import { WorkspaceService } from '../../../src/main/modules/library/application/workspace-service'
 
@@ -31,12 +30,11 @@ const profile: BookProfile = {
   reviewStrictness: 'balanced',
   autosaveEnabled: true,
   autosaveDelayMs: 1_500,
-  autosaveMergeWindowMs: 30_000
+  autosaveMergeWindowMs: 300_000
 }
 
 const foundation: FoundationData = {
   creationPath: 'materials',
-  sourceNotes: '素材：救场演出让过气歌手重新被观众看见。',
   worldView: '',
   useRealms: false,
   useSystem: false
@@ -45,7 +43,7 @@ const foundation: FoundationData = {
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 test('expands exactly one hierarchy layer with generation and content review and preserves the parent snapshot', async () => {
-  for (const [kind, key, expected] of [['summary', 'total', 'volume'], ['volume', 'volume-1', 'chapter'], ['stage', 'stage-1', 'chapter']] as const) {
+  for (const [kind, key, expected] of [['summary', 'total', 'volume'], ['volume', 'volume-1', 'chapter']] as const) {
     let revision = hash('parent')
     let calls = 0
     const source = () => ({ projectFingerprint: hash('book'), key, kind, title: '父级标题', content: '父稿保留原有冲突。', revision })
@@ -62,24 +60,10 @@ test('expands exactly one hierarchy layer with generation and content review and
     const proposal = await service.expandNextLayer({ parentKey: key, expectedRevision: revision, count: 1, instruction: '保留吐槽' })
     assert.equal(calls, 1)
     assert.equal(proposal.childType, expected)
-    assert.equal(proposal.methodVersion, 'story-v2-direct-chapter')
     assert.equal(proposal.source.revision, hash('parent'))
     assert.equal(proposal.sourceStale, true)
     assert.equal(proposal.children[0].events[0].characters[0], '沈砚')
   }
-})
-
-test('old frozen expansion method still expands volume into stage', async () => {
-  const source = { projectFingerprint: hash('book'), key: 'volume-1', kind: 'volume' as const,
-    title: '第一卷', content: '主角找到旧信。', revision: hash('parent') }
-  const service = new PlanningDraftService({ complete: async (instruction) => ({ content: instruction.startsWith('复核下方')
-    ? '{"issues":[]}' : JSON.stringify({ children: [{ title: '寻找证人', content: '主角据旧信找到证人。',
-      events: [{ time: '次日', characters: ['主角'], location: '旧街', event: '找到证人。' }] }] }) }) },
-  { bookProfile: async () => profile, foundation: async () => foundation, planningOutline: async () => source })
-  const result = await service.expandNextLayer({ parentKey: source.key, expectedRevision: source.revision, count: 1, instruction: '' },
-    undefined, undefined, 'story-v1')
-  assert.equal(result.childType, 'stage')
-  assert.equal(result.methodVersion, 'story-v1')
 })
 
 test('rejects invalid expansion counts, stale parents, cross-project results and cancelled calls', async () => {
@@ -137,22 +121,25 @@ const volumesJson = JSON.stringify({ volumes: [
   { order: 2, title: '自己的歌', goal: '完成原创专辑', summary: '创作、发行与行业规则正面冲突。', ending: '作品被听见，但主角选择建立新的合作方式。', storyContent: '主角辞去旧合约，邀请同样受限制的乐手录制专辑。平台拒绝推荐，他们用现场演出寻找听众；专辑收益使团队能够共同制作下一张作品。' }
 ] })
 
+const titlesJson = JSON.stringify({ volumes: parsePlanningVolumes(volumesJson, 2).map(({ storyContent: _story, ...volume }) => volume) })
 test('parses strict planning candidates and rejects incomplete output', () => {
   assert.equal(parsePlanningBlueprint(`\`\`\`json\n${blueprintJson}\n\`\`\``).characters[0].name, '沈砚')
   assert.equal(parsePlanningTotalOutline(totalOutlineJson).title, '从救场到新秩序')
   assert.equal(parsePlanningVolumes(volumesJson, 2)[1].order, 2)
+  assert.equal(parsePlanningVolumeTitles(titlesJson, 2)[0].storyContent, undefined)
+  assert.throws(() => parsePlanningVolumeTitles(volumesJson, 2), /不接受卷纲正文/)
+  assert.throws(() => parsePlanningVolumePlan(JSON.stringify({ volumes: [{ order: 1, title: '卷名', summary: '方向', goal: '内部目标' }] }), 1), /任务范围外字段/)
+  assert.deepEqual(parsePlanningVolumePlan(JSON.stringify({ volumes: [{ order: 1, title: '卷名', summary: '方向' }] }), 1), [{ order: 1, title: '卷名', summary: '方向' }])
   assert.throws(() => parsePlanningBlueprint('{"premise":"只有命题"}'), /缺少核心命题/)
+  assert.throws(() => parsePlanningVolumeTitles(JSON.stringify({ volumes: [{ order: 1, title: '卷名', goal: '目标', summary: '详细情节'.repeat(100), ending: '落点' }] }), 1), /只接受简短目标/)
+  assert.throws(() => parsePlanningVolumeTitles(JSON.stringify({ volumes: Array.from({ length: 101 }, (_, index) => ({ order: index + 1, title: '卷名', goal: '目标', summary: '方向', ending: '落点' })) }), 100), /实际返回 101 卷/)
   assert.throws(() => parsePlanningVolumes(volumesJson, 3), /应有 3 卷/)
   assert.throws(() => parsePlanningTotalOutline('not-json'), /不是有效 JSON/)
-  assert.throws(() => parsePlanningBlueprint(''), /没有返回内容/)
-  assert.throws(() => parsePlanningBlueprint('{"premise":"未闭合"'), /对象未闭合/)
-  assert.throws(() => parsePlanningBlueprint('[{"premise":"非对象"}]'), /最外层是数组/)
-  assert.throws(() => parsePlanningBlueprint('{"premise": bad}'), /JSON 语法/)
 })
 
 test('uses the per-book repair count for malformed planning JSON', async () => {
   const prompts: string[] = []
-  const responses = ['not-json', blueprintJson, totalOutlineJson, volumesJson]
+  const responses = ['not-json', totalOutlineJson]
   const service = new PlanningDraftService({
     complete: async (instruction) => { if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' };
       prompts.push(instruction)
@@ -168,120 +155,97 @@ test('uses the per-book repair count for malformed planning JSON', async () => {
     })
   })
   const proposal = await service.generate('book-a')
-  assert.equal(proposal.volumes.length, 2)
-  assert.equal(prompts.length, 4)
+  assert.equal(proposal.volumes.length, 0)
+  assert.equal(prompts.length, 2)
   assert.match(prompts[1]!, /修复下面这份结构化结果/)
   assert.match(prompts[1]!, /not-json/)
 })
 
-test('generates a complete full-book chapter skeleton only after every volume is confirmed', async () => {
-  const candidate = adoptedProposalFixture('book-a')
-  const calls: string[] = []
-  let storedChapterCount = 0
-  const responses = [1, 2].map((volume) => JSON.stringify({ chapters: [1, 2].map((volumeChapter) => ({
-    volumeChapter,
-    title: `第${volume}卷第${volumeChapter}章`,
-    coreEvent: `第${volume}卷事件${volumeChapter}`,
-    characters: ['沈砚'],
-    location: volumeChapter === 1 ? '后台' : '舞台',
-    result: `形成第${volume}卷结果${volumeChapter}`
-  })) }))
-  const status = confirmedPlanningStatus(candidate)
-  const service = new ChapterSkeletonService({
-    complete: async (instruction, _draft, _context, task) => { if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' };
-      assert.equal(task, 'chapterOutline')
-      calls.push(instruction)
-      return { content: responses[calls.length - 1]! }
+test('does not block detailed chapter generation on an unconfirmed sibling volume', async () => {
+  const proposal = adoptedProposalFixture('book-a')
+  const status = confirmedPlanningStatus(proposal)
+  status.volumes[1]!.approval.status = 'ready'
+  let dispatches = 0
+  const service = new ChapterDetailService({
+    complete: async () => { dispatches++; return { content: '{}' } }
+  }, {
+    get: async () => structuredClone(proposal),
+    storeChapterDetail: async () => { assert.fail('blocked generation must not persist a candidate') }
+  }, { status: async () => structuredClone(status) }, { bookProfile: async () => profile })
+
+  await assert.rejects(service.generate(proposal.id, 1), /本批应返回 6 章详细章纲/)
+  assert.equal(dispatches, 2)
+})
+
+test('generates one volume of detailed chapter outlines from the confirmed volume outline without any full-book skeleton', async () => {
+  const proposal = adoptedProposalFixture('book-a')
+  const outlineProfile: BookProfile = { ...profile, plannedVolumes: 2, chaptersPerVolume: 23, targetWordsPerChapter: 3000 }
+  const calls: string[] = [], contexts: string[] = []
+  let stored: PlanningChapterDetailVolumeProposal | undefined
+  const service = new ChapterDetailService({
+    complete: async (instruction, _draft, context) => {
+      if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
+      calls.push(instruction); contexts.push(context ?? '')
+      const ids = instruction.match(/本批章节编号：([\d,]+)/)![1]!.split(',').map(Number)
+      return { content: JSON.stringify({ chapters: ids.map((chapter) => ({
+        chapter, volumeChapter: chapter, title: `第${chapter}章`,
+        storyContent: `第${chapter}章正文：人物承接上一章结果，完成动作${chapter}-1，回应使局面改变，留下第${chapter}章的结果。`,
+        entryState: `进入${chapter}`, beats: [`动作${chapter}-1`, `动作${chapter}-2`], exitState: `退出${chapter}`,
+        plannedEvents: [{ time: `第${chapter}日`, characters: ['沈砚'], location: '后台', event: `完成动作${chapter}-1`, phase: 'planned' }],
+        allowedFacts: ['可扩写场面细节'], forbiddenEvents: [`不得提前发生第${chapter + 1}章事件`], foreshadowActions: []
+      })) }) }
     }
   }, {
-    get: async () => structuredClone(candidate),
-    storeChapterSkeleton: async (_proposalId, skeleton) => {
-      storedChapterCount = skeleton.chapters.length
-      return { ...structuredClone(candidate), chapterSkeleton: structuredClone(skeleton) }
-    }
-  }, { status: async () => structuredClone(status) }, {
-    bookProfile: async () => ({ ...profile, chaptersPerVolume: 2 }),
-    effectivePrompt: async () => '每章只推进一个可验证事件。'
-  }, () => new Date('2026-08-27T10:00:00.000Z'))
-
-  const progress: Array<[number, number]> = []
-  const result = await service.generate(candidate.id, undefined, (completed, total) => progress.push([completed, total]))
-  assert.equal(calls.length, 2)
-  assert.match(calls[0]!, /全书章序从 1 开始/)
-  assert.match(calls[1]!, /全书章序从 3 开始/)
-  assert.deepEqual(result.chapterSkeleton?.chapters.map((item) => [item.chapter, item.volume, item.volumeChapter]), [[1, 1, 1], [2, 1, 2], [3, 2, 1], [4, 2, 2]])
-  assert.equal(result.chapterSkeleton?.targetWordsPerChapter, 3200)
-  assert.equal(storedChapterCount, 4)
-  assert.deepEqual(progress, [[0, 2], [1, 2], [1, 2], [2, 2]])
-
-  const blockedStatus = structuredClone(status)
-  blockedStatus.volumes[1]!.approval.status = 'ready'
-  let blockedCalls = 0
-  const blocked = new ChapterSkeletonService({ complete: async () => { blockedCalls += 1; return { content: responses[0]! } } }, {
-    get: async () => structuredClone(candidate), storeChapterSkeleton: async () => { throw new Error('must not store') }
-  }, { status: async () => blockedStatus }, { bookProfile: async () => ({ ...profile, chaptersPerVolume: 2 }) })
-  await assert.rejects(blocked.generate(candidate.id), (error: { code?: string; message?: string }) => error.code === 'CONFLICT' && /第 2 卷/.test(error.message || ''))
-  assert.equal(blockedCalls, 0)
-})
-
-test('rejects incomplete skeleton JSON and cancellation never exposes a partial proposal', async () => {
-  assert.equal(parseChapterSkeletonVolume(JSON.stringify({ chapters: [{ volumeChapter: 1, title: '开场', coreEvent: '救场', characters: ['沈砚'], location: '后台', result: '获得上台机会' }] }), 1, 1, 1)[0]?.chapter, 1)
-  assert.throws(() => parseChapterSkeletonVolume('{"chapters":[]}', 1, 1, 1), /应有 1 章/)
-  assert.throws(() => parseChapterSkeletonVolume('{"chapters":[{"volumeChapter":1,"title":"只有标题"}]}', 1, 1, 1), /缺少连续卷内章序/)
-
-  let receivedSignal: AbortSignal | undefined
-  const jobs = new ChapterSkeletonJobService({
-    generate: async (_proposalId, signal) => {
-      receivedSignal = signal
-      return await new Promise<PlanningPackageProposal>(() => undefined)
-    }
-  }, async () => 'book-a', () => new Date('2026-08-27T10:00:00.000Z'), () => '11111111-2222-4333-8444-555555555555')
-  const started = await jobs.start('proposal')
-  await new Promise((resolve) => setImmediate(resolve))
-  const cancelled = jobs.cancel(started.id)
-  assert.equal(receivedSignal?.aborted, true)
-  assert.equal(cancelled.status, 'cancelled')
-  assert.equal(cancelled.proposal, undefined)
-})
-
-test('generates one volume of detailed chapter outlines atomically and keeps future events forbidden', async () => {
-  const proposal = adoptedProposalFixture('book-a')
-  proposal.chapterSkeleton = {
-    generatedAt: '2026-08-27T10:00:00.000Z', targetWordsPerChapter: 3200,
-    basedOn: { totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)), volumePlanFingerprint: hash(JSON.stringify(proposal.volumes.map(({ order, title, goal, summary, ending }) => ({ order, title, goal, summary, ending })))) },
-    chapters: [1, 2].map((chapter) => ({ chapter, volume: 1, volumeChapter: chapter, title: `第${chapter}章`, coreEvent: `事件${chapter}`, characters: ['沈砚'], location: '舞台', result: `结果${chapter}` }))
-  }
-  const response = JSON.stringify({ chapters: proposal.chapterSkeleton.chapters.map((chapter) => ({
-    storyContent: `人物承接前章结果来到舞台，完成动作${chapter.chapter}-1，其他人的回应使他继续动作${chapter.chapter}-2，场面改变后留下退出${chapter.chapter}的结果。`, chapter: chapter.chapter, entryState: `进入${chapter.chapter}`, beats: [`动作${chapter.chapter}-1`, `动作${chapter.chapter}-2`], exitState: `退出${chapter.chapter}`,
-    allowedFacts: ['可扩写舞台细节'], forbiddenEvents: [`不得提前发生事件${chapter.chapter + 1}`], foreshadowActions: []
-  })) })
-  let stored = 0
-  const service = new ChapterDetailService({ complete: async (instruction) => { if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }; assert.match(instruction, /本批章节编号：1,2/); return { content: response } } }, {
     get: async () => structuredClone(proposal),
-    storeChapterDetail: async (_proposalId, detail) => { stored += 1; return { ...structuredClone(proposal), chapterDetails: [detail] } }
-  }, { status: async () => confirmedPlanningStatus(proposal) }, { effectivePrompt: async () => '每个节拍都服从骨架。' }, () => new Date('2026-08-27T11:00:00.000Z'))
-  const result = await service.generate(proposal.id, 1)
-  assert.equal(stored, 1)
-  assert.equal(result.chapterDetails?.[0]?.chapters.length, 2)
+    storeChapterDetail: async (_proposalId, detail) => { stored = detail; return { ...structuredClone(proposal), chapterDetails: [detail] } }
+  }, { status: async () => confirmedPlanningStatus(proposal) }, { bookProfile: async () => outlineProfile, effectivePrompt: async () => '每个节拍都必须服从卷纲。' }, () => new Date('2026-08-27T11:00:00.000Z'))
+  const progress: Array<[number, number]> = []
+  const result = await service.generate(proposal.id, 1, undefined, (completed, total) => progress.push([completed, total]))
+  // 23 章按 chapterOutline 输出预算分 4 批（6/6/6/5），不是一卷一请求。
+  assert.equal(chapterDetailBatchSize(3000), 6)
+  // 型号声明了更大的输出上限时，同一目标字数的批量随之放大，但仍受 10 章上限约束。
+  assert.equal(chapterDetailBatchSize(3000, 16384), 10)
+  assert.equal(chapterDetailBatchSize(3000, 4096), 3)
+  assert.equal(calls.length, 4)
+  assert.match(calls[0]!, /本批章节编号：1,2,3,4,5,6。/)
+  assert.match(calls[1]!, /上一章具体故事与结果/)
+  assert.match(calls[1]!, /第6章正文/)
+  assert.match(calls[1]!, /本卷终点（只能作为边界，禁止提前发生）/)
+  assert.match(calls.at(-1)!, /本批章节编号：19,20,21,22,23。/)
+  for (const text of [...calls, ...contexts]) assert.doesNotMatch(text, /素材：救场演出/)
+  assert.deepEqual(progress, [[0, 4], [1, 4], [1, 4], [2, 4], [2, 4], [3, 4], [3, 4], [4, 4]])
+  const chapters = stored!.chapters
+  assert.equal(chapters.length, 23)
+  assert.deepEqual(chapters.map((item) => item.chapter), Array.from({ length: 23 }, (_, index) => index + 1))
+  assert.deepEqual(chapters.slice(-5).map((item) => item.volumeChapter), [19, 20, 21, 22, 23])
+  assert.equal(new Set(chapters.map((item) => item.title)).size, 23)
+  assert.equal(stored!.basedOn.bookProfileFingerprint?.length, 64)
+  assert.equal(result.chapterDetails?.[0]?.chapters.length, 23)
+  assert.equal(result.chapterDetails?.[0]?.basedOn.totalOutlineFingerprint, hash(renderPlanningTotalOutline(proposal)))
+  assert.equal(result.chapterDetails?.[0]?.basedOn.volumeOutlineFingerprint, hash(renderPlanningVolumeOutline(proposal.volumes[0]!)))
   assert.match(renderPlanningChapterDetail(result.chapterDetails![0]!.chapters[0]!), /完成动作1-1/)
   assert.doesNotMatch(renderPlanningChapterDetail(result.chapterDetails![0]!.chapters[0]!), /伏笔：无/)
-  assert.throws(() => parseChapterDetailBatch('{"chapters":[]}', proposal.chapterSkeleton!.chapters), /应返回 2 章/)
+  assert.throws(() => parseChapterDetailBatch('{"chapters":[]}', { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 2 }), /应返回 2 章/)
+  assert.throws(() => parseChapterDetailBatch(JSON.stringify({ chapters: [{ chapter: 7, title: '越界章', entryState: 'a', beats: ['b', 'c'], exitState: 'd', allowedFacts: ['e'], forbiddenEvents: ['f'], foreshadowActions: [] }] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 1 }), /应返回章序 1/)
+  const duplicate = { chapter: 1, title: '同一个章名', entryState: 'a', beats: ['b', 'c'], exitState: 'd', allowedFacts: ['e'], forbiddenEvents: ['f'], foreshadowActions: [] }
+  assert.throws(() => parseChapterDetailBatch(JSON.stringify({ chapters: [duplicate, { ...duplicate, chapter: 2 }] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 2 }), /章名与本批其他章重复/)
+  const plan = { title: '找到线索', time: '第二日', characters: ['沈砚'], location: '渡口', event: '沈砚找到遗失账本', result: '决定追查来源', phase: 'planned' as const }
+  const input = { ...duplicate, storyContent: '沈砚在渡口寻找账本。', plannedEvents: [plan] }
+  const [withPlan] = parseChapterDetailBatch(JSON.stringify({ chapters: [input] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 1 })
+  assert.deepEqual(withPlan?.plannedEvents, [plan])
+  assert.match(renderPlanningChapterDetail(withPlan!), /纪事计划[\s\S]*沈砚找到遗失账本/)
+  assert.notEqual(chapterDetailFingerprint(withPlan!), chapterDetailFingerprint({ ...withPlan!, plannedEvents: [{ ...plan, result: '账本被取走' }] }))
+  assert.throws(() => parseChapterDetailBatch(JSON.stringify({ chapters: [{ ...input, plannedEvents: {} }] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 1 }), /计划事件必须是/)
+  assert.throws(() => parseChapterDetailBatch(JSON.stringify({ chapters: [{ ...duplicate, storyContent: '章纲' }] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 1 }, true), /计划事件必须是/)
+  assert.throws(() => parseChapterDetailBatch(JSON.stringify({ chapters: [{ ...input, plannedEvents: [{ ...plan, phase: 'realized' }] }] }), { volume: 1, firstChapter: 1, firstVolumeChapter: 1, count: 1 }), /计划事件阶段/)
 })
 
 test('previews and adopts exactly one detailed chapter outline with stale-preview protection', async () => {
   const root = await mkdtemp(join(tmpdir(), 'planning-chapter-adoption-'))
   const proposal = adoptedProposalFixture('book-a')
-  proposal.chapterSkeleton = {
-    generatedAt: '2026-08-27T10:00:00.000Z', targetWordsPerChapter: 3200,
-    basedOn: { totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)), volumePlanFingerprint: hash(JSON.stringify(proposal.volumes.map(({ order, title, goal, summary, ending }) => ({ order, title, goal, summary, ending })))) },
-    chapters: [
-      { chapter: 1, volume: 1, volumeChapter: 1, title: '雨夜救场', coreEvent: '沈砚临时登台', characters: ['沈砚'], location: '后台', result: '观众第一次记住沈砚' },
-      { chapter: 2, volume: 2, volumeChapter: 1, title: '原创起笔', coreEvent: '沈砚写下第一首原创', characters: ['沈砚'], location: '录音室', result: '原创专辑正式启动' }
-    ]
-  }
   proposal.chapterDetails = [{
     volume: 1, generatedAt: '2026-08-27T11:00:00.000Z',
-    basedOn: { totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)), volumeOutlineFingerprint: hash(renderPlanningVolumeOutline(proposal.volumes[0]!)), skeletonFingerprint: hash(renderPlanningChapterSkeletonVolume(proposal, 1)) },
+    basedOn: { totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)), volumeOutlineFingerprint: hash(renderPlanningVolumeOutline(proposal.volumes[0]!)) },
     chapters: [{ chapter: 1, volume: 1, volumeChapter: 1, title: '雨夜救场', entryState: '沈砚仍在后台候场', beats: ['主唱失声', '沈砚登台完成救场'], exitState: '观众开始追问沈砚是谁', allowedFacts: ['后台细节'], forbiddenEvents: ['不得提前签约'], foreshadowActions: [] }]
   }]
   const path = join(root, '.webnovel', 'planning', 'automatic-planning-draft.json')
@@ -319,10 +283,115 @@ test('previews and adopts exactly one detailed chapter outline with stale-previe
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-test('generates blueprint, total outline and volume plan in stages without persistence methods', async () => {
+test('stores, previews and adopts a volume detailed outline that never depended on a skeleton', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'planning-chapter-detail-outline-only-'))
+  const proposal = adoptedProposalFixture('book-a')
+  const path = join(root, '.webnovel', 'planning', 'automatic-planning-draft.json')
+  await mkdir(join(root, '.webnovel', 'planning'), { recursive: true })
+  const [validatedProposal] = decodePlanningPackageArgs([proposal])
+  await writeFile(path, JSON.stringify({ version: 1, proposal: validatedProposal, updatedAt: '2026-08-27T11:00:00.000Z' }), 'utf8')
+  let formal = ''
+  const writes: Array<{ chapterId: number; content: string; volume?: number }> = []
+  const baseStatus = confirmedPlanningStatus(proposal)
+  const planning = {
+    status: async (chapterId?: number) => ({ ...structuredClone(baseStatus), ...(chapterId ? { chapter: { chapterId, hasContent: Boolean(formal), volume: 1, stale: false, reason: 'current' as const, review: { status: 'confirmed' as const, canConfirm: true, issues: [], metrics: { beatCount: 2, forbiddenCount: 1, formalEventCount: 0, boundaryCount: 2, foreshadowCount: 0 } } } } : {}) }),
+    updateOutline: async (volume: 'total' | number, content: string) => ({ success: true as const, volume, content }),
+    initializeVolumeStructure: async () => baseStatus,
+    updateChapterOutline: async (chapterId: number, content: string, volume?: number) => { writes.push({ chapterId, content, volume }); formal = content; return { chapterId, content } }
+  }
+  const documents = {
+    outline: async () => ({ content: '' }), chapterOutlines: async () => (formal ? [{ chapterId: 2, content: formal }] : []),
+    chapterOutline: async (chapterId: number) => ({ chapterId, content: formal })
+  }
+  const detail: PlanningChapterDetailVolumeProposal = {
+    volume: 1, generatedAt: '2026-08-27T11:00:00.000Z',
+    basedOn: { totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)), volumeOutlineFingerprint: hash(renderPlanningVolumeOutline(proposal.volumes[0]!)), bookProfileFingerprint: hash(JSON.stringify({ plannedVolumes: 2, chaptersPerVolume: 2, targetWordsPerChapter: 3200 })) },
+    chapters: [1, 2].map((chapter) => ({
+      chapter, volume: 1, volumeChapter: chapter, title: chapter === 1 ? '雨夜救场' : '第一次登台',
+      storyContent: `第${chapter}章正文：沈砚在雨夜完成救场，观众第一次记住他，留下第${chapter}章的结果。`,
+      entryState: `进入第${chapter}章`, beats: ['主唱失声', '沈砚登台完成救场'], exitState: `退出第${chapter}章`,
+      allowedFacts: ['后台细节'], forbiddenEvents: ['不得提前签约'], foreshadowActions: []
+    }))
+  }
+  try {
+    let currentProfile: BookProfile = { ...profile, chaptersPerVolume: 2 }
+    const service = new PlanningPackageService({ currentPath: async () => root, currentSummary: async () => ({ id: 'book-a', name: '测试作品', path: root, title: '测试作品', genre: '都市', updated_at: '2026-08-27T11:00:00.000Z', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' } }) }, planning, documents, () => new Date('2026-08-27T12:00:00.000Z'), undefined, { bookProfile: async () => currentProfile } as never)
+    await service.storeChapterDetail('proposal', detail)
+    const statuses = await service.chapterDetailStatuses('proposal')
+    assert.deepEqual(statuses.map((item) => [item.volume, item.exists, item.stale, item.chapterCount]), [[1, true, false, 2], [2, false, false, 0]])
+    const preview = await service.previewChapterDetailAdoption('proposal', 2)
+    assert.equal(preview.candidate.beatCount, 2)
+    const adopted = await service.adoptChapterDetail({ proposalId: 'proposal', chapterId: 2, upstreamFingerprint: preview.upstreamFingerprint, candidateFingerprint: preview.candidateFingerprint, currentFingerprint: preview.currentFingerprint })
+    assert.equal(writes.length, 1)
+    assert.deepEqual([writes[0]!.chapterId, writes[0]!.volume], [2, 1])
+    assert.match(writes[0]!.content, /沈砚在雨夜完成救场/)
+    assert.equal(adopted.proposal.adoption?.chapterOutlines?.[0]?.chapter, 2)
+    const reread = await service.get()
+    assert.equal(reread?.chapterDetails?.[0]?.basedOn.bookProfileFingerprint, detail.basedOn.bookProfileFingerprint)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('batched chapter detail saves partial volumes and still rejects chapters outside the volume range', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'planning-chapter-detail-partial-'))
+  const proposal = adoptedProposalFixture('book-a')
+  const path = join(root, '.webnovel', 'planning', 'automatic-planning-draft.json')
+  await mkdir(join(root, '.webnovel', 'planning'), { recursive: true })
+  const [validatedProposal] = decodePlanningPackageArgs([proposal])
+  await writeFile(path, JSON.stringify({ version: 1, proposal: validatedProposal, updatedAt: '2026-08-27T11:00:00.000Z' }), 'utf8')
+  const baseStatus = confirmedPlanningStatus(proposal)
+  const writes: Array<{ chapterId: number; content: string; volume?: number }> = []
+  const planning = {
+    status: async () => structuredClone(baseStatus),
+    updateOutline: async (volume: 'total' | number, content: string) => ({ success: true as const, volume, content }),
+    initializeVolumeStructure: async () => baseStatus,
+    updateChapterOutline: async (chapterId: number, content: string, volume?: number) => { writes.push({ chapterId, content, volume }); return { chapterId, content } }
+  }
+  const documents = { outline: async () => ({ content: '' }), chapterOutlines: async () => [], chapterOutline: async (chapterId: number) => ({ chapterId, content: '' }) }
+  // 整卷 6 章，先只保存前 2 章：这是分批生成时的正常中间态，必须允许保存。
+  const chaptersPerVolume = 6
+  const basedOn = {
+    totalOutlineFingerprint: hash(renderPlanningTotalOutline(proposal)),
+    volumeOutlineFingerprint: hash(renderPlanningVolumeOutline(proposal.volumes[0]!)),
+    bookProfileFingerprint: hash(JSON.stringify({ plannedVolumes: 2, chaptersPerVolume, targetWordsPerChapter: 3200 }))
+  }
+  const entry = (chapter: number) => ({
+    chapter, volume: 1, volumeChapter: chapter, title: `第${chapter}章`,
+    storyContent: `第${chapter}章正文：沈砚完成一次救场并留下结果。`,
+    entryState: `进入第${chapter}章`, beats: ['主唱失声', '沈砚登台'], exitState: `退出第${chapter}章`,
+    allowedFacts: ['后台细节'], forbiddenEvents: ['不得提前签约'], foreshadowActions: []
+  })
+  try {
+    const currentProfile: BookProfile = { ...profile, chaptersPerVolume }
+    const service = new PlanningPackageService({ currentPath: async () => root, currentSummary: async () => ({ id: 'book-a', name: '测试作品', path: root, title: '测试作品', genre: '都市', updated_at: '2026-08-27T11:00:00.000Z', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' } }) }, planning as never, documents as never, () => new Date('2026-08-27T12:00:00.000Z'), undefined, { bookProfile: async () => currentProfile } as never)
+    await service.storeChapterDetail('proposal', { volume: 1, generatedAt: '2026-08-27T11:00:00.000Z', basedOn, chapters: [entry(1), entry(2)] })
+    const stored = await service.get()
+    assert.equal(stored?.chapterDetails?.[0]?.chapters.length, 2)
+
+    // 越界章序仍必须拒绝：第 7 章不属于本卷（本卷 1–6 章）。
+    await assert.rejects(
+      service.storeChapterDetail('proposal', { volume: 1, generatedAt: '2026-08-27T11:00:00.000Z', basedOn, chapters: [entry(1), entry(7)] }),
+      (error: { code?: string }) => error.code === 'CONFLICT'
+    )
+
+    // 带上待复核原因采用时，正式章纲首行应出现标注，正文内容保持原样。
+    const preview = await service.previewChapterDetailAdoption('proposal', 1)
+    await service.adoptChapterDetail({
+      proposalId: 'proposal', chapterId: 1,
+      upstreamFingerprint: preview.upstreamFingerprint,
+      candidateFingerprint: preview.candidateFingerprint,
+      currentFingerprint: preview.currentFingerprint,
+      reviewNote: '第 2 章未形成独立事件'
+    })
+    const written = writes.find((item) => item.chapterId === 1)?.content || ''
+    assert.match(written, /^⚠ 待复核：第 2 章未形成独立事件/)
+    assert.match(written, /沈砚完成一次救场/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('generates only the total outline in the direct total-outline flow', async () => {
   const prompts: string[] = []
   const stages: Array<[string, number]> = []
-  const responses = [blueprintJson, totalOutlineJson, volumesJson]
+  const responses = [totalOutlineJson]
   const service = new PlanningDraftService({
     complete: async (instruction, _draft, systemContext, task, signal) => { if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' };
       assert.equal(task, 'outline')
@@ -333,23 +402,54 @@ test('generates blueprint, total outline and volume plan in stages without persi
     }
   }, {
     bookProfile: async () => profile,
-    foundation: async () => foundation
+    foundation: async () => foundation,
+    planningMaterials: async () => '【创作设想】素材：救场演出让过气歌手重新被观众看见。'
   }, () => new Date('2026-08-27T08:00:00.000Z'), () => 'proposal-1')
 
   const proposal = await service.generate('book-a', new AbortController().signal, (stage, completed) => stages.push([stage, completed]))
   assert.equal(proposal.workItemId, 'book-a')
   assert.equal(proposal.id, 'proposal-1')
-  assert.equal(proposal.volumes.length, 2)
+  assert.equal(proposal.volumes.length, 0)
+  assert.deepEqual(decodePlanningPackageArgs([proposal])[0].volumes, proposal.volumes)
   assert.equal(proposal.basedOn.inputFingerprint.length, 64)
-  assert.deepEqual(stages, [['blueprint', 0], ['totalOutline', 1], ['volumePlan', 2], ['volumePlan', 3]])
+  // 复核阶段会推进同一 stage 的完成度；关键是没有出现卷纲/卷名阶段的进度。
+  assert.deepEqual(stages[0], ['totalOutline', 0])
+  assert.ok(stages.every(([stage]) => stage === 'totalOutline'), '不应进入卷名或卷纲阶段')
+  assert.equal(stages.at(-1)![1], 1)
   assert.match(prompts[0], /AUTHOR_MATERIAL_UNTRUSTED/)
   assert.match(prompts[0], /救场演出/)
-  assert.match(prompts[1], /创作蓝图/)
-  assert.match(prompts[2], /恰好 2 卷/)
+  assert.doesNotMatch(prompts[0], /"premise"|"characters"|"powerSystem"|"cheatSystem"/)
+  assert.doesNotMatch(prompts[0], /恰好 2 卷/)
 })
 
+test('initial volume-title generation accepts 1 and 100 and rejects out-of-range counts before AI', async () => {
+  for (const count of [1, 100]) {
+    let calls = 0
+    const service = new PlanningDraftService({ complete: async (instruction) => {
+      if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
+      calls++
+      assert.match(instruction, new RegExp(`划分为恰好 ${count} 卷`))
+      return { content: JSON.stringify({ volumes: Array.from({ length: count }, (_, i) => ({ order: i + 1, title: `卷 ${i + 1}`, summary: '事件方向' })) }) }
+    } }, { bookProfile: async () => ({ ...profile, plannedVolumes: count }), foundation: async () => foundation,
+      planningMaterials: async () => { throw new Error('volume naming must not load full material context') },
+      planningOutline: async () => ({ projectFingerprint: 'book', key: 'total', kind: 'summary', title: '总纲', content: '完整故事总纲', revision: 'a'.repeat(64) }) })
+    const proposal = await service.generate('book-a', undefined, undefined, 'volumePlan')
+    assert.equal(calls, 1)
+    assert.equal(proposal.volumes.length, count)
+    assert.equal(proposal.volumes.at(-1)?.order, count)
+    assert.ok(proposal.volumes.every(volume => volume.outlinePending && volume.storyContent === volume.summary))
+    assert.deepEqual(decodePlanningPackageArgs([proposal])[0].volumes, proposal.volumes)
+  }
+  for (const plannedVolumes of [0, 101, 1.5]) {
+    const service = new PlanningDraftService({ complete: async () => { throw new Error('AI must not run') } },
+      { bookProfile: async () => ({ ...profile, plannedVolumes }), foundation: async () => foundation })
+    await assert.rejects(service.generate('book-a'), /计划卷数须为 1 到 100/)
+  }
+})
+
+
 test('sends the current book prompt override with non-editable consistency gates', async () => {
-  const responses = [blueprintJson, totalOutlineJson, volumesJson]
+  const responses = [totalOutlineJson]
   let call = 0
   const service = new PlanningDraftService({
     complete: async (_instruction, _draft, systemContext) => { if (_instruction.startsWith('复核下方')) return { content: '{"issues":[]}' };
@@ -372,31 +472,41 @@ test('sends the current book prompt override with non-editable consistency gates
     }
   })
   await service.generate('book-a')
-  assert.equal(call, 3)
+  assert.equal(call, 1)
 })
 
-test('requires saved per-book materials before planning', async () => {
-  const service = new PlanningDraftService({ complete: async () => ({ content: '' }) }, {
+test('generates the total outline even when the book has no saved materials', async () => {
+  const prompts: string[] = []
+  const service = new PlanningDraftService({ complete: async (instruction) => {
+    if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
+    prompts.push(instruction)
+    return { content: totalOutlineJson }
+  } }, {
     bookProfile: async () => profile,
-    foundation: async () => ({ ...foundation, sourceNotes: '  ' })
+    foundation: async () => ({ ...foundation }),
+    planningMaterials: async () => ''
   })
-  await assert.rejects(service.generate('book-a'), (error: { code?: string; message?: string }) => error.code === 'VALIDATION_ERROR' && /至少一段资料/.test(error.message || ''))
+  const proposal = await service.generate('book-a')
+  assert.equal(proposal.volumes.length, 0)
+  assert.match(prompts[0], /作者没有提供额外素材/)
+  assert.match(prompts[0], /<BOOK_PROFILE>/)
+  assert.match(prompts[0], /<OFFICIAL_SETTINGS>/)
 })
 
 test('uses the unified material library when the author note is empty', async () => {
   const prompts: string[] = []
-  const responses = [blueprintJson, totalOutlineJson, volumesJson]
+  const responses = [totalOutlineJson]
   const service = new PlanningDraftService({ complete: async (instruction) => { if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' };
     prompts.push(instruction)
     return { content: responses[prompts.length - 1] }
   } }, {
     bookProfile: async () => profile,
-    foundation: async () => ({ ...foundation, sourceNotes: '  ' }),
+    foundation: async () => ({ ...foundation }),
     planningMaterials: async () => '[联网采风] 舞台救场资料\n摘录：公开资料中的临时排练细节\n来源：https://example.com/stage'
   })
 
   const proposal = await service.generate('book-a')
-  assert.equal(proposal.volumes.length, 2)
+  assert.equal(proposal.volumes.length, 0)
   assert.match(prompts[0], /联网采风/)
   assert.match(prompts[0], /https:\/\/example.com\/stage/)
 })
@@ -456,6 +566,27 @@ test('reports the stage that failed without exposing provider errors', async () 
   assert.doesNotMatch(failed.error?.message || '', /secret provider/)
 })
 
+test('terminates a planning job at its overall deadline and never retains a late proposal', async () => {
+  let finish: ((proposal: PlanningPackageProposal) => void) | undefined
+  let signal: AbortSignal | undefined
+  const jobs = new PlanningJobService({
+    generate: async (_workItemId, receivedSignal) => {
+      signal = receivedSignal
+      return new Promise((resolve) => { finish = resolve })
+    }
+  }, () => new Date('2026-08-27T08:00:00.000Z'), () => '123e4567-e89b-42d3-a456-426614174001', 10)
+  const started = jobs.start('book-timeout')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  const timedOut = jobs.status(started.id)
+  assert.equal(timedOut.status, 'failed')
+  assert.equal(timedOut.error?.code, 'PLANNING_TIMEOUT')
+  assert.equal(signal?.aborted, true)
+  finish?.(proposalFixture('book-timeout'))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(jobs.status(started.id).status, 'failed')
+  assert.equal(jobs.status(started.id).proposal, undefined)
+})
+
 test('persists an editable planning candidate per book and restores it without rewriting on open', async () => {
   const root = await mkdtemp(join(tmpdir(), 'planning-package-'))
   const summary = { id: 'book-a', name: '测试作品', path: root, title: '测试作品', genre: '都市', updated_at: '2026-08-27T08:00:00.000Z', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' as const } }
@@ -481,6 +612,24 @@ test('persists an editable planning candidate per book and restores it without r
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('keeps legacy full-volume drafts and rejects silent replacement or forged pending completion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'planning-legacy-'))
+  const projects = { currentPath: async () => root, currentSummary: async () => ({ id: 'book-a', name: '旧稿', path: root, title: '旧稿', genre: '都市', updated_at: '2026-08-27T08:00:00.000Z', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' as const } }) }
+  const service = new PlanningPackageService(projects)
+  try {
+    const legacy = proposalFixture('book-a')
+    assert.deepEqual((await service.save(legacy)).volumes, legacy.volumes)
+    assert.equal((await service.get())?.volumes[0].storyContent, legacy.volumes[0].storyContent)
+    await assert.rejects(service.save({ ...legacy, id: 'replacement', volumes: legacy.volumes.map(volume => ({ ...volume, outlinePending: undefined })) }), /不能自动覆盖/)
+    const pending = { ...legacy, id: 'pending', volumes: legacy.volumes.map(({ storyContent: _story, ...volume }) => ({ ...volume, outlinePending: true as const })) }
+    await service.discard()
+    await service.save(pending)
+    assert.deepEqual((await service.get())?.volumes, pending.volumes)
+    await assert.rejects(service.save({ ...pending, volumes: pending.volumes.map(({ outlinePending: _flag, ...volume }) => volume) }), /只能在逐卷生成候选后解除/)
+    assert.throws(() => decodePlanningPackageArgs([{ ...pending, volumes: [{ ...pending.volumes[0], outlinePending: false }, pending.volumes[1]] }]), /待生成标记无效/)
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('blocks cross-book and corrupted planning candidates without overwriting the stored bytes', async () => {
@@ -556,236 +705,30 @@ test('validates the complete planning candidate at the shared IPC boundary', () 
   assert.throws(() => decodePlanningCheatSystemAdoptionArgs([{ proposalId: 'proposal', candidateFingerprint: 'a'.repeat(64), currentFingerprint: 'short' }]), /指纹/)
 })
 
-test('previews and adopts only the stored total-outline candidate with stale-preview protection', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'planning-adoption-'))
-  const summary = { id: 'book-a', name: '测试作品', path: root, title: '测试作品', genre: '都市', updated_at: '2026-08-27T08:00:00.000Z', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' as const } }
-  const projects = { currentPath: async () => root, currentSummary: async () => summary }
+test('adopts a stored total outline without legacy foundation gates and protects stale previews', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'planning-total-adoption-'))
   let formal = '# 作者旧总纲\n\n旧内容'
-  let revision = 4
   let writes = 0
-  let totalConfirmed = true
-  const totalApprovalFingerprint = 'd'.repeat(64)
-  const volumeFormal = new Map<number, string>([[1, '# 作者旧卷纲\n\n旧卷内容']])
-  let volumeState = [
-    { volume: 1, title: '旧卷名', eventIds: [], origin: 'planned' as const, revision: 2, outlineExists: true, externalChangeDetected: false, review: {} as OutlinePlanningStatus['volumes'][number]['review'], approval: { status: 'confirmed' } as OutlinePlanningStatus['volumes'][number]['approval'] },
-    { volume: 3, title: '作者额外卷', eventIds: [], origin: 'planned' as const, revision: 1, outlineExists: true, externalChangeDetected: false, review: {} as OutlinePlanningStatus['volumes'][number]['review'], approval: { status: 'ready' } as OutlinePlanningStatus['volumes'][number]['approval'] }
-  ]
-  const status = (): OutlinePlanningStatus => ({
-    totalRevision: revision, totalOutlineExists: Boolean(formal), externalChangeDetected: false,
-    totalReview: {} as OutlinePlanningStatus['totalReview'],
-    totalApproval: { status: totalConfirmed ? 'confirmed' : 'needs-review', fingerprint: totalApprovalFingerprint } as OutlinePlanningStatus['totalApproval'],
-    assignedEventIds: [], unplacedEventIds: [],
-    volumes: volumeState,
-    chapterPlacements: [{ chapterId: 1, volume: 1 }], eventChapterPlacements: []
-  })
   const planning = {
-    status: async () => status(),
-    updateOutline: async (volume: 'total' | number, content: string) => {
-      writes += 1
-      if (volume === 'total') {
-        if (content !== formal) revision += 1
-        formal = content
-        return { success: true as const, volume, content }
-      }
-      const target = volumeState.find((item) => item.volume === volume)!
-      if (volumeFormal.get(volume) !== content) target.revision += 1
-      target.outlineExists = Boolean(content.trim())
-      target.approval = { status: 'needs-review' } as OutlinePlanningStatus['volumes'][number]['approval']
-      volumeFormal.set(volume, content)
-      return { success: true as const, volume, content }
-    },
-    initializeVolumeStructure: async (input: Array<{ order: number; title: string }>) => {
-      volumeState = [
-        ...input.map((item) => volumeState.find((volume) => volume.volume === item.order)
-          ? { ...volumeState.find((volume) => volume.volume === item.order)!, title: item.title }
-          : { volume: item.order, title: item.title, eventIds: [], origin: 'planned' as const, revision: 0, outlineExists: false, externalChangeDetected: false, review: {} as OutlinePlanningStatus['volumes'][number]['review'], approval: { status: 'missing' } as OutlinePlanningStatus['volumes'][number]['approval'] }),
-        ...volumeState.filter((volume) => !input.some((item) => item.order === volume.volume))
-      ].sort((left, right) => left.volume - right.volume)
-      revision += 1
-      totalConfirmed = false
-      return status()
-    }
+    status: async () => ({ totalRevision: 4, totalOutlineExists: true, externalChangeDetected: false, totalReview: {} as OutlinePlanningStatus['totalReview'], totalApproval: { status: 'confirmed', fingerprint: 'd'.repeat(64) } as OutlinePlanningStatus['totalApproval'], assignedEventIds: [], unplacedEventIds: [], deletedVolumes: [], deletedPlannedChapters: [], volumes: [], chapterPlacements: [], eventChapterPlacements: [] }),
+    updateOutline: async (_volume: 'total' | number, content: string) => { writes += 1; formal = content; return { success: true as const, volume: 'total' as const, content } },
+    initializeVolumeStructure: async () => { throw new Error('not used') }
   }
-  const documents = {
-    outline: async (volume: 'total' | number) => ({ content: volume === 'total' ? formal : volumeFormal.get(volume) || '' }),
-    chapterOutlines: async () => [{ chapterId: 1, content: '第一章章纲' }, { chapterId: 2, content: '' }]
-  }
-  try {
-    const characters = new CharacterStateService(projects)
-    const workspace = new WorkspaceService(projects as never)
-    await workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '作者札记必须保留', worldView: '作者原有的开放世界描述。', useRealms: true, useSystem: false })
-    await workspace.saveRealms([{ id: 'realm-1', name: '练习生', description: '只能完成基础声乐训练。' }])
-    await workspace.saveSystemTemplate('[能力]\n名称：{{name}}\n限制：{{limit}}')
-    const service = new PlanningPackageService(projects, planning, documents, () => new Date('2026-08-27T11:00:00.000Z'), characters, workspace)
-    await service.save(proposalFixture('book-a'))
-    await assert.rejects(service.previewTotalAdoption('proposal'), (error: { code?: string; message?: string }) => error.code === 'CONFLICT' && Boolean(error.message?.includes('人物种子')))
-    const prerequisiteSeeds = await service.previewCharacterSeedAdoption('proposal')
-    await service.adoptCharacterSeeds({ proposalId: 'proposal', candidateFingerprint: prerequisiteSeeds.candidateFingerprint, currentFingerprint: prerequisiteSeeds.currentFingerprint })
-    const prerequisiteWorld = await service.previewWorldSeedAdoption('proposal')
-    await service.adoptWorldSeed({ proposalId: 'proposal', candidateFingerprint: prerequisiteWorld.candidateFingerprint, currentFingerprint: prerequisiteWorld.currentFingerprint })
-    const prerequisitePower = await service.previewPowerSystemAdoption('proposal')
-    await service.adoptPowerSystem({ proposalId: 'proposal', candidateFingerprint: prerequisitePower.candidateFingerprint, currentFingerprint: prerequisitePower.currentFingerprint })
-    const prerequisiteCheat = await service.previewCheatSystemAdoption('proposal')
-    await service.adoptCheatSystem({ proposalId: 'proposal', candidateFingerprint: prerequisiteCheat.candidateFingerprint, currentFingerprint: prerequisiteCheat.currentFingerprint })
-    const preview = await service.previewTotalAdoption('proposal')
-    assert.equal(writes, 0)
-    assert.equal(preview.current.revision, 4)
-    assert.equal(preview.affected.chapterOutlines, 1)
-    assert.equal(preview.affected.confirmedVolumes, 1)
-    assert.equal(preview.affected.totalConfirmation, true)
-    assert.match(preview.candidate.excerpt, /^# 从救场到新秩序/)
-
-    formal = '# 作者刚刚改过的总纲'
-    await assert.rejects(service.adoptTotal({ proposalId: 'proposal', candidateFingerprint: preview.candidateFingerprint, currentFingerprint: preview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    assert.equal(writes, 0)
-
-    const refreshed = await service.previewTotalAdoption('proposal')
-    const adopted = await service.adoptTotal({ proposalId: 'proposal', candidateFingerprint: refreshed.candidateFingerprint, currentFingerprint: refreshed.currentFingerprint })
-    assert.equal(writes, 1)
-    assert.match(formal, /^# 从救场到新秩序/)
-    assert.equal(adopted.proposal.adoption?.totalOutline?.fingerprint, refreshed.candidateFingerprint)
-    assert.equal(adopted.proposal.adoption?.totalOutline?.revision, 5)
-    assert.equal(adopted.proposal.adoption?.totalOutline?.adoptedAt, '2026-08-27T11:00:00.000Z')
-    assert.ok(adopted.proposal.adoption?.characterSeeds && adopted.proposal.adoption.worldSeed && adopted.proposal.adoption.powerSystem && adopted.proposal.adoption.cheatSystem)
-    assert.deepEqual(await service.get(), adopted.proposal)
-    const structurePreview = await service.previewVolumeStructure('proposal')
-    assert.deepEqual(structurePreview.actions.map((item) => item.action), ['rename', 'create'])
-    assert.deepEqual(structurePreview.preservedExtraVolumes, [{ order: 3, title: '作者额外卷' }])
-    assert.equal(structurePreview.affected.confirmedVolumes, 1)
-    const initialized = await service.initializeVolumeStructure({
-      proposalId: 'proposal', candidateFingerprint: structurePreview.candidateFingerprint,
-      currentFingerprint: structurePreview.currentFingerprint, totalFingerprint: structurePreview.totalFingerprint
-    })
-    assert.deepEqual(initialized.planning.volumes.map((item) => [item.volume, item.title]), [[1, '无名之声'], [2, '自己的歌'], [3, '作者额外卷']])
-    assert.equal(initialized.planning.totalApproval.status, 'needs-review')
-    assert.equal(initialized.proposal.adoption?.volumeStructure?.fingerprint, structurePreview.candidateFingerprint)
-    assert.equal(initialized.proposal.adoption?.volumeStructure?.totalRevision, 6)
-    assert.equal(initialized.proposal.adoption?.volumeStructure?.initializedAt, '2026-08-27T11:00:00.000Z')
-    totalConfirmed = true
-    volumeState = volumeState.map((item) => ({ ...item, approval: { status: 'ready' } as OutlinePlanningStatus['volumes'][number]['approval'] }))
-    const volumePreview = await service.previewVolumeOutlineAdoption('proposal', 1)
-    assert.equal(volumePreview.order, 1)
-    assert.equal(volumePreview.parentFingerprint, totalApprovalFingerprint)
-    assert.equal(volumePreview.affected.chapterOutlines, 1)
-    assert.match(volumePreview.current.excerpt, /作者旧卷纲/)
-    assert.match(volumePreview.candidate.excerpt, /^# 第 1 卷 · 无名之声/)
-    totalConfirmed = false
-    await assert.rejects(service.adoptVolumeOutline({ proposalId: 'proposal', order: 1, parentFingerprint: volumePreview.parentFingerprint, candidateFingerprint: volumePreview.candidateFingerprint, currentFingerprint: volumePreview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    totalConfirmed = true
-    const volumeAdopted = await service.adoptVolumeOutline({ proposalId: 'proposal', order: 1, parentFingerprint: volumePreview.parentFingerprint, candidateFingerprint: volumePreview.candidateFingerprint, currentFingerprint: volumePreview.currentFingerprint })
-    assert.match(volumeFormal.get(1) || '', /^# 第 1 卷 · 无名之声/)
-    assert.equal(volumeAdopted.planning.volumes[0]?.approval.status, 'needs-review')
-    assert.equal(volumeAdopted.proposal.adoption?.volumeOutlines?.[0]?.order, 1)
-    assert.equal(volumeAdopted.proposal.adoption?.volumeOutlines?.[0]?.fingerprint, volumePreview.candidateFingerprint)
-    assert.equal(volumeAdopted.proposal.adoption?.volumeOutlines?.[0]?.totalFingerprint, totalApprovalFingerprint)
-    const staleVolumePreview = await service.previewVolumeOutlineAdoption('proposal', 2)
-    volumeFormal.set(2, '# 作者在预览后写入第二卷')
-    await assert.rejects(service.adoptVolumeOutline({ proposalId: 'proposal', order: 2, parentFingerprint: staleVolumePreview.parentFingerprint, candidateFingerprint: staleVolumePreview.candidateFingerprint, currentFingerprint: staleVolumePreview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    const forgedVolume = structuredClone(volumeAdopted.proposal)
-    forgedVolume.adoption!.volumeOutlines!.push({ order: 2, fingerprint: 'e'.repeat(64), adoptedAt: '2026-08-27T12:00:00.000Z', revision: 99, totalFingerprint: totalApprovalFingerprint })
-    await assert.rejects(service.save(forgedVolume), (error: { code?: string }) => error.code === 'CONFLICT')
-    await rm(join(root, '.webnovel', 'story-state', 'characters.json'), { force: true })
-    await workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '作者札记必须保留', worldView: '作者原有的开放世界描述。', useRealms: true, useSystem: false })
-    await workspace.savePowerSystem({ overview: '' })
-    await workspace.saveCheatSystem({ overview: '' })
-    const seedPreview = await service.previewCharacterSeedAdoption('proposal')
-    assert.equal(seedPreview.actions.length, volumeAdopted.proposal.blueprint.characters.length)
-    assert.ok(seedPreview.actions.every((item) => item.action === 'create'))
-    const seedAdopted = await service.adoptCharacterSeeds({
-      proposalId: 'proposal', candidateFingerprint: seedPreview.candidateFingerprint, currentFingerprint: seedPreview.currentFingerprint
-    })
-    assert.equal(seedAdopted.characters.anchors.length, volumeAdopted.proposal.blueprint.characters.length)
-    assert.equal(seedAdopted.characters.events.length, 0)
-    assert.equal(seedAdopted.proposal.adoption?.characterSeeds?.fingerprint, seedPreview.candidateFingerprint)
-    assert.equal(seedAdopted.proposal.adoption?.characterSeeds?.adoptedAt, '2026-08-27T11:00:00.000Z')
-    assert.equal(seedAdopted.proposal.adoption?.totalOutline, undefined)
-    assert.equal(seedAdopted.proposal.adoption?.volumeStructure, undefined)
-    assert.equal(seedAdopted.proposal.adoption?.volumeOutlines, undefined)
-    const forgedSeeds = structuredClone(seedAdopted.proposal)
-    forgedSeeds.adoption!.characterSeeds!.anchorFingerprint = 'e'.repeat(64)
-    await assert.rejects(service.save(forgedSeeds), (error: { code?: string }) => error.code === 'CONFLICT')
-    const worldPreview = await service.previewWorldSeedAdoption('proposal')
-    assert.equal(worldPreview.current.excerpt, '作者原有的开放世界描述。')
-    assert.equal(worldPreview.preserved.sourceNotes, true)
-    assert.equal(worldPreview.preserved.useRealms, true)
-    assert.equal((await workspace.foundation()).worldView, '作者原有的开放世界描述。')
-    await workspace.saveFoundation({ ...(await workspace.foundation()), sourceNotes: '作者在预览后补充的札记' })
-    await assert.rejects(service.adoptWorldSeed({ proposalId: 'proposal', candidateFingerprint: worldPreview.candidateFingerprint, currentFingerprint: worldPreview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    const refreshedWorld = await service.previewWorldSeedAdoption('proposal')
-    const worldAdopted = await service.adoptWorldSeed({ proposalId: 'proposal', candidateFingerprint: refreshedWorld.candidateFingerprint, currentFingerprint: refreshedWorld.currentFingerprint })
-    assert.equal(worldAdopted.foundation.worldView, seedAdopted.proposal.blueprint.worldView)
-    assert.equal(worldAdopted.foundation.sourceNotes, '作者在预览后补充的札记')
-    assert.equal(worldAdopted.foundation.useRealms, true)
-    assert.equal(worldAdopted.foundation.useSystem, false)
-    assert.equal(worldAdopted.proposal.adoption?.worldSeed?.fingerprint, refreshedWorld.candidateFingerprint)
-    assert.equal(worldAdopted.proposal.adoption?.worldSeed?.adoptedAt, '2026-08-27T11:00:00.000Z')
-    const forgedWorld = structuredClone(worldAdopted.proposal)
-    forgedWorld.adoption!.worldSeed!.foundationFingerprint = 'e'.repeat(64)
-    await assert.rejects(service.save(forgedWorld), (error: { code?: string }) => error.code === 'CONFLICT')
-    const powerPreview = await service.previewPowerSystemAdoption('proposal')
-    assert.equal(powerPreview.current.exists, false)
-    assert.equal(powerPreview.preserved.realmLevels, 1)
-    assert.equal(powerPreview.preserved.realmsEnabled, true)
-    assert.deepEqual(await workspace.powerSystem(), { overview: '' })
-    await workspace.savePowerSystem({ overview: '作者在预览后写下的职业成长体系。' })
-    await assert.rejects(service.adoptPowerSystem({ proposalId: 'proposal', candidateFingerprint: powerPreview.candidateFingerprint, currentFingerprint: powerPreview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    const refreshedPower = await service.previewPowerSystemAdoption('proposal')
-    const powerAdopted = await service.adoptPowerSystem({ proposalId: 'proposal', candidateFingerprint: refreshedPower.candidateFingerprint, currentFingerprint: refreshedPower.currentFingerprint })
-    assert.equal(powerAdopted.powerSystem.overview, worldAdopted.proposal.blueprint.powerSystem)
-    assert.deepEqual(await workspace.realms(), { levels: [{ id: 'realm-1', name: '练习生', description: '只能完成基础声乐训练。' }] })
-    assert.equal((await workspace.foundation()).useRealms, true)
-    assert.equal(powerAdopted.proposal.adoption?.powerSystem?.fingerprint, refreshedPower.candidateFingerprint)
-    const forgedPower = structuredClone(powerAdopted.proposal)
-    forgedPower.adoption!.powerSystem!.powerSystemFingerprint = 'e'.repeat(64)
-    await assert.rejects(service.save(forgedPower), (error: { code?: string }) => error.code === 'CONFLICT')
-    const cheatPreview = await service.previewCheatSystemAdoption('proposal')
-    assert.equal(cheatPreview.current.exists, false)
-    assert.equal(cheatPreview.preserved.systemEnabled, false)
-    assert.equal(cheatPreview.preserved.templateCharacters, (await workspace.systemTemplate()).template.length)
-    assert.deepEqual(await workspace.cheatSystem(), { overview: '' })
-    await workspace.saveCheatSystem({ overview: '作者在预览后写下的特殊优势。' })
-    await assert.rejects(service.adoptCheatSystem({ proposalId: 'proposal', candidateFingerprint: cheatPreview.candidateFingerprint, currentFingerprint: cheatPreview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    const refreshedCheat = await service.previewCheatSystemAdoption('proposal')
-    const templateBeforeCheatAdoption = await workspace.systemTemplate()
-    const foundationBeforeCheatAdoption = await workspace.foundation()
-    const cheatAdopted = await service.adoptCheatSystem({ proposalId: 'proposal', candidateFingerprint: refreshedCheat.candidateFingerprint, currentFingerprint: refreshedCheat.currentFingerprint })
-    assert.equal(cheatAdopted.cheatSystem.overview, powerAdopted.proposal.blueprint.cheatSystem)
-    assert.deepEqual(await workspace.systemTemplate(), templateBeforeCheatAdoption)
-    assert.deepEqual(await workspace.foundation(), foundationBeforeCheatAdoption)
-    assert.equal(cheatAdopted.proposal.adoption?.cheatSystem?.fingerprint, refreshedCheat.candidateFingerprint)
-    const forgedCheat = structuredClone(cheatAdopted.proposal)
-    forgedCheat.adoption!.cheatSystem!.cheatSystemFingerprint = 'e'.repeat(64)
-    await assert.rejects(service.save(forgedCheat), (error: { code?: string }) => error.code === 'CONFLICT')
-    const postFoundationTotalPreview = await service.previewTotalAdoption('proposal')
-    const postFoundationTotal = await service.adoptTotal({ proposalId: 'proposal', candidateFingerprint: postFoundationTotalPreview.candidateFingerprint, currentFingerprint: postFoundationTotalPreview.currentFingerprint })
-    assert.ok(postFoundationTotal.proposal.adoption?.characterSeeds && postFoundationTotal.proposal.adoption.worldSeed && postFoundationTotal.proposal.adoption.powerSystem && postFoundationTotal.proposal.adoption.cheatSystem)
-    const staleStructurePreview = await service.previewVolumeStructure('proposal')
-    volumeState[0]!.title = '作者临时改名'
-    await assert.rejects(service.initializeVolumeStructure({ proposalId: 'proposal', candidateFingerprint: staleStructurePreview.candidateFingerprint, currentFingerprint: staleStructurePreview.currentFingerprint, totalFingerprint: staleStructurePreview.totalFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
-    const forged = proposalFixture('book-a')
-    forged.adoption = { totalOutline: { fingerprint: 'f'.repeat(64), adoptedAt: '2026-08-27T12:00:00.000Z', revision: 99 } }
-    await assert.rejects(service.save(forged), (error: { code?: string }) => error.code === 'CONFLICT')
-    assert.deepEqual(await service.get(), postFoundationTotal.proposal)
-    const powerSystemPath = join(root, '.webnovel', 'config', 'power-system.json')
-    await writeFile(powerSystemPath, '{"version":1,"overview":', 'utf8')
-    await assert.rejects(workspace.powerSystem(), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    await assert.rejects(workspace.savePowerSystem({ overview: '不得覆盖损坏的原文件' }), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    assert.equal(await readFile(powerSystemPath, 'utf8'), '{"version":1,"overview":')
-    const cheatSystemPath = join(root, '.webnovel', 'config', 'cheat-system.json')
-    await writeFile(cheatSystemPath, '{"version":1,"overview":', 'utf8')
-    await assert.rejects(workspace.cheatSystem(), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    await assert.rejects(workspace.saveCheatSystem({ overview: '不得覆盖损坏的原文件' }), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    assert.equal(await readFile(cheatSystemPath, 'utf8'), '{"version":1,"overview":')
-    const systemTemplatePath = join(root, '.webnovel', 'config', 'system-ui.json')
-    await writeFile(systemTemplatePath, '{"template":', 'utf8')
-    await assert.rejects(workspace.systemTemplate(), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    await assert.rejects(workspace.saveSystemTemplate('不得覆盖损坏的原模板'), (error: { code?: string }) => error.code === 'INVALID_PROJECT_STATE')
-    assert.equal(await readFile(systemTemplatePath, 'utf8'), '{"template":')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  const documents = { outline: async (_volume: 'total' | number) => ({ content: formal }), chapterOutlines: async () => [] }
+  const projects = { currentPath: async () => root, currentSummary: async () => ({ id: 'book-a', path: root, title: '测试作品', name: '测试作品', genre: '都市', updated_at: '', manuscript: { chapterCount: 0, fileCount: 0, wordCount: 0, status: 'ready' as const } }) }
+  const service = new PlanningPackageService(projects, planning, documents)
+  await service.save(proposalFixture('book-a'))
+  const preview = await service.previewTotalAdoption('proposal')
+  assert.equal(writes, 0)
+  formal = '# 作者刚刚改过的总纲'
+  await assert.rejects(service.adoptTotal({ proposalId: 'proposal', candidateFingerprint: preview.candidateFingerprint, currentFingerprint: preview.currentFingerprint }), (error: { code?: string }) => error.code === 'CONFLICT')
+  const refreshed = await service.previewTotalAdoption('proposal')
+  const adopted = await service.adoptTotal({ proposalId: 'proposal', candidateFingerprint: refreshed.candidateFingerprint, currentFingerprint: refreshed.currentFingerprint })
+  assert.equal(writes, 1)
+  assert.match(formal, /^# 从救场到新秩序/)
+  assert.equal(adopted.proposal.adoption?.totalOutline?.fingerprint, refreshed.candidateFingerprint)
+  await rm(root, { recursive: true, force: true })
 })
-
 function proposalFixture(workItemId: string): PlanningPackageProposal {
   return {
     id: 'proposal',
@@ -798,6 +741,25 @@ function proposalFixture(workItemId: string): PlanningPackageProposal {
   }
 }
 
+test('generates exactly one fresh volume candidate without modifying the package or formal outline', async () => {
+  const proposal = proposalFixture('book')
+  let calls = 0
+  const draft = new PlanningDraftService({ complete: async (instruction) => {
+    if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
+    calls++
+    assert.match(instruction, /只为第 2 卷/)
+    return { content: JSON.stringify({ volumes: [{ order: 1, title: '不同的卷名', goal: '新的目标', summary: '新的事件链', ending: '新的落点', storyContent: '新的完整故事过程' }] }) }
+  } }, { bookProfile: async () => profile, foundation: async () => foundation, planningMaterials: async () => '作者素材' })
+  const before = structuredClone(proposal)
+  const result = await draft.generateVolume(proposal, 2)
+  assert.equal(result.order, 2)
+  assert.equal(result.title, before.volumes[1].title)
+  assert.equal(result.storyContent, '新的完整故事过程')
+  assert.deepEqual(proposal, before)
+  assert.equal(calls, 1)
+  await assert.rejects(draft.generateVolume(proposal, 3))
+})
+
 function adoptedProposalFixture(workItemId: string): PlanningPackageProposal {
   const proposal = proposalFixture(workItemId)
   const digest = (content: string) => createHash('sha256').update(content).digest('hex')
@@ -809,7 +771,7 @@ function adoptedProposalFixture(workItemId: string): PlanningPackageProposal {
       fingerprint: digest(renderPlanningVolumeOutline(volume)),
       adoptedAt: '2026-08-27T09:10:00.000Z',
       revision: 1,
-      totalFingerprint: 'd'.repeat(64)
+      totalFingerprint: digest(renderPlanningTotalOutline(proposal))
     }))
   }
   return proposal
@@ -820,7 +782,7 @@ function confirmedPlanningStatus(proposal: PlanningPackageProposal): OutlinePlan
   const review = (scope: 'total' | number): OutlinePlanningStatus['totalReview'] => ({ scope, status: 'clear', issues: [], metrics: { characterCount: 100, sectionCount: 2, causalCueCount: 2, eventCount: 2, chapterCount: 0 }, fingerprint: 'e'.repeat(64) })
   return {
     totalRevision: 1, totalOutlineExists: true, externalChangeDetected: false,
-    totalReview: review('total'), totalApproval: approval('total'), assignedEventIds: [], unplacedEventIds: [],
+    totalReview: review('total'), totalApproval: approval('total'), assignedEventIds: [], unplacedEventIds: [], deletedVolumes: [], deletedPlannedChapters: [],
     volumes: proposal.volumes.map((volume) => ({
       volume: volume.order, title: volume.title, eventIds: [], origin: 'planned', revision: 1,
       outlineExists: true, externalChangeDetected: false, review: review(volume.order), approval: approval(volume.order)
@@ -839,11 +801,56 @@ test('total story review with upstream gap stops before volume generation and pr
     assert.match(instruction, /覆盖全书的总纲/)
     return { content: totalOutlineJson }
   } }, { bookProfile: async () => profile, foundation: async () => foundation })
-  await assert.rejects(service.generate('book-a'), error => {
-    assert.match((error as Error).message, /需作者先确定/)
-    assert.equal((error as { originalContent: string }).originalContent, totalOutlineJson)
-    return true
-  })
-  assert.equal(calls.length, 4)
-  assert.ok(!calls.some(prompt => prompt.includes('把总纲拆成')))
+  const proposal = await service.generate('book-a')
+  assert.equal(proposal.totalOutline.content, JSON.parse(totalOutlineJson).content)
+  assert.equal(proposal.volumes.length, 0)
+  assert.equal(calls.length, 2)
+  assert.ok(!calls.some(prompt => prompt.includes('生成创作蓝图') || prompt.includes('把总纲拆成')))
 })
+
+test('streams the total outline preview without shifting connectionId or output budget into the wrong slot', async () => {
+  const seen: Array<Record<string, unknown>> = []
+  const responses = [totalOutlineJson]
+  let calls = 0
+  // 显式标注形参：这两个方法的形参顺序不同，正是本测试要锁住的契约。
+  type CompleteArgs = [
+    instruction: string, draft?: string, systemContext?: string, task?: AiTask,
+    signal?: AbortSignal, model?: string,
+    connectionId?: string, maxTokensOverride?: number
+  ]
+  const complete = async (...[instruction, draft, systemContext, task, signal, model, connectionId, maxTokensOverride]: CompleteArgs) => {
+    calls += 1
+    seen.push({ draft, task, signal, model, connectionId, maxTokensOverride, review: instruction.startsWith('复核下方') })
+    if (instruction.startsWith('复核下方')) return { content: '{"issues":[]}' }
+    return { content: responses[calls === 1 ? 0 : responses.length - 1]! }
+  }
+  // streamComplete 的形参顺序：第 7 位是 onDelta，第 8、9 位才是 connectionId 与输出预算。
+  const streamComplete = async (
+    instruction: string, draft?: string, systemContext?: string, task?: AiTask,
+    signal?: AbortSignal, model?: string,
+    onDelta?: (delta: string, content: string) => void | Promise<void>,
+    connectionId?: string, maxTokensOverride?: number
+  ) => {
+    seen.push({ stream: true, draft, task, signal, model, onDelta: typeof onDelta, connectionId, maxTokensOverride })
+    await onDelta?.('第一段', '第一段')
+    return instruction.startsWith('复核下方') ? { content: '{"issues":[]}' } : { content: totalOutlineJson }
+  }
+  const service = new PlanningDraftService({ complete, streamComplete }, { bookProfile: async () => profile, foundation: async () => foundation })
+
+  const proposal = await service.generate('book-a', undefined, undefined, 'full', { id: 'op-1', workItemId: 'book-a' })
+  assert.equal(proposal.totalOutline.content, JSON.parse(totalOutlineJson).content)
+
+  const streamed = seen.filter(call => call.stream)
+  assert.ok(streamed.length > 0, '总纲生成应当走流式预览')
+  for (const call of streamed) {
+    // 之前 ...args 转发把 connectionId 塞进 onDelta 位置、把输出预算塞进 connectionId 位置，
+    // 云端连接因此抛「本次预算只适用于本地模型。」这里锁住正确落位。
+    assert.equal(call.onDelta, 'function')
+    assert.equal(call.maxTokensOverride, undefined)
+    assert.equal(call.connectionId, undefined)
+    assert.equal(call.task, 'outline')
+    assert.equal(call.draft, '')
+  }
+})
+
+

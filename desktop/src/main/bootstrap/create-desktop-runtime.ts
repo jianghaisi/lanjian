@@ -1,4 +1,3 @@
-import { PlanningRecoveryStore } from '../modules/planning/application/planning-recovery-store'
 import { InspirationStore } from '../modules/inspiration/adapters/inspiration-store'
 import { InspirationService } from '../modules/inspiration/application/inspiration-service'
 import { createLibraryCreativePolicyProvider } from '../modules/writing-plugins/runtime/library-policy-provider'
@@ -12,16 +11,21 @@ import { registerGroupChat } from '../modules/group-chat/runtime/group-chat-runt
 import { registerNativePluginManagement } from '../modules/writing-plugins/runtime/management-runtime'
 import { createNativePluginAuthoring, registerPluginAuthoring } from '../modules/writing-plugins/runtime/authoring-runtime'
 import { createNativePluginMarketplace, registerPluginMarketplace } from '../modules/writing-plugins/runtime/marketplace-runtime'
+import { registerPluginDiscoverAndFeeds } from '../modules/writing-plugins/runtime/discover-runtime'
+import { registerMcpAndToolBus } from '../modules/mcp/runtime/mcp-tool-bus-runtime'
+import { VirtualMarkdownTreeService } from '../modules/mcp/application/virtual-markdown-tree'
+import { registerVoiceControl } from '../modules/assistant/runtime/voice-runtime'
 import { createPluginWorkbenchTools } from '../modules/writing-plugins/adapters/builtin/plugin-workbench'
+import { randomUUID } from 'node:crypto'
 import { bundledPackagePorts } from '../modules/writing-plugins/adapters/bundled-packages'
 import { BundledPluginService } from '../modules/writing-plugins/application/bundled-service'
 import { registerBundledPlugins } from '../modules/writing-plugins/runtime/bundled-runtime'
 import { PluginCompositionService } from '../modules/writing-plugins/application/composition-service'
 import { registerLocalModels } from '../modules/models/runtime/local-model-runtime'
-import { mainOutputDirectory } from '../platform/processes/main-output-directory'
-import { app, ipcMain, safeStorage, shell } from 'electron'
+import { developmentCompanionVoiceRoot, mainOutputDirectory } from '../platform/processes/main-output-directory'
+import { BrowserWindow, app, ipcMain, safeStorage, shell } from 'electron'
 import { mkdir, rename } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { AiClient } from '../modules/models/application/ai-client'
 import {
   ConsistencyEvaluationJobService,
@@ -31,8 +35,6 @@ import { FactExtractionService } from '../modules/review/application/fact-extrac
 import { BookImportService } from '../modules/library/application/book-import-service'
 import { ContinuationAnalysisService } from '../modules/library/application/continuation-analysis-service'
 import { ChapterDraftService } from '../modules/manuscript/application/chapter-draft-service'
-import { ChapterSkeletonService } from '../modules/planning/application/chapter-skeleton-service'
-import { ChapterSkeletonJobService } from '../modules/planning/application/chapter-skeleton-job-service'
 import { ChapterStoryContractService } from '../modules/planning/application/chapter-story-contract-service'
 import { ChapterDetailService } from '../modules/planning/application/chapter-detail-service'
 import { ChapterDetailJobService } from '../modules/planning/application/chapter-detail-job-service'
@@ -45,6 +47,12 @@ import { SettingsStore } from '../platform/settings/settings-store'
 import { ResearchService } from '../modules/worldbuilding/application/research-service'
 import { ResearchLibraryService } from '../modules/library/application/research-library-service'
 import { OutlinePlanningService } from '../modules/planning/application/outline-planning-service'
+import { ProjectAutomationService, type AutomationGeneration } from '../modules/planning/application/project-automation-service'
+import { createProjectAutomationPorts } from '../modules/planning/application/project-automation-ports'
+import { ChapterOutlineConfirmation } from '../modules/planning/application/chapter-outline-confirmation'
+import { ChapterLedgerRevisionService, type ChapterLedgerRevisionAi } from '../modules/planning/application/chapter-ledger-revision-service'
+import { ChapterLedgerRevisionRunner } from '../modules/planning/application/chapter-ledger-revision-runner'
+import { buildWritingAgentApplication } from '../../contracts/assistant/writing-application'
 import { WorkspaceService, normalizeContextBudgetPreferences } from '../modules/library/application/workspace-service'
 import { WorkspaceBootstrapService } from '../modules/library/application/workspace-bootstrap-service'
 import { WorldMapService } from '../modules/world-map/application/world-map-service'
@@ -70,6 +78,7 @@ import { CurrentProjectLegacyWorkspaceSource } from '../modules/library/applicat
 import { ShadowMigrationSessionService } from '../modules/library/application/shadow-migration-session-service'
 import { SqliteManuscriptService } from '../modules/manuscript/application/sqlite-manuscript-service'
 import { SqliteCutoverSessionService } from '../modules/library/application/sqlite-cutover-session-service'
+import { MirrorLayoutMigrationService } from '../modules/manuscript/application/mirror-layout-migration-service'
 import { WorkspaceBackupService } from '../modules/library/application/workspace-backup-service'
 import { ManuscriptExportService } from '../modules/manuscript/application/manuscript-export-service'
 import { RealTrialService } from '../modules/review/application/real-trial-service'
@@ -82,11 +91,11 @@ import { decodeNoArgs } from '../../contracts/ipc'
 import { registerValidatedIpc } from '../platform/ipc/validated-ipc'
 import { registerFieldAssistant } from '../modules/assistant/runtime/field-assistant-runtime'
 import { createWritingPluginRunHost } from '../modules/writing-plugins/runtime/electron-guest-process'
-import { registerCompanionVoice } from '../modules/companion/runtime/companion-voice-runtime'
 import { registerLibraryIpc } from '../modules/library/runtime/ipc'
 import { registerManuscriptIpc } from '../modules/manuscript/runtime/ipc'
 import { registerLibraryImportsIpc } from '../modules/library/runtime/import-ipc'
 import { registerPlanningIpc } from '../modules/planning/runtime/ipc'
+import { VolumeGenerationJobService } from '../modules/planning/application/volume-generation-job-service'
 import { registerModelsIpc } from '../modules/models/runtime/ipc'
 import { registerReviewIpc } from '../modules/review/runtime/ipc'
 import { registerAssistantIpc } from '../modules/assistant/runtime/ipc'
@@ -110,7 +119,9 @@ import { WindowsDpapiModelSecrets } from '../modules/models/adapters/windows-dpa
 
 export async function createDesktopRuntime() {
   const mainDirectory = mainOutputDirectory(__dirname)
-  let companionVoice: ReturnType<typeof registerCompanionVoice> | undefined
+  const localModelRoot = app.isPackaged
+    ? join(app.getPath('userData'), 'companion-voice')
+    : developmentCompanionVoiceRoot(mainDirectory)
   let localModelRuntime: ReturnType<typeof registerLocalModels> | undefined
   let modelConnectionsRuntime: ReturnType<typeof registerModelConnections> | undefined
 
@@ -150,7 +161,12 @@ export async function createDesktopRuntime() {
     settings,
     trashAdapter,
     (path) => databases.readProjectIdentity(path),
-    (root) => newFileProjects.initialize(root)
+    (root) => newFileProjects.initialize(root),
+    async (path, title, manifestHash) => {
+      const database = await databases.openExisting(path)
+      if (!database) return
+      try { database.renameProjectTitle(title, manifestHash) } finally { database.close() }
+    }
   )
   const workspaceWrites = new WorkspaceWriteCoordinator()
   const withWorkspaceDatabaseWrite = <T>(
@@ -169,16 +185,18 @@ export async function createDesktopRuntime() {
         database.close()
       }
     })
-  let configuredAutosaveMergeWindowMs = async () => 30_000
+  let configuredAutosaveMergeWindowMs = async () => 300_000
   const autosaveMergeWindowMs = () => configuredAutosaveMergeWindowMs()
   const fileDocuments = new DocumentService(projects, trashAdapter, undefined, autosaveMergeWindowMs)
   const legacyWorkspace = new CurrentProjectLegacyWorkspaceSource(projects, fileDocuments)
-  const shadowImporter = new ShadowImportService(legacyWorkspace, databases, workspaceWrites)
+  const shadowImporter = new ShadowImportService(
+    legacyWorkspace,
+    databases,
+    workspaceWrites
+  )
   const sqliteManuscripts = new SqliteManuscriptService(databases, trashAdapter, workspaceWrites)
   localModelRuntime = registerLocalModels(
-    app.isPackaged
-      ? join(app.getPath('userData'), 'companion-voice')
-      : join(mainDirectory, '../../../../.local/companion-voice'),
+    localModelRoot,
     join(mainDirectory.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'), 'local-models/text-worker.py'),
     app.getPath('userData')
   )
@@ -207,6 +225,7 @@ export async function createDesktopRuntime() {
     sqliteManuscripts,
     () => projects.currentPath()
   )
+  const mirrorLayoutMigrations = new MirrorLayoutMigrationService(databases, workspaceWrites)
   const workspaceBackups = new WorkspaceBackupService(
     databases,
     () => projects.currentPath(),
@@ -270,7 +289,7 @@ export async function createDesktopRuntime() {
   })
   const research = new ResearchService(settings)
   const researchLibrary = new ResearchLibraryService(projects, sqliteManuscripts)
-  const bookImports = new BookImportService(projects, documents, researchLibrary)
+  const bookImports = new BookImportService(projects, documents)
   const outlinePlanning = new OutlinePlanningService(projects, documents, researchLibrary, sqliteManuscripts, {
     read: () => events.projection.readForConsumer(), sync: async root => (await events.mirrors.retryCaptured(root)).status === 'synced'
   })
@@ -361,6 +380,9 @@ export async function createDesktopRuntime() {
     characterStates,
     workspace
   )
+  const volumeGeneration = new VolumeGenerationJobService(planningPackages, planningDrafts, () => projects.currentPath(),
+    order => documents.outline(order), async () => (await workspace.bookProfile()).plannedVolumes,
+    (order, content) => outlinePlanning.updateOutline(order, content))
   const workspaceBootstrap = new WorkspaceBootstrapService({
     projects,
     documents,
@@ -377,19 +399,31 @@ export async function createDesktopRuntime() {
     importRecoveries: () => bookImports.recoverableManifests(),
     continuation: () => continuationAnalysis.state()
   })
-  const chapterSkeletons = new ChapterSkeletonService(ai, planningPackages, outlinePlanning, workspace, undefined, creativePolicy)
-  const chapterSkeletonJobs = new ChapterSkeletonJobService(
-    chapterSkeletons,
-    async () => (await projects.currentSummary()).id
-  )
   const chapterStoryContracts = new ChapterStoryContractService(ai, outlinePlanning, workspace, creativePolicy)
   const chapterDetails = new ChapterDetailService(ai, planningPackages, outlinePlanning, workspace, undefined, creativePolicy)
   const chapterDetailJobs = new ChapterDetailJobService(
-    chapterDetails,
+    {
+      generate: (...args) => chapterDetails.generate(...args),
+      preview: (operationId, workItemId) => chapterDetails.preview(operationId, workItemId),
+      // 失败时把最近一批模型原文交给任务快照，作者可核对模型实际返回。
+      get lastReviewFailure() { return chapterDetails.lastReviewFailure },
+      get lastRawReply() { return chapterDetails.lastRawReply },
+      discardPreview: (operationId) => chapterDetails.discardPreview(operationId),
+      // 每批完成即落盘，失败时已完成批次仍可在界面上看到。
+      storeChapterDetail: (proposalId, detail) => planningPackages.storeChapterDetail(proposalId, detail)
+    },
     async () => (await projects.currentSummary()).id
   )
-  const planningJobs = new PlanningJobService(planningDrafts, undefined, undefined,
-    new PlanningRecoveryStore(projects, databases, workspaceWrites), planningPackages)
+  const planningJobs = new PlanningJobService({
+    generate: async (workItemId, signal, onProgress, mode = 'full', operation) => {
+      const proposal = await planningDrafts.generate(workItemId, signal, onProgress, mode, operation)
+      const stored = mode === 'volumePlan' ? await planningPackages.mergeVolumePlan(proposal) : await planningPackages.save(proposal)
+      if (mode === 'volumePlan') onProgress?.('volumePlan', 5, '候选已保存，可以查看并编辑')
+      return stored
+    },
+    preview: (operationId, workItemId) => planningDrafts.preview(operationId, workItemId),
+    discardPreview: operationId => planningDrafts.discardPreview(operationId)
+  })
   const chapterDrafts = new ChapterDraftService(ai, documents, workspace, creativePolicy)
   const writingAgent = new WritingAgentService(ai, projects, documents, workspace, chapterDrafts, undefined, contributionContext, creativePolicy)
   const writingAgentPreviews = new WritingAgentPreviewService(projects, writingAgent)
@@ -446,7 +480,7 @@ export async function createDesktopRuntime() {
   const taskCenter = new TaskCenterService(projects, databases)
   const inspiration = new InspirationService(new InspirationStore(userData, 'desktop-author'), inspirationModels(profile => modelConnectionsRuntime.groupModels.capture(profile)), createLibraryCreativePolicyProvider(() => assistantRuntime.plugins))
   const inspirationSelection = new InspirationSelectionService(inspiration, inspirationBooks(projects, researchLibrary))
-  const inspirationVideoRuntime = new NativeVideoAcquisition(userData, app.isPackaged ? join(userData, 'companion-voice') : join(mainDirectory, '../../../../.local/companion-voice'), join(mainDirectory.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'), 'inspiration/worker.py'))
+  const inspirationVideoRuntime = new NativeVideoAcquisition(userData, localModelRoot, join(mainDirectory.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'), 'inspiration/worker.py'))
   const inspirationVideo = new InspirationVideoService(inspiration, new BilibiliSubtitles(), inspirationVideoRuntime)
   registerInspiration(ipcMain, inspiration, inspirationSelection, inspirationVideo)
   app.once('before-quit', () => { inspirationVideoRuntime.shutdown(); void inspirationVideo.shutdown().then(() => inspiration.shutdown()) })
@@ -455,7 +489,50 @@ export async function createDesktopRuntime() {
     adoptionDomains: { characters: { list: async () => sqliteManuscripts.storyEntities(await projects.currentPath()), save: async input => sqliteManuscripts.saveStoryEntity(await projects.currentPath(), input) }, events: { read: () => events.projection.read(), preview: input => events.operations.previewMaterialCandidate(input), prepareAdopt: input => events.operations.preview(input), commit: token => events.operations.commit(token) } },
     domains: { projects, workspace, research: researchLibrary, documents, planning: planningJobs, expansion: outlineExpansions, writing: writingAgentTasks, review: writingAgent } })
   app.once('before-quit', () => groupChat.shutdown())
-  const assistantRuntime = registerFieldAssistant(ipcMain, { projects, workspace, settings, ai, creativePolicy, pluginRunner, onPluginRevoked: (id, bookId) => groupChat.revokePlugin(id, bookId), appRoot: app.getPath('userData'), writing: writingAgentTasks, domains: { projects, workspace, research: researchLibrary, documents, planning: planningJobs, expansion: outlineExpansions, writing: writingAgentTasks, review: writingAgent } })
+  const assistantMarkdownTree = new VirtualMarkdownTreeService({
+    projects,
+    workspace,
+    researchLibrary,
+    documents,
+    sqliteManuscripts,
+    outlinePlanning,
+    reconcileCharacterStates
+  })
+  let assistantMutateNotifyTimer: ReturnType<typeof setTimeout> | undefined
+  const notifyAssistantMarkdownMutated = (relativePath: string) => {
+    if (assistantMutateNotifyTimer) clearTimeout(assistantMutateNotifyTimer)
+    assistantMutateNotifyTimer = setTimeout(() => {
+      assistantMutateNotifyTimer = undefined
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send('tool-bus:workspace-mutated', { tool: 'write_book_markdown', relativePath })
+        }
+      }
+    }, 320)
+  }
+  const assistantRuntime = registerFieldAssistant(ipcMain, {
+    projects,
+    workspace,
+    settings,
+    ai,
+    creativePolicy,
+    pluginRunner,
+    onPluginRevoked: (id, bookId) => groupChat.revokePlugin(id, bookId),
+    appRoot: app.getPath('userData'),
+    writing: writingAgentTasks,
+    domains: {
+      projects,
+      workspace,
+      research: researchLibrary,
+      documents,
+      planning: planningJobs,
+      expansion: outlineExpansions,
+      writing: writingAgentTasks,
+      review: writingAgent,
+      markdownTree: assistantMarkdownTree,
+      notifyMarkdownMutated: notifyAssistantMarkdownMutated
+    }
+  })
   const pluginAuthoring = createNativePluginAuthoring(app.getPath('userData'), assistantRuntime.plugins)
   registerPluginAuthoring(ipcMain, pluginAuthoring)
   const pluginMarket = createNativePluginMarketplace(app.getPath('userData'), pluginAuthoring, assistantRuntime.plugins)
@@ -463,28 +540,23 @@ export async function createDesktopRuntime() {
   const bundledPlugins = new BundledPluginService(bundledPackagePorts(app.getPath('userData')), assistantRuntime.plugins, pluginAuthoring)
   registerBundledPlugins(ipcMain, bundledPlugins)
   const pluginManagement = registerNativePluginManagement(ipcMain, assistantRuntime.plugins, projects, { provenance: async (id, digest) => await bundledPlugins.official(id, digest) ? { distribution: 'official', createdByMe: false } : pluginMarket.provenance(id, digest), beforeInstall: plan => pluginMarket.beforeInstall(plan) })
+  const pluginDiscover = registerPluginDiscoverAndFeeds(ipcMain, app.getPath('userData'), {
+    bundled: bundledPlugins,
+    market: pluginMarket,
+    manager: assistantRuntime.plugins,
+    management: () => pluginManagement
+  })
   assistantRuntime.setPluginToolFactory(createPluginWorkbenchTools({ authoring: pluginAuthoring, market: pluginMarket, bundled: bundledPlugins, manager: assistantRuntime.plugins, composition: new PluginCompositionService(assistantRuntime.plugins), choosePackage: () => pluginManagement.choosePackage() }))
-  companionVoice = registerCompanionVoice(
-    app.isPackaged
-      ? join(app.getPath('userData'), 'companion-voice')
-      : join(mainDirectory, '../../../../.local/companion-voice'),
-    join(mainDirectory, 'companion-voice/worker.py'),
-    localModelRuntime.scheduler,
-    app.getPath('userData'),
-    () => projects.currentSummary()
-  )
-  // A cancelled save/draft guard leaves the application usable, including pet
-  // care IPC. Tear down runtimes only after the windows have actually closed.
+  // Tear down runtimes only after the windows have actually closed.
   app.on('will-quit', () => {
     writingAgentPreviews.cancel()
     assistantRuntime.abortForShutdown()
-    companionVoice?.shutdown()
     events.extraction?.shutdown()
     localModelRuntime?.clear()
     outlineExpansions.abortForShutdown()
+    volumeGeneration.cancelAll()
     ideaGenerations.abortForShutdown()
     planningJobs.cancelAll()
-    chapterSkeletonJobs.cancelAll()
     chapterDetailJobs.cancelAll()
     writingAgentTasks.abortForShutdown()
     annotationRevisions.abortForShutdown()
@@ -496,7 +568,6 @@ export async function createDesktopRuntime() {
     modelConnectionsRuntime?.beginChange(preserveCreation)
     writingAgentPreviews.beginNavigation()
     try {
-      companionVoice?.clear()
       outlineExpansionAdoptions.clear()
       shadowMigrations.clear()
       sqliteCutovers.clear()
@@ -510,11 +581,203 @@ export async function createDesktopRuntime() {
     }
   }
 
+  // 章纲定额变更后的正文修订（PRD R9 / design §3.3）。
+  // 模型走与界面相同的写作任务通道（留 task/artifact），正文走与界面相同的采用事务；
+  // 任何一步不可用都不写正文，只把该章记进待处理清单。
+  const waitForWritingAgent = async (taskId: string, timeoutMs = 10 * 60 * 1000) => {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const task = await writingAgentTasks.status(taskId)
+      if (['succeeded', 'failed', 'cancelled', 'interrupted', 'paused'].includes(task.status)) return task
+      if (Date.now() > deadline) {
+        await writingAgentTasks.cancel(taskId).catch(() => undefined)
+        throw new AppError('FEATURE_UNAVAILABLE', '模型修订超过等待上限，本次修订已停止，正文保持不变。', { recoverable: true })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+    }
+  }
+  const ledgerRevisionAi: ChapterLedgerRevisionAi = {
+    propose: async (request) => {
+      const started = await writingAgentTasks.start({
+        operationId: `chapter-ledger-revision:${request.chapterId}:${request.planFingerprint}:${request.baseBodyVersionId}`,
+        request: {
+          chapterId: request.chapterId,
+          message: request.instruction,
+          currentDraft: request.baseContent,
+          preferredSkill: 'rewrite'
+        }
+      })
+      const finished = await waitForWritingAgent(started.id)
+      if (finished.status !== 'succeeded' || finished.artifact?.status !== 'complete' || !finished.turn?.candidate) {
+        return { reason: finished.error?.message ?? `模型没有给出可用的修订候选（${finished.status}），正文保持不变。` }
+      }
+      const content = buildWritingAgentApplication(finished, {
+        taskId: finished.id,
+        title: request.title,
+        expectedRevision: request.baseRevision,
+        // 与 apply 保持同一套格式：不加首行缩进，段落之间保留空行。
+        formatting: { firstLineIndent: false, paragraphSpacing: true }
+      }).content
+      return { taskRunId: finished.id, artifactId: finished.artifact.id, content }
+    },
+    apply: async (input) => {
+      const applied = await writingAgentApprovals.apply({
+        taskId: input.taskRunId,
+        title: input.title,
+        expectedRevision: input.expectedRevision,
+        // 与 propose 的候选格式化一致：修订不额外改动排版。
+        formatting: { firstLineIndent: false, paragraphSpacing: true }
+      })
+      if (!applied.chapter.bodyVersionId) {
+        throw new AppError('DATABASE_INTEGRITY_FAILED', '修订后的正文版本缺失，未记录为已修订。', { recoverable: false })
+      }
+      return { bodyVersionId: applied.chapter.bodyVersionId }
+    }
+  }
+  const ledgerRevisions = new ChapterLedgerRevisionService({
+    chaptersFrom: async (chapterId) => {
+      const order = await sqliteManuscripts.worldbookChapterOrder(await projects.currentPath())
+      const start = order.findIndex((item) => item.id === chapterId)
+      return start < 0 ? [] : order.slice(start).map((item) => ({ id: item.id, position: item.position, title: '' }))
+    },
+    chapterBody: async (chapterId) => {
+      const chapter = await documents.chapter(chapterId)
+      if (!chapter.bodyVersionId || !chapter.revision) return null
+      return { content: chapter.content, revision: chapter.revision, bodyVersionId: chapter.bodyVersionId, title: chapter.title }
+    },
+    ledgerPlan: async (chapterId) => (await sqliteManuscripts.chapterLedgerPlan(await projects.currentPath(), chapterId))
+      .map((entry) => ({ resourceEntityId: entry.resourceEntityId, resourceName: entry.resourceName, delta: entry.delta })),
+    materializedPlan: async (chapterId) => sqliteManuscripts.chapterMaterializedLedger(await projects.currentPath(), chapterId),
+    chapterOutlineVersion: async (chapterId) => {
+      try {
+        const version = await workspace.chapterContractVersion(chapterId)
+        return { fingerprint: version.fingerprint, outlineHash: version.outlineHash }
+      } catch {
+        // 章纲还没有确认版本时不给指纹：宁可留空，也不编一版来源。
+        return null
+      }
+    },
+    revisions: async (filter) => sqliteManuscripts.chapterLedgerRevisions(await projects.currentPath(), filter),
+    recordRevision: async (input) => sqliteManuscripts.recordChapterLedgerRevision(await projects.currentPath(), input),
+    resolveRevision: async (input) => sqliteManuscripts.resolveChapterLedgerRevision(await projects.currentPath(), input),
+    newId: () => randomUUID()
+  }, ledgerRevisionAi)
+  // 数据库 / 调度故障不再被静默吞掉：runner 记下失败并留下日志，确认章纲本身仍然成功。
+  const ledgerRevisionRunner = new ChapterLedgerRevisionRunner(ledgerRevisions)
+
+  // 章纲确认即记账（PRD R6 / AC8）：界面「确认章纲」与项目级自动化共用同一个入口，
+  // 确认 → 记住重算前的定额 → 覆盖账目并重算余额 → 调度受影响正文修订。
+  const chapterOutlineConfirmation = new ChapterOutlineConfirmation({
+    confirmChapterOutline: (chapterId) => outlinePlanning.confirmChapterOutline(chapterId),
+    materializedLedger: async (chapterId) => sqliteManuscripts.chapterMaterializedLedger(await projects.currentPath(), chapterId),
+    materializeLedger: async (chapterId) => {
+      await sqliteManuscripts.materializeChapterLedger(await projects.currentPath(), chapterId)
+    },
+    // 章纲引用与记账同一时点落库：确认这一版就把四槽位引用挂到章纲节点上。
+    materializeEntityRefs: async (chapterId) => {
+      await sqliteManuscripts.materializeChapterOutlineEntityRefs(await projects.currentPath(), chapterId)
+    },
+    // 受影响正文由真实模型通道修订；模型不可用时只记待处理清单，不改正文。
+    // 数据库 / 调度故障不吞掉：交给 runner 记进可观察的失败记录，确认本身仍然成功。
+    scheduleRevision: ({ chapterId, previousEntries }) => {
+      void ledgerRevisionRunner.scheduleAfterConfirm({ chapterId, previousEntries })
+    }
+  })
+
+  // 项目级自动化的模型通道（PRD R4）：只接已经存在的正式入口，缺哪一项就按
+  // 「模型不可用 / 缺生成通道」中断，绝不在本地伪造章纲、账目、事件或正文。
+  // - 章纲：与界面「生成本章故事章纲」相同的模型入口，再走界面保存章纲的入口；
+  // - 正文：与界面「AI 生成本章」相同的写作任务与采用事务（留 task/artifact、可回滚）。
+  // - 命名、账目定额、本章事件目前没有可安全复用的正式模型入口，故意不接线。
+  const automationGeneration: AutomationGeneration = {
+    draftChapterOutline: async (chapterId) => {
+      const candidate = await projects.runInCurrentBook(() => chapterStoryContracts.generate(chapterId))
+      if (!candidate.content.trim()) {
+        throw new AppError('AI_RESPONSE_INVALID', '模型没有给出可用的章纲内容，本章章纲保持不变。', { recoverable: true })
+      }
+      await outlinePlanning.updateChapterOutline(chapterId, candidate.content)
+    },
+    draftChapter: async (chapterId) => {
+      const chapter = await documents.chapter(chapterId)
+      if (!chapter.revision) {
+        throw new AppError('CONFLICT', '本章正文缺少可核对的版本标识，自动化没有写正文。', { recoverable: true })
+      }
+      const started = await writingAgentTasks.start({
+        operationId: `project-automation-prose:${chapterId}:${chapter.revision}`,
+        request: {
+          chapterId,
+          message: '按已确认的本章章纲写完整一章正文，只写这一章，不写下一章。',
+          currentDraft: '',
+          preferredSkill: 'continue'
+        }
+      })
+      const finished = await waitForWritingAgent(started.id)
+      if (finished.status !== 'succeeded' || finished.artifact?.status !== 'complete' || !finished.turn?.candidate) {
+        throw new AppError(
+          'FEATURE_UNAVAILABLE',
+          finished.error?.message ?? `模型没有给出可用的正文候选（${finished.status}），正文保持不变。`,
+          { recoverable: true }
+        )
+      }
+      const applied = await writingAgentApprovals.apply({
+        taskId: finished.id,
+        title: chapter.title,
+        expectedRevision: chapter.revision,
+        // 与界面默认排版一致：首行缩进、段间空行。
+        formatting: { firstLineIndent: true, paragraphSpacing: true }
+      })
+      if (!applied.chapter.bodyVersionId) {
+        throw new AppError('DATABASE_INTEGRITY_FAILED', '模型候选没有落地成新的正文版本，本章记为未完成。', { recoverable: false })
+      }
+      return { bodyVersionId: applied.chapter.bodyVersionId }
+    }
+  }
+
+  // 项目级自动化（PRD R4）：只读快照、写入口与模型通道全部来自现有服务，
+  // 每一步都与界面点击的是同一个入口，因此门禁、记账与版本记录完全一致。
+  const automation = new ProjectAutomationService(createProjectAutomationPorts({
+    settings: () => workspace.automationSettings(),
+    saveSettings: (level) => workspace.saveAutomationSettings(level),
+    chapters: async () => (await documents.chapters()).map((chapter) => ({ id: chapter.id, position: chapter.position })),
+    chapter: async (chapterId) => {
+      const chapter = await documents.chapter(chapterId)
+      return { id: chapter.id, position: chapter.position, bodyVersionId: chapter.bodyVersionId ?? null }
+    },
+    chapterOutline: async (chapterId) => {
+      const [outline, status] = await Promise.all([documents.chapterOutline(chapterId), outlinePlanning.status(chapterId)])
+      return { content: outline.content, confirmed: status.chapter?.review.status === 'confirmed', stale: Boolean(status.chapter?.stale) }
+    },
+    workflowStatus: async (chapterId) => {
+      const status = await workspace.workflowStatus(chapterId)
+      return { readyForProse: status.readyForProse, missingForProse: status.missingForProse }
+    },
+    storyEntities: async () => (await sqliteManuscripts.storyEntities(await projects.currentPath())).map((entity) => ({
+      entityType: entity.entityType,
+      canonicalName: entity.canonicalName,
+      nameStatus: entity.nameStatus
+    })),
+    // 与界面「确认章纲」完全相同的入口：确认的同时记账并重算余额。
+    confirmChapterOutline: async (chapterId) => {
+      await chapterOutlineConfirmation.confirm(chapterId)
+    },
+    chapterLedgerPlan: async (chapterId) => sqliteManuscripts.chapterLedgerPlan(await projects.currentPath(), chapterId),
+    chapterMaterializedLedger: async (chapterId) => sqliteManuscripts.chapterMaterializedLedger(await projects.currentPath(), chapterId),
+    replaceChapterLedgerPlan: async (chapterId, entries) => {
+      await sqliteManuscripts.replaceChapterLedgerPlan(await projects.currentPath(), chapterId, entries.map((entry) => ({
+        resourceEntityId: entry.resourceEntityId,
+        delta: entry.delta,
+        note: entry.note
+      })))
+    },
+    resourceLedger: async () => sqliteManuscripts.resourceLedger(await projects.currentPath()),
+    generation: automationGeneration
+  }))
+
+
   registerValidatedIpc(ipcMain, 'app:version', decodeNoArgs, () => app.getVersion())
 
   registerLibraryIpc({
     projects,
-    companionVoice,
     settings,
     modelConnectionsRuntime,
     changeWorkItem,
@@ -522,12 +785,14 @@ export async function createDesktopRuntime() {
     shadowMigrations,
     sqliteCutovers,
     sqliteManuscripts,
+    mirrorLayoutMigrations,
     projectAi,
     workspaceBackups,
     autoBackupStatus,
     runAutomaticBackup,
     workspaceBootstrap,
-    workspace
+    workspace,
+    automation
   })
   registerManuscriptIpc({
     projects,
@@ -545,13 +810,15 @@ export async function createDesktopRuntime() {
     planningJobs,
     projects,
     planningPackages,
-    chapterSkeletonJobs,
     chapterDetailJobs,
     sqliteManuscripts,
     ideaGenerations,
     outlineExpansions,
+    volumeGeneration,
     workspace,
-    outlineExpansionAdoptions
+    outlineExpansionAdoptions,
+    ledgerRevisions: ledgerRevisionRunner,
+    outlineConfirmations: chapterOutlineConfirmation
   })
   registerModelsIpc({ projectAi, ai })
   registerReviewIpc({
@@ -578,15 +845,62 @@ export async function createDesktopRuntime() {
     sqliteManuscripts,
     taskCenter
   })
-  registerWorldbuildingIpc({ settings, research, researchLibrary, workspace, foundationDrafts })
+  registerWorldbuildingIpc({ settings, research, researchLibrary, workspace, foundationDrafts, projects })
   registerTimelineIpc({ researchLibrary, workspace, events })
   registerCharactersIpc({ sqliteManuscripts, projects, workspace })
   registerWorldMapIpc({ worldMapWorkspace, worldMap, worldMapGeneration })
+
+  const mcpAndToolBus = registerMcpAndToolBus(ipcMain, {
+    userDataDir: userData,
+    mainDirectory,
+    ipcEvents: ipcMain,
+    projects,
+    createProject: input => modelConnectionsRuntime!.create(input),
+    changeWorkItem: operation => changeWorkItem(operation),
+    defaultLibraryParentDir: async () => {
+      const loaded = await settings.load()
+      if (loaded.libraryRoot) return loaded.libraryRoot
+      if (loaded.recentProjects.length > 0) return dirname(resolve(loaded.recentProjects[0]!))
+      return process.env.LANJIAN_SMOKE_CREATE_PARENT ?? join(app.getPath('documents'), '岚笺作品')
+    },
+    workspace,
+    workspaceBackups,
+    researchLibrary,
+    onlineResearch: research,
+    documents,
+    sqliteManuscripts,
+    outlinePlanning,
+    writingAgent,
+    writingAgentTasks,
+    projectAi,
+    localModels: localModelRuntime.service,
+    localModelFeed: localModelRuntime.feed,
+    pluginManagement: () => pluginManagement,
+    pluginManager: assistantRuntime.plugins,
+    pluginDiscover: () => pluginDiscover,
+    reconcileCharacterStates
+  })
+  app.on('will-quit', () => {
+    void mcpAndToolBus.shutdown()
+  })
+
+  const voiceService = registerVoiceControl(ipcMain, {
+    userDataDir: userData,
+    toolBus: mcpAndToolBus.toolBus,
+    projectAi,
+    globalConnections: modelConnectionsRuntime.globals,
+    ai
+  })
+  app.on('will-quit', () => {
+    voiceService.shutdown()
+  })
+
   return {
-    companionVoice,
     writingAgentPreviews,
     localModelRuntime,
     modelConnectionsRuntime,
+    mcpAndToolBus,
+    voiceService,
     scenarioServices: {
       projects,
       documents,

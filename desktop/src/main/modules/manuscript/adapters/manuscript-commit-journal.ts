@@ -6,10 +6,11 @@ import { AppError } from '../../../core/errors/app-error'
 import type { WorkspaceDatabasePort } from '../../../core/ports/workspace-database'
 import { ManuscriptTextObjects } from './manuscript-text-objects'
 import { projectExistingPath, projectExistingPathSync, projectTargetPathSync } from '../../../platform/storage/project-path'
+import { isValidManuscriptOrOutlineMirrorPath } from '../domain/mirror-paths'
 
-const commandNames = ['writeFormalChapter', 'writeFormalOutline', 'adoptChapterEvent', 'appendFormalOutlineChildren', 'applyWritingAgentArtifact', 'saveReviewedDraft',
-  'createFormalChapter', 'startChapterFromOutline', 'stageAutosaveCheckpoint', 'finalizeAutosaveCheckpoint',
-  'updateChapterPlanning', 'archiveFormalChapter', 'restoreArchivedFormalChapter', 'promoteIdeaToSummary'] as const
+const commandNames = ['writeFormalChapter', 'writeFormalOutline', 'createFormalVolumeOutline', 'appendFormalOutlineChildren', 'applyWritingAgentArtifact', 'saveReviewedDraft',
+  'createFormalChapter', 'startChapterFromOutline', 'stageAutosaveCheckpoint', 'finalizeAutosaveCheckpoint', 'finalizeOutlineAutosaveCheckpoint',
+  'updateChapterPlanning', 'archiveFormalChapter', 'restoreArchivedFormalChapter'] as const
 type CommandName = typeof commandNames[number]
 export type ManuscriptCommand = { [K in CommandName]: { name: K; args: Parameters<WorkspaceDatabasePort[K]> } }[CommandName]
 export type ManuscriptFileIntent = { relativePath: string; previousHash: string | null; hash: string | null }
@@ -199,8 +200,7 @@ function decodeCurrentBytes(bytes: Buffer): { content: string; hash: string } {
 }
 
 function manuscriptPath(path: string): void {
-  if (typeof path !== 'string' || path.length > 1024 || !/^(正文|大纲)\/.+\.md$/.test(path) || /[\\:\0]/.test(path)
-    || path.split('/').some(part => !part || part === '.' || part === '..' || /[ .]$/.test(part))) throw new AppError('PATH_ESCAPE', '稿件路径无效。', { recoverable: true })
+  if (!isValidManuscriptOrOutlineMirrorPath(path)) throw new AppError('PATH_ESCAPE', '稿件路径无效。', { recoverable: true })
 }
 function hashBytes(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex') }
 function code(error: unknown): unknown { return error && typeof error === 'object' && 'code' in error ? error.code : undefined }

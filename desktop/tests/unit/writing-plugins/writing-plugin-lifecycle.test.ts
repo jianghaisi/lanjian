@@ -115,7 +115,8 @@ test('junction escape blocks install and uninstall without touching target files
 })
 test('revocation can read authorization state without deadlocking the mutation lane', async () => {
   const f = await setup(); let index = await f.enabled()
-  const manager = new WritingPluginManager(f.store, async () => { assert.equal((await manager.list()).plugins[0].enabled, false) })
+  // 回调里回读 manager，显式标注类型才能让编译器接受这个自引用。
+  const manager: WritingPluginManager = new WritingPluginManager(f.store, async () => { assert.equal((await manager.list()).plugins[0].enabled, false) })
   index = await manager.setEnabled('author.rhythm', false, [], index.revision)
   assert.equal(index.plugins[0].enabled, false)
 })

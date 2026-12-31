@@ -102,28 +102,36 @@ test('legacy shared settings retain their original budget without adaptive migra
   assert.equal(JSON.stringify(settings), before)
 })
 
-test('unknown output notes distinguish explicit budgets from automatic compatibility budgets', () => {
+test('unknown output sends no limit field instead of guessing one', () => {
   const target = { ...google, baseUrl: 'https://gateway.example.test' }
   const explicit = compileGeneration(custom({ maxTokens: 3072 }), 'prose', target)
   assert.equal(explicit.parameters.maxOutputTokens, 3072)
   assert.match(explicit.notes.join(' '), /自定义.*3072/)
-  assert.doesNotMatch(explicit.notes.join(' '), /使用兼容输出预算/)
   for (const policy of [auto(), custom({})]) {
     const automatic = compileGeneration(policy, 'prose', target)
-    assert.equal(automatic.parameters.maxOutputTokens, 8192)
-    assert.match(automatic.notes.join(' '), /兼容输出预算/)
+    // 供应商没声明上限、作者也没填：请求里不带输出上限字段，由服务决定。
+    assert.deepEqual(automatic.parameters, {})
+    assert.match(automatic.notes.join(' '), /不发送输出上限/)
+    // 内部估算仍按任务预算，只用于分批与超时，不发出去。
+    assert.equal(automatic.outputTokens, 16384)
   }
+  // 任务不同，估算不同：拆一批章纲不需要正文那么大的空间。
+  assert.equal(compileGeneration(auto(), 'chapterOutline', target).outputTokens, 8192)
+  assert.equal(compileGeneration(auto(), 'review', target).outputTokens, 8192)
 })
 
 test('automatic creative budgets vary by task and omit optional sampling/thinking; unknown gateways never inherit official identity', () => {
-  assert.deepEqual(compileGeneration(auto(), 'prose', google).parameters, { maxOutputTokens: 16384 })
-  assert.deepEqual(compileGeneration(auto(), 'review', google).parameters, { maxOutputTokens: 8192 })
-  assert.deepEqual(compileGeneration(auto(), 'prose', google, 'probe').parameters, { maxOutputTokens: 8192 })
+  assert.deepEqual(compileGeneration(auto(), 'prose', google).parameters, {})
+  assert.deepEqual(compileGeneration(auto(), 'review', google).parameters, {})
+  assert.deepEqual(compileGeneration(auto(), 'prose', google, 'probe').parameters, {})
   assert.equal(compileGeneration(auto('gpt-4.1'), 'prose', { ...openai, model: 'gpt-4.1' }, 'probe').outputTokens, 128)
   const gateway = { ...google, baseUrl: 'https://my-gateway.example.test' }
   assert.equal(modelCapabilities(gateway).thinking.status, 'unknown')
-  assert.deepEqual(compileGeneration(auto(), 'prose', gateway).parameters, { maxOutputTokens: 8192 })
-  assert.deepEqual(compileGeneration(auto(), 'prose', { ...gateway, metadata: { id: google.model } }).parameters, { maxOutputTokens: 8192 })
+  assert.deepEqual(compileGeneration(auto(), 'prose', gateway).parameters, {})
+  assert.deepEqual(compileGeneration(auto(), 'prose', { ...gateway, metadata: { id: google.model } }).parameters, {})
+  // Anthropic Messages 的 max_tokens 必填，省略会被直接拒绝，只能按任务预算给值。
+  const anthropic = { protocol: 'anthropic-native' as const, baseUrl: 'https://relay.example.test', model: 'claude-alias' }
+  assert.deepEqual(compileGeneration(auto('claude-alias'), 'prose', anthropic).parameters, { max_tokens: 16384 })
   assert.throws(() => compileGeneration(custom({ thinking: { kind: 'effort', value: 'high' } }), 'prose', gateway))
   assert.equal(modelCapabilities({ ...google, baseUrl: 'https://generativelanguage.googleapis.com.evil.test' }).source, 'unknown')
   assert.equal(modelCapabilities({ ...google, model: 'gemini-3.8-flash-high' }).thinking.status, 'unknown')
@@ -132,7 +140,7 @@ test('automatic creative budgets vary by task and omit optional sampling/thinkin
 test('explicit zero survives and automatic tokens clamp to endpoint metadata; thinking boolean is not an enum', () => {
   const target = { ...google, baseUrl: 'https://gateway.example.test', metadata: { id: google.model, outputTokenLimit: 4096, maxTemperature: 2, topP: .95, thinking: true } }
   const effective = compileGeneration(custom({ temperature: 0, topP: 0 }), 'prose', target)
-  assert.deepEqual(effective.parameters, { maxOutputTokens: 4096, temperature: 0, topP: 0 })
+  assert.deepEqual(effective.parameters, { temperature: 0, topP: 0 })
   assert.equal(effective.capabilities.thinking.status, 'unknown')
   assert.throws(() => compileGeneration(custom({ maxTokens: 8192 }), 'prose', target), /4096/)
   assert.throws(() => compileGeneration(auto(), 'prose', { ...target, metadata: { id: google.model, supportedGenerationMethods: ['embedContent'] } }), /文字模型/)
@@ -148,7 +156,7 @@ test('Gemini exact-model thinking levels and budgets use distinct wire fields an
 })
 
 test('OpenAI reasoning uses completion ceiling, validates sampling combinations and tools compatibility', () => {
-  assert.deepEqual(compileGeneration(custom({ thinking: { kind: 'effort', value: 'high' } }, 'gpt-5'), 'prose', openai).parameters, { max_completion_tokens: 16384, reasoning_effort: 'high' })
+  assert.deepEqual(compileGeneration(custom({ thinking: { kind: 'effort', value: 'high' } }, 'gpt-5'), 'prose', openai).parameters, { reasoning_effort: 'high' })
   assert.throws(() => compileGeneration(custom({ temperature: .8 }, 'gpt-5'), 'prose', openai))
   assert.throws(() => compileGeneration(custom({ temperature: .8 }, 'gpt-5.6-sol'), 'prose', { ...openai, model: 'gpt-5.6-sol' }), /none/)
   assert.equal(compileGeneration(custom({ temperature: .8, thinking: { kind: 'effort', value: 'none' } }, 'gpt-5.6-sol'), 'prose', { ...openai, model: 'gpt-5.6-sol' }).parameters.temperature, .8)
@@ -193,7 +201,7 @@ test('ordinary, streaming and tools send identical effective parameters, with no
   await ai.complete('test'); await ai.streamComplete('test')
   await (await ai.prepareToolConversation('prose')).step([{ role: 'user', content: 'test' }], [], new AbortController().signal)
   for (const body of requests) {
-    assert.equal(body.reasoning_effort, 'high'); assert.equal(body.max_completion_tokens, 16384)
+    assert.equal(body.reasoning_effort, 'high'); assert.equal('max_completion_tokens' in body, false)
     assert.equal('temperature' in body, false); assert.equal('top_p' in body, false); assert.equal('max_tokens' in body, false)
   }
 })
@@ -211,15 +219,47 @@ test('run snapshots deep-copy intent and metadata; one-off model override recomp
   await run.complete('test')
   await run.complete('test', '', '', 'prose', undefined, 'gpt-5')
   assert.equal(requests[0].temperature, .5); assert.equal(requests[0].max_completion_tokens, 12000)
-  assert.equal('temperature' in requests[1], false); assert.equal(requests[1].max_completion_tokens, 16384)
+  assert.equal('temperature' in requests[1], false); assert.equal('max_completion_tokens' in requests[1], false)
 })
 
 test('length finishes fail instead of presenting truncated text as complete on JSON and SSE', async t => {
   const c = { kind: 'openai-compatible' as const, connectionId: 'writer', connectionName: 'test', baseUrl: 'https://fixture.test/v1', apiKey: 'synthetic', profile: auto('alias') }
   const ai = new AiClient({ resolve: async () => c, resolveConnection: async () => c })
   t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] }))
-  await assert.rejects(ai.complete('test'), /预算上限/)
+  // 未声明上限时，报错直接给出可填写的建议值，作者确认即可，不必自己估。
+  await assert.rejects(ai.complete('test'), (error: unknown) => {
+    const message = String((error as Error).message)
+    assert.match(message, /预算上限/)
+    assert.match(message, /把最大输出填为 16384 tokens（本次任务建议值）/)
+    return true
+  })
   await assert.rejects(ai.streamComplete('test'), /预算上限/)
   t.mock.method(globalThis, 'fetch', async () => new Response('data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } }))
   await assert.rejects(ai.streamComplete('test'), /预算上限/)
+})
+
+test('an undeclared model is asked without any output limit field', async t => {
+  const requests: any[] = []
+  const c = { kind: 'openai-compatible' as const, connectionId: 'writer', connectionName: 'test', baseUrl: 'https://fixture.test/v1', apiKey: 'synthetic', profile: auto('alias') }
+  const ai = new AiClient({ resolve: async () => c, resolveConnection: async () => c })
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)))
+    return Response.json({ choices: [{ message: { content: '正文' }, finish_reason: 'stop' }] })
+  })
+  await ai.complete('test')
+  assert.equal('max_tokens' in requests[0]!, false)
+  assert.equal('max_completion_tokens' in requests[0]!, false)
+})
+
+test('a declared ceiling is also left to the provider default', async t => {
+  const requests: any[] = []
+  const c = { kind: 'openai-compatible' as const, connectionId: 'writer', connectionName: 'test', baseUrl: openai.baseUrl, apiKey: 'synthetic', profile: auto('gpt-4.1') }
+  const ai = new AiClient({ resolve: async () => c, resolveConnection: async () => c })
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)))
+    return Response.json({ choices: [{ message: { content: '正文' }, finish_reason: 'stop' }] })
+  })
+  await ai.complete('test')
+  assert.equal('max_completion_tokens' in requests[0]!, false)
+  assert.equal('max_tokens' in requests[0]!, false)
 })

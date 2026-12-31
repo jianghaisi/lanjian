@@ -1,7 +1,7 @@
 import { modelHttpError, readModelError, rethrowModelTransport } from './model-service-errors'
-import { consumeProviderResponse, generationDiagnostics, assertSuccessfulStop } from './provider-transport'
+import { consumeProviderResponse, generationDiagnostics, assertSuccessfulStop, outputLimitSuggestion } from './provider-transport'
 import type { GeneratedText } from '../../../../contracts/models/generation-diagnostics'
-import type { AiFunctionTool, AiToolMessage } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AiFunctionTool, AiToolMessage, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import { consumeGeminiToolResponse, geminiToolBody } from './gemini-tool-conversation'
 import { compileRemoteConfig, type CompiledRemoteConfig } from '../domain/generation-config'
 import { decodeCatalogEntry, type ModelCatalogEntry } from '../../../../contracts/models/model-catalog-metadata'
@@ -90,8 +90,8 @@ export class GeminiNativeTextClient {
     const model = config.profile.model
     return Object.freeze({
       model, connectionId: config.connectionId,
-      step: async (messages: AiToolMessage[], tools: AiFunctionTool[], signal: AbortSignal, onDelta?: (content: string) => void) => {
-        const body = geminiToolBody(messages, tools, config.generation.parameters)
+      step: async (messages: AiToolMessage[], tools: AiFunctionTool[], signal: AbortSignal, onDelta?: (content: string) => void, image?: AssistantImageInput) => {
+        const body = geminiToolBody(messages, tools, config.generation.parameters, image)
         const timeoutMs = generationTimeoutMs(JSON.stringify(body).length, config.profile.maxTokens)
         const response = await this.request(
           `/v1beta/models/${encodeURIComponent(model)}:${onDelta ? 'streamGenerateContent?alt=sse' : 'generateContent'}`,
@@ -157,7 +157,7 @@ export class GeminiNativeTextClient {
         timeoutMs
       )
       const payload = await readJson(response)
-      if (config.generation.policyVersion === 2) assertSuccessfulStop(isRecord(payload) ? payload.candidates?.[0]?.finishReason : undefined, ['STOP'])
+      if (config.generation.policyVersion === 2) assertSuccessfulStop(isRecord(payload) ? payload.candidates?.[0]?.finishReason : undefined, ['STOP'], outputLimitSuggestion(config))
       return { content: extractFinalText(payload), diagnostics: geminiDiagnostics(config,payload) }
     } catch (error) {
       // A strength-specific request may already have reached the provider;
@@ -185,7 +185,7 @@ export class GeminiNativeTextClient {
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
     if (contentType.includes('application/json')) {
       const payload = await readJson(response), content = extractFinalText(payload)
-      if (config.generation.policyVersion === 2) assertSuccessfulStop(isRecord(payload) ? payload.candidates?.[0]?.finishReason : undefined, ['STOP'])
+      if (config.generation.policyVersion === 2) assertSuccessfulStop(isRecord(payload) ? payload.candidates?.[0]?.finishReason : undefined, ['STOP'], outputLimitSuggestion(config))
       await onDelta?.(content, content)
       return { content, diagnostics: geminiDiagnostics(config,payload) }
     }

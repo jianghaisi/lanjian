@@ -1,0 +1,93 @@
+/* Populated chronicle records share the paper window, without legacy white plates.
+   All records, sources and mutations remain in their existing feature owners. */
+.ledger-record-shortcut { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench {
+ --ledger-inset:clamp(18px,2.5cqw,36px);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.chronicle-auxiliary-heading {
+ margin:0;padding:18px var(--ledger-inset)!important;gap:12px 24px;border-bottom:1px solid var(--line);
+}
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.chronicle-auxiliary-heading h2 { display:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-heading-actions { display:flex;align-items:center;gap:12px;flex:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-record-shortcut { display:inline-flex;align-items:center;gap:16px;white-space:nowrap;font:500 13px/1.4 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-read-source { border:0;padding:0;color:var(--muted);font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.timeline-readonly-shell { padding:22px var(--ledger-inset) 32px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-shell> :is(.timeline-readonly-heading,.character-line-sheet,.timeline-readonly-empty) { width:100%;max-width:none; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading { gap:14px 24px;align-items:baseline;margin:0 0 22px;padding:0 0 16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading>div { display:flex;align-items:baseline;flex-wrap:wrap;gap:10px 14px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading span { font:12px/1.5 var(--sans);letter-spacing:.06em; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading b { font:500 16px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading>small { font:12px/1.7 var(--sans);color:var(--muted); }
+
+/* Foresight reads as a chronological notebook alongside its original action form. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-workbench { min-height:0;grid-template-columns:minmax(0,1fr) minmax(260px,30%);gap:32px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.foreshadow-sheet,.character-line-sheet) { margin:0;border:0;background:transparent;box-shadow:none;color:var(--ink); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header { min-height:0;align-items:flex-start;padding:0 0 22px;gap:20px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header>div { align-items:flex-start;gap:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header i { width:32px;height:32px;border-color:var(--line);border-radius:50%;color:var(--gold);font-size:14px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header :is(small,em) { font-size:12px;line-height:1.5;letter-spacing:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header h3 { white-space:normal;overflow:visible;overflow-wrap:anywhere;font:600 24px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header>em { margin-top:2px;border:0;border-radius:3px;background:color-mix(in srgb,currentColor 8%,transparent); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>dl>div { padding:14px 18px;gap:6px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>dl>div:first-child { padding-left:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet dt { font:12px/1.5 var(--sans);letter-spacing:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet dd { font:14px/1.6 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet dd button { color:var(--gold);border-color:var(--line); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history { padding:8px 0 0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history>li { padding:20px 0;gap:16px;border-color:var(--line); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history>li>i { border-color:var(--line);color:var(--gold);border-radius:50%; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history>li>div { gap:8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history header b { font:600 14px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history :is(header span,small) { font:12px/1.5 var(--sans); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-history p { font:15px/1.85 var(--serif);color:var(--ink-2);overflow-wrap:anywhere; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-action-form { padding:20px;gap:16px;background:color-mix(in srgb,var(--gold) 3%,transparent);border-color:var(--line);border-radius:6px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-action-form :is(label,small) { font:12px/1.6 var(--sans);letter-spacing:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-action-form :is(input,select,textarea) { background:var(--surface-raised);color:var(--ink);font:14px/1.6 var(--sans);border-color:var(--line); }
+
+/* Character index remains independent of the projection/data owners. */
+:root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.character-atlas { padding:22px var(--ledger-inset) 28px;background:transparent; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-body { grid-template-columns:minmax(240px,.38fr) minmax(0,1fr);gap:28px;padding-top:22px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-cards { gap:8px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-card { background:transparent;border-color:var(--line);padding:16px;border-radius:6px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-card.selected { background:color-mix(in srgb,var(--gold) 6%,transparent);border-color:color-mix(in srgb,var(--gold) 60%,var(--line));color:var(--ink); }
+:root[data-ui-style=spatial] .studio.windowed-workspace :is(.atlas-monogram,.atlas-dossier-monogram) { background:transparent;border:1px solid var(--line);color:var(--gold);border-radius:50%; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-card-identity b { font:600 16px/1.6 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier { border:0;border-left:1px solid var(--line);background:transparent;border-radius:0;outline-offset:2px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading { padding:0 0 20px 28px;gap:16px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading h3 { font:600 26px/1.5 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-detail-scroll { padding:16px 0 0 28px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-fields>div { padding:16px 0;gap:18px; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-fields dt { font:12px/1.7 var(--sans);color:var(--muted); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .atlas-fields dd { font:15px/1.85 var(--serif); }
+:root[data-ui-style=spatial] .studio.windowed-workspace .character-line-sheet { padding:0; }
+:root[data-ui-style=spatial] .studio.windowed-workspace .character-line-axis p { font:15px/1.85 var(--serif); }
+
+@container paper-window (max-width:850px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-workbench { grid-template-columns:minmax(0,1fr);gap:28px; }
+}
+@container paper-window (max-width:700px) or (max-height:480px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.chronicle-auxiliary-heading { padding:10px 18px!important;gap:8px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.timeline-readonly-shell { padding:14px 18px 24px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading { flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:18px;padding-bottom:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .timeline-readonly-heading>small { max-width:none;text-align:left; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header h3 { font-size:21px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header { gap:10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .foreshadow-sheet>header i { display:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .ledger-workbench>.character-atlas { height:auto;overflow:visible;padding:12px 18px 24px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-body { display:block;overflow:visible; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-catalogue { overflow:visible; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));max-height:220px;overflow:auto;flex:none; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier { margin-top:22px;padding-top:14px;border:0;border-top:1px solid var(--line);overflow:visible; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading { padding:0 0 16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading .atlas-index-return { display:inline-flex;grid-column:1/-1;justify-self:start;border:0;background:transparent;padding:4px 0;min-height:28px;color:var(--gold); }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-detail-scroll { padding:14px 0 0;overflow:visible; }
+}
+@container paper-window (max-height:480px) {
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading { padding-bottom:10px;gap:8px 12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading h3 { font-size:20px;margin:0 0 4px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-monogram { inline-size:32px;font-size:20px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-dossier-heading .atlas-index-return { min-block-size:24px;padding:0;font-size:12px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-detail-scroll { padding-top:10px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-source-strip { margin-bottom:4px; }
+ :root[data-ui-style=spatial] .studio.windowed-workspace .atlas-fields>div { padding:10px 0;gap:4px; }
+}

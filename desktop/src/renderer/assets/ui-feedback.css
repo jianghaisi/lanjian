@@ -1,0 +1,567 @@
+/*
+ * Meta Astryx x VS Code Unified 4-Tier Feedback & Modal System
+ * Tier 1: Global Top Notification Banner (UiBanner / UiBannerStack)
+ * Tier 2: Contextual Inline Semantic Alert (UiAlert) & Flat Desktop Dialog
+ * Tier 3: Stackable Toast & Actionable Snackbar (UiToastRegion)
+ * Tier 4: Status Bar Notification Center & Do Not Disturb Drawer (UiNotificationCenter)
+ *
+ * NOTE: Every :hover background strictly uses theme tokens (never #hex, rgb(), --studio-coral, or --gold)
+ * to stay 100% compliant with tests/unit/app/theme-accent.test.ts across all 17 palettes.
+ */
+
+@layer feedback {
+  :root {
+    --ui-info-fg: var(--vsc-accent, var(--jade));
+    --ui-info-bg: color-mix(in srgb, var(--vsc-accent, var(--jade)) 10%, var(--vsc-bg-editor, var(--surface-raised)));
+    --ui-info-border: color-mix(in srgb, var(--vsc-accent, var(--jade)) 34%, var(--vsc-border, var(--line)));
+
+    --ui-success-fg: var(--jade);
+    --ui-success-bg: color-mix(in srgb, var(--jade) 12%, var(--vsc-bg-editor, var(--surface-raised)));
+    --ui-success-border: color-mix(in srgb, var(--jade) 38%, var(--vsc-border, var(--line)));
+
+    --ui-warning-fg: var(--gold);
+    --ui-warning-bg: color-mix(in srgb, var(--gold) 12%, var(--vsc-bg-editor, var(--surface-raised)));
+    --ui-warning-border: color-mix(in srgb, var(--gold) 42%, var(--vsc-border, var(--line)));
+
+    --ui-danger-fg: var(--danger);
+    --ui-danger-bg: color-mix(in srgb, var(--danger) 10%, var(--vsc-bg-editor, var(--surface-raised)));
+    --ui-danger-border: color-mix(in srgb, var(--danger) 42%, var(--vsc-border, var(--line)));
+
+    --ui-locked-fg: var(--vsc-fg-secondary, var(--ink-2));
+    --ui-locked-bg: color-mix(in srgb, var(--vsc-fg, var(--ink)) 5%, var(--vsc-bg-sidebar, var(--surface)));
+    --ui-locked-border: var(--vsc-border-strong, var(--line-strong));
+  }
+
+  @keyframes vsc-icon-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .vsc-vector-icon.is-spinning {
+    animation: vsc-icon-spin 900ms linear infinite;
+  }
+
+  /* ========================================================================
+     Tier 1: Global Top Notification Bar (UiBannerStack & UiBanner)
+     ======================================================================== */
+  .ui-banner-stack {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    z-index: 38;
+  }
+
+  .ui-banner {
+    --banner-accent: var(--ui-info-fg);
+    --banner-bg: var(--ui-info-bg);
+    --banner-border: var(--ui-info-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 32px;
+    padding: 4px 12px;
+    background: var(--banner-bg);
+    border-bottom: 1px solid var(--banner-border);
+    box-shadow: inset 3px 0 0 var(--banner-accent);
+    color: var(--vsc-fg, var(--ink));
+    font: 500 12px/1.4 var(--sans);
+  }
+
+  .ui-banner--success {
+    --banner-accent: var(--ui-success-fg);
+    --banner-bg: var(--ui-success-bg);
+    --banner-border: var(--ui-success-border);
+  }
+
+  .ui-banner--warning {
+    --banner-accent: var(--ui-warning-fg);
+    --banner-bg: var(--ui-warning-bg);
+    --banner-border: var(--ui-warning-border);
+  }
+
+  .ui-banner--danger {
+    --banner-accent: var(--ui-danger-fg);
+    --banner-bg: var(--ui-danger-bg);
+    --banner-border: var(--ui-danger-border);
+  }
+
+  .ui-banner--locked {
+    --banner-accent: var(--ui-locked-fg);
+    --banner-bg: var(--ui-locked-bg);
+    --banner-border: var(--ui-locked-border);
+  }
+
+  .ui-banner__lead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .ui-banner__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--banner-accent);
+  }
+
+  .ui-banner__copy {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+
+  .ui-banner__title {
+    font-weight: 600;
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  .ui-banner__message {
+    font-weight: 400;
+    color: var(--vsc-fg-secondary, var(--ink-2));
+  }
+
+  .ui-banner__actions {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ui-banner__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 23px;
+    padding: 0 9px;
+    border: 1px solid var(--vsc-border-strong, var(--line-strong));
+    border-radius: 4px;
+    background: var(--vsc-bg-editor, var(--surface-raised));
+    color: var(--vsc-fg, var(--ink));
+    font: 500 11.5px/1 var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ui-banner__btn:hover:not(:disabled) {
+    background: var(--vsc-hover);
+  }
+
+  .ui-banner__btn.is-primary {
+    border-color: var(--vsc-accent, var(--jade));
+    background: var(--vsc-accent, var(--jade));
+    color: var(--action-primary-text, #ffffff);
+  }
+
+  .ui-banner__btn.is-primary:hover:not(:disabled) {
+    background: var(--vsc-accent-hover, var(--jade-deep));
+    border-color: var(--vsc-accent-hover, var(--jade-deep));
+  }
+
+  .ui-banner__close {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vsc-fg-muted, var(--muted));
+    cursor: pointer;
+  }
+
+  .ui-banner__close:hover {
+    background: var(--vsc-hover);
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  /* ========================================================================
+     Tier 2: Contextual Inline Alert (UiAlert) & Global [role="alert"] Parity
+     ======================================================================== */
+  .ui-alert {
+    --alert-accent: var(--ui-info-fg);
+    --alert-bg: var(--ui-info-bg);
+    --alert-border: var(--ui-info-border);
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border: 1px solid var(--alert-border);
+    border-left: 3px solid var(--alert-accent);
+    border-radius: var(--vsc-radius-sm, 5px);
+    background: var(--alert-bg);
+    color: var(--vsc-fg, var(--ink));
+    font: 400 12.5px/1.55 var(--sans);
+  }
+
+  .ui-alert--compact {
+    align-items: center;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .ui-alert--success {
+    --alert-accent: var(--ui-success-fg);
+    --alert-bg: var(--ui-success-bg);
+    --alert-border: var(--ui-success-border);
+  }
+
+  .ui-alert--warning {
+    --alert-accent: var(--ui-warning-fg);
+    --alert-bg: var(--ui-warning-bg);
+    --alert-border: var(--ui-warning-border);
+  }
+
+  .ui-alert--danger {
+    --alert-accent: var(--ui-danger-fg);
+    --alert-bg: var(--ui-danger-bg);
+    --alert-border: var(--ui-danger-border);
+  }
+
+  .ui-alert--locked {
+    --alert-accent: var(--ui-locked-fg);
+    --alert-bg: var(--ui-locked-bg);
+    --alert-border: var(--ui-locked-border);
+  }
+
+  .ui-alert__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin-top: 1px;
+    color: var(--alert-accent);
+  }
+
+  .ui-alert--compact .ui-alert__icon {
+    margin-top: 0;
+  }
+
+  .ui-alert__body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+  }
+
+  .ui-alert__title {
+    margin: 0;
+    font: 600 12.5px/1.35 var(--sans);
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  .ui-alert__content {
+    margin: 0;
+    color: var(--vsc-fg-secondary, var(--ink-2));
+    overflow-wrap: anywhere;
+  }
+
+  .ui-alert__actions {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  /* Standardize legacy inline [role="alert"] paragraphs across 30+ feature views */
+  :is(p, div)[role="alert"]:not(.ui-alert):not(.ui-banner):not(.ui-toast):not(.assistant-chat-message) {
+    margin: 6px 0;
+    padding: 7px 11px;
+    border: 1px solid var(--ui-danger-border);
+    border-left: 3px solid var(--ui-danger-fg);
+    border-radius: var(--vsc-radius-sm, 5px);
+    background: var(--ui-danger-bg);
+    color: var(--vsc-fg, var(--ink));
+    font: 400 12px/1.55 var(--sans);
+  }
+
+  /* Standardize native <dialog class="planning-dialog"> & operation dialogs */
+  dialog.planning-dialog,
+  dialog.operation-dialog {
+    padding: 18px 20px;
+    border: 1px solid var(--vsc-border-strong, var(--line-strong));
+    border-radius: var(--vsc-radius-md, 8px);
+    background: var(--vsc-bg-editor, var(--surface-raised));
+    color: var(--vsc-fg, var(--ink));
+    box-shadow: 0 18px 48px color-mix(in srgb, var(--ink) 26%, transparent);
+  }
+
+  /* ========================================================================
+     Tier 3: Stackable Toast & Actionable Snackbar (UiToastRegion)
+     ======================================================================== */
+  .ui-toast-region {
+    position: fixed;
+    right: 14px;
+    bottom: 32px;
+    z-index: 1180;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 8px;
+    width: min(380px, calc(100vw - 28px));
+    pointer-events: none;
+  }
+
+  .ui-toast {
+    --toast-accent: var(--ui-info-fg);
+    pointer-events: auto;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--vsc-border-strong, var(--line-strong));
+    border-left: 3px solid var(--toast-accent);
+    border-radius: var(--vsc-radius-sm, 5px);
+    background: var(--vsc-bg-editor, var(--surface-raised));
+    color: var(--vsc-fg, var(--ink));
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 22%, transparent);
+    overflow: hidden;
+  }
+
+  .ui-toast--success {
+    --toast-accent: var(--ui-success-fg);
+  }
+
+  .ui-toast--warning {
+    --toast-accent: var(--ui-warning-fg);
+  }
+
+  .ui-toast--error {
+    --toast-accent: var(--ui-danger-fg);
+  }
+
+  .ui-toast--loading {
+    --toast-accent: var(--vsc-accent, var(--jade));
+  }
+
+  .ui-toast--snackbar {
+    align-items: center;
+    padding: 9px 11px;
+  }
+
+  .ui-toast__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin-top: 1px;
+    color: var(--toast-accent);
+  }
+
+  .ui-toast--snackbar .ui-toast__icon {
+    margin-top: 0;
+  }
+
+  .ui-toast__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+  }
+
+  .ui-toast__title {
+    margin: 0;
+    font: 600 12.5px/1.38 var(--sans);
+    color: var(--vsc-fg, var(--ink));
+    overflow-wrap: anywhere;
+  }
+
+  .ui-toast__desc {
+    margin: 0;
+    font: 400 11.5px/1.48 var(--sans);
+    color: var(--vsc-fg-muted, var(--muted));
+    overflow-wrap: anywhere;
+  }
+
+  .ui-toast__progress {
+    height: 3px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--vsc-bg-sidebar, var(--surface-muted));
+    overflow: hidden;
+  }
+
+  .ui-toast__progress > span {
+    display: block;
+    height: 100%;
+    background: var(--toast-accent);
+    transition: width 160ms ease;
+  }
+
+  .ui-toast__actions {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 4px;
+  }
+
+  .ui-toast__action-btn {
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--vsc-accent, var(--jade));
+    border-radius: 4px;
+    background: var(--vsc-accent-soft, var(--jade-wash));
+    color: var(--vsc-accent, var(--jade));
+    font: 600 11.5px/1 var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ui-toast__action-btn:hover {
+    background: var(--vsc-accent, var(--jade));
+    color: var(--action-primary-text, #ffffff);
+  }
+
+  .ui-toast__action-btn.is-secondary {
+    border-color: var(--vsc-border, var(--line));
+    background: transparent;
+    color: var(--vsc-fg-secondary, var(--ink-2));
+  }
+
+  .ui-toast__action-btn.is-secondary:hover {
+    background: var(--vsc-hover);
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  .ui-toast__close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vsc-fg-muted, var(--muted));
+    cursor: pointer;
+  }
+
+  .ui-toast__close:hover {
+    background: var(--vsc-hover);
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  .ui-toast-list-enter-active,
+  .ui-toast-list-leave-active,
+  .ui-toast-list-move {
+    transition: opacity 160ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .ui-toast-list-enter-from,
+  .ui-toast-list-leave-to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  /* ========================================================================
+     Tier 4: VS Code Status Bar Notification Center Drawer
+     ======================================================================== */
+  .ui-notification-center {
+    position: fixed;
+    right: 10px;
+    bottom: 30px;
+    z-index: 1185;
+    display: flex;
+    flex-direction: column;
+    width: min(400px, calc(100vw - 20px));
+    max-height: min(460px, calc(100vh - 80px));
+    border: 1px solid var(--vsc-border-strong, var(--line-strong));
+    border-radius: var(--vsc-radius-md, 8px);
+    background: var(--vsc-bg-editor, var(--surface-raised));
+    color: var(--vsc-fg, var(--ink));
+    box-shadow: 0 14px 36px color-mix(in srgb, var(--ink) 26%, transparent);
+    overflow: hidden;
+  }
+
+  .ui-notification-center__head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px 0 12px;
+    border-bottom: 1px solid var(--vsc-border, var(--line));
+    background: var(--vsc-bg-sidebar, var(--surface));
+  }
+
+  .ui-notification-center__title {
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: 0.02em;
+    color: var(--vsc-fg, var(--ink));
+  }
+
+  .ui-notification-center__tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .ui-notification-center__list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ui-notification-center__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--vsc-border, var(--line));
+    font-size: 12px;
+  }
+
+  .ui-notification-center__item:last-child {
+    border-bottom: 0;
+  }
+
+  .ui-notification-center__item:hover {
+    background: var(--vsc-hover);
+  }
+
+  .ui-notification-center__item.is-unread {
+    background: color-mix(in srgb, var(--vsc-accent, var(--jade)) 5%, transparent);
+  }
+
+  .ui-notification-center__meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 3px;
+    color: var(--vsc-fg-muted, var(--muted));
+    font-size: 11px;
+  }
+
+  .ui-notification-center__empty {
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--vsc-fg-muted, var(--muted));
+    font-size: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vsc-vector-icon.is-spinning,
+    .ui-toast-list-enter-active,
+    .ui-toast-list-leave-active,
+    .ui-toast-list-move {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

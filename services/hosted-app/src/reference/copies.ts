@@ -35,7 +35,7 @@ export class ReferenceCopies {
         }
         await stage('definitions', async () => {
           await r.workspace.saveBookProfile({ ...await r.workspace.bookProfile(), genre: b.genre, coreIdea: b.coreIdea, targetWordsPerChapter: 1000 })
-          await r.workspace.saveFoundation({ creationPath: 'materials', sourceNotes: `${b.permission}\n示例版本：${b.version}\n完整五章短篇；可自由编辑副本。`, worldView: b.worldView, useRealms: true, useSystem: true })
+          await r.workspace.saveFoundation({ creationPath: 'materials', worldView: `${b.worldView}\n\n${b.permission}\n示例版本：${b.version}\n完整五章短篇；可自由编辑副本。`, useRealms: true, useSystem: true })
           await r.workspace.saveRealms(b.realms.map(x => ({ ...x })))
           await r.workspace.saveSystemTemplate(b.systemTemplate)
           for (const c of b.characters) {
@@ -59,18 +59,13 @@ export class ReferenceCopies {
             if (review.status === 'attention') await r.planning.acknowledgeOutlineReview(scope)
             await r.planning.confirmPlanningOutline(scope)
           }
-          const entries = b.chapters.map((c, i) => ({ chapter: chapters[i]!.id, volume: 1, volumeChapter: i + 1, title: c.title, coreEvent: c.event, characters: [...c.characters], location: c.location, result: c.result }))
-          const skeleton = await r.planning.inspectFormalSkeleton(entries, 1)
-          await r.planning.adoptFormalSkeleton(entries, 1, skeleton.fingerprint)
         })
         const chapters = await r.documents.chapters()
         for (const [i, c] of b.chapters.entries()) {
           const chapterId = chapters[i]!.id
           await stage(`outline:${i}`, async () => {
             if ((await r.documents.chapterOutline(chapterId)).content !== c.outline) {
-              const plan = await r.planning.prepareChapterEvent(chapterId, 1, c.title, c.outline,
-                { time: c.time, characters: [...c.characters], location: c.location, event: c.event, result: c.result, evidenceRefs: [], confidence: 1 })
-              await r.planning.commitChapterEvent(plan.root, plan.command)
+              await r.planning.updateChapterOutline(chapterId, c.outline, 1)
             }
             await r.planning.confirmChapterOutline(chapterId)
           })

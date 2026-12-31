@@ -68,8 +68,8 @@ test('application and projectless fields use official methods without capturing 
   await f.service.start(f.request()); const task = await f.settle()
   assert.equal(task.status, 'completed'); assert.equal(f.captures(), 0); assert.doesNotMatch(f.calls[0].context, /个人字段方法/)
   assert.equal(task.candidate?.creativePolicy?.[0].pluginId, 'lanjian.official.story-planning')
-  const application = fixture('LibraryAppearance.background'); application.output('paper')
-  const request = application.request(); request.target.options = ['paper', 'wood']
+  const application = fixture('Appearance.backdropMode'); application.output('image')
+  const request = application.request(); request.target.options = ['palette', 'image']
   await application.service.start(request); assert.equal((await application.settle()).status, 'completed'); assert.equal(application.captures(), 0)
 })
 

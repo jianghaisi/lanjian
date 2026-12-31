@@ -31,7 +31,6 @@ export class ChapterDraftService {
       this.documents.chapterOutline(chapterId), this.documents.chapter(chapterId),
       this.workspace.chapterEvents(chapterId), this.workspace.chapterContractVersion(chapterId)
     ])
-    assertContractEventVersions(version, events)
     const contract = buildChapterContract(chapterId, outline.content, version, events, chapter.position)
     // Prepared agent contexts already budget the selected methods as required sources.
     let methodContext = ''
@@ -74,7 +73,6 @@ export class ChapterDraftService {
       this.workspace.bookProfile()
     ])
     signal?.throwIfAborted()
-    assertContractEventVersions(version, events)
     const contract = buildChapterContract(chapterId, outline.content, version, events, chapter.position)
     const policy = options?.policy ?? await this.capturePolicy()
     const methods = options?.methods ?? {
@@ -148,29 +146,8 @@ export class ChapterDraftService {
     }
     const current = await this.workspace.chapterContractVersion(chapterId)
     if (current.fingerprint !== expectedFingerprint) {
-      throw new AppError('CONFLICT', '生成期间章纲或正式事件版本已变化，请重新生成。', { recoverable: true, details: { chapterId } })
+      throw new AppError('CONFLICT', '生成期间章纲版本已变化，请重新生成。', { recoverable: true, details: { chapterId } })
     }
-  }
-}
-
-function assertContractEventVersions(
-  version: ChapterContractVersionRef,
-  events: Array<{ id: string; versionId?: string; phase?: 'planned' | 'realized' | 'deviated' | 'legacy-unknown' }>
-): void {
-  const ids = [...events.map((event) => event.id)].sort()
-  if (ids.length !== version.eventIds.length || ids.some((id, index) => id !== [...version.eventIds].sort()[index])) {
-    throw new AppError('CONFLICT', '章纲确认引用的事件集合已经变化，请重新确认章纲。', { recoverable: true })
-  }
-  const actual = events
-    .filter((event): event is typeof event & { versionId: string; phase: NonNullable<typeof event.phase> } => Boolean(event.versionId && event.phase))
-    .map((event) => ({ eventId: event.id, versionId: event.versionId, phase: event.phase }))
-    .sort((left, right) => left.eventId.localeCompare(right.eventId))
-  const expected = [...(version.eventVersions ?? [])].sort((left, right) => left.eventId.localeCompare(right.eventId))
-  if (actual.length !== expected.length || actual.some((item, index) => {
-    const reference = expected[index]
-    return reference?.eventId !== item.eventId || reference.versionId !== item.versionId || reference.phase !== item.phase
-  })) {
-    throw new AppError('CONFLICT', '章纲确认引用的正式事件版本已经变化，请重新确认章纲。', { recoverable: true })
   }
 }
 

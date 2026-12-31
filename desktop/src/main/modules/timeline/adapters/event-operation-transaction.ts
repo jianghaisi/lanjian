@@ -3,7 +3,11 @@ import { AppError } from '../../../core/errors/app-error'
 import type { WorkspaceCanonicalEventRecord, WorkspaceEventReadPort } from '../../../core/ports/workspace-database'
 import { decodeEventOperation, decodeEventOperationAuthority, type EventOperationReview } from '../domain/event-operations'
 import { assertEventCanArchive, type EventSourceAlias } from '../domain/event-archive-guard'
-import { assertStoryIdentifier, storyEventVersionPayload, type StoryEventVersion, type StorySourceEdge } from '../domain/story-event-version'
+import {
+  assertStoryIdentifier, storyEventContentPayload, storyEventVersionPayload,
+  type StoryEventVersion, type StorySourceEdge
+} from '../domain/story-event-version'
+import { resolveEventSubjects } from './event-subject-refs'
 import { eventSourceFingerprint, eventSnapshotFromDatabase } from './event-source-snapshot'
 import { eventReceiptHash, timestamp } from './event-migration-receipt-evidence'
 import { readEventOperationReceipt } from './event-operation-receipt-reader'
@@ -103,14 +107,26 @@ export function writeReviewedEventOperation(database: DatabaseSync, read: Worksp
       }
       if (latest) sources.push({ relation: 'supersedes', source: { kind: 'event', id: eventId, revision: latest.id } })
       const candidateAuthority = materialAuthority || modelAuthority
-      const payload = storyEventVersionPayload({ content, status: candidateAuthority ? 'candidate' : 'approved',
+      // 批准/保存时把作者写的名字就地绑定成稳定 ID：版本载荷只保留 ID，名称由实体解析。
+      // 采纳候选（adopt）严格沿用已存内容，不改写它原有的身份形态。
+      const subjects = command.kind === 'adopt' ? null : resolveEventSubjects(database, projectId, newId, content, committedAt)
+      const resolved = subjects ? { ...content, characters: subjects.characters, location: subjects.location, subjectIds: subjects.subjectIds } : content
+      const payload = storyEventVersionPayload({ content: resolved, status: candidateAuthority ? 'candidate' : 'approved',
         creator: modelAuthority ? 'model-candidate' : manuscriptAuthority ? 'manuscript-extraction' : 'author', sources,
         phase: command.kind === 'adopt' ? latest!.phase : manuscriptAuthority ? 'realized' : 'planned',
         granularity: command.kind === 'adopt' ? latest!.granularity : command.granularity })
-      noOp = command.kind === 'edit' && latest!.status === 'approved'
-        && latest!.granularity === payload.granularity && JSON.stringify(latest!.content) === JSON.stringify(payload.content)
+      // 同形比较：历史事件原样保存仍然是空操作，不会因为绑定 ID 而改写已确认内容。
+      const sameContent = (left: typeof content, right: typeof content) =>
+        JSON.stringify(storyEventContentPayload(left)) === JSON.stringify(storyEventContentPayload(right))
+      noOp = command.kind === 'edit' && latest!.status === 'approved' && latest!.granularity === payload.granularity
+        && (sameContent(latest!.content, resolved) || sameContent(latest!.content, content))
       if (!noOp) {
-        if (command.kind === 'create') owners.insertEvent({ ...payload.content, id: eventId, status: payload.status,
+        // 投影仍按解析后的名称存储，保存到版本里的是同一批稳定 ID。
+        if (command.kind === 'create') owners.insertEvent({ time: resolved.time, event: resolved.event,
+          characters: [...subjects!.characters], location: subjects!.location,
+          ...(resolved.result === undefined ? {} : { result: resolved.result }),
+          evidenceRefs: resolved.evidenceRefs.map(({ sourceId, excerpt }) => ({ sourceId, excerpt })),
+          confidence: resolved.confidence, id: eventId, status: payload.status,
           createdAt: committedAt, ...(payload.status === 'approved' ? { approvedAt: committedAt } : {}) })
         const version = versions.append(eventId, latest?.id ?? null, payload, committedAt)
         versionId = version.id

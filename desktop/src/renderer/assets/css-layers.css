@@ -1,0 +1,29 @@
+/*
+ * Deterministic 6-Tier CSS @layer Cascade Entry for Lanjian V3
+ * Order: tokens < base < components < features < feedback < (SFC scoped & workbench authority)
+ */
+@layer tokens, base, components, features, feedback;
+
+@import './narrative-tokens.css' layer(tokens);
+@import './studio-home-typography.css' layer(tokens);
+@import './appearance-tunings.css' layer(tokens);
+@import './interaction-motion.css' layer(tokens);
+
+@import './desktop.css' layer(base);
+@import './workflow-guidance.css' layer(base);
+@import './library-settings.css' layer(base);
+
+@import './search-fields.css' layer(components);
+@import './ui-fields.css' layer(components);
+@import './ui-controls.css' layer(components);
+
+@import './window-inspiration.css' layer(features);
+@import './studio-planning-surfaces.css' layer(features);
+@import './studio-manuscript-dialogs.css' layer(features);
+@import './studio-settings-paper.css' layer(features);
+@import './materials-workbench.css' layer(features);
+@import './window-plugin-market.css' layer(features);
+@import './profile-definition-cards.css' layer(features);
+@import './foundation-field-layout.css' layer(features);
+
+@import './ui-feedback.css' layer(feedback);

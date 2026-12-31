@@ -29,7 +29,7 @@ const server = createServer(async (req, res) => {
     }
     else if (prompt.includes('"authorRequest":"字段姓名专项"')) { fieldGeneration++; value = { value: fieldGeneration === 1 ? story.replace('管理员让林舟核对登记簿', '管理员让他核对登记簿') : story } }
     else if (prompt.includes('"authorRequest":"字段歧义专项"')) value = { value: '林舟和管理员停下，他拿过旧信。' }
-    else if (prompt.startsWith('你现在是只读的章节契约审校员')) value = { summary: '节点覆盖，保留表达建议。', passed: true, beats: [{ id: 'B1', status: 'covered', evidence: story }, { id: 'B2', status: 'covered', evidence: story }], boundary: { entryRespected: true, exitReached: true, evidence: story }, foreshadowing: [], violations: [], introducedFacts: [], characterChanges: [], characterConflicts: [], literaryFindings: [literaryFinding] }
+    else if (prompt.includes('你现在是只读的章节契约审校员')) value = { summary: '节点覆盖，保留表达建议。', passed: true, beats: [{ id: 'B1', status: 'covered', evidence: story }, { id: 'B2', status: 'covered', evidence: story }], boundary: { entryRespected: true, exitReached: true, evidence: story }, foreshadowing: [], violations: [], introducedFacts: [], characterChanges: [], characterConflicts: [], literaryFindings: [literaryFinding] }
     else if (prompt.includes('只输出小说正文')) value = prose
     else if (prompt.includes('生成创作蓝图')) value = { premise: '核对旧信', worldView: '旧城中的现实调查。', characters: [{ name: '林舟', role: '调查者', arcSeed: '核对信件后寻找见证人。' }], powerSystem: '', cheatSystem: '', rationale: '事件结果引出下一步。' }
     else if (prompt.includes('覆盖全书的总纲')) value = { title: '旧信', summary: '林舟核对旧信，发现差异后寻找管理员。', content: `${needsNameCorrection ? story.replace('管理员让林舟核对登记簿', '管理员让他核对登记簿') : story}当年的管理员拿出原始登记，解释了誊抄的错误。林舟寄出回信，停止怀疑朋友，林舟和朋友重新开始往来。` }
@@ -67,11 +67,13 @@ async function closeNormally() {
   app = null
 }
 async function openBook() {
-  await page.reload(); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
-  await page.locator('[data-library-view="all"]').click()
+  await page.reload()
+  const bootEnter = page.getByTestId('app-boot-enter'); if (await bootEnter.count()) await bootEnter.click()
+  await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
   await page.locator('.work-item-open').filter({ hasText: '故事大纲隔离验证' }).first().click()
-  await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' })
-  await page.locator('[data-nav-parent="planning"] svg').first().click()
+  await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' }).catch(() => {})
+  await page.getByTestId('home-module-planning').click()
+  await page.locator('[data-nav-leaf="chapter-outline"]').first().click()
   await page.getByTestId('planning-chapter-1').click()
   await page.getByTestId('outline-inspector-toggle').click()
   await page.getByTestId('chapter-story-constraints').waitFor()
@@ -95,7 +97,8 @@ try {
     const profile = await api.workspace.getBookProfile()
     await api.workspace.saveBookProfile({ ...profile, plannedVolumes: 1, chaptersPerVolume: 18, targetWordsPerChapter: 2000 })
     step = 'foundation'
-    await api.workspace.saveFoundation({ creationPath: 'materials', sourceNotes: '林舟核对旧信，发现不同后寻找管理员，误会解除。', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.workspace.saveFoundation({ creationPath: 'materials', worldView: '普通旧城', useRealms: false, useSystem: false })
+    await api.research.createSource({ title: '姓名质量作者资料', sourceType: 'manual', excerpt: '林舟核对旧信，发现不同后寻找管理员，误会解除。', userNotes: '' })
     step = 'create chapter'
     await api.chapters.create()
     step = 'initialize isolated event authority'
@@ -172,7 +175,8 @@ try {
   await writeFile(join(output, 'constraints-125.png'), Buffer.from(await owner.evaluate(async w => (await w.webContents.capturePage()).toPNG().toString('base64')), 'base64'))
   checks.push('visible preparation, exact preview/adoption, confirmation and compact 125% layout')
   assert.equal(needsNameCorrection, false)
-  await page.getByRole('button', { name: '书稿', exact: true }).click()
+  await page.getByTestId('studio-home').click()
+  await page.getByTestId('home-module-manuscript').click()
   const chapters = page.locator('[data-nav-leaf="chapters"]'); if (await chapters.isVisible()) await chapters.click()
   await page.getByRole('button', { name: '打开智能助笔侧栏', exact: true }).click()
   await page.getByTestId('field-assistant-instruction').fill('按已确认章纲生成候选。中文输入验证。')
@@ -185,22 +189,23 @@ try {
   await writeFile(join(output, 'writing-task.json'), JSON.stringify(completed, null, 2))
   assert.equal(completed.status, 'succeeded', JSON.stringify(completed.error))
   assert.deepEqual(completed.turn.proposal.report.literaryFindings, [literaryFinding])
-  await page.reload(); await page.getByTestId('app-boot-enter').click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
-  await page.locator('[data-library-view="all"]').click(); await page.locator('.work-item-open').filter({ hasText: '故事大纲隔离验证' }).first().click(); await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: '书稿', exact: true }).click()
+  await page.reload(); const reopenedBootEnter = page.getByTestId('app-boot-enter'); if (await reopenedBootEnter.count()) await reopenedBootEnter.click(); await page.getByTestId('app-boot').waitFor({ state: 'hidden' })
+  await page.locator('.work-item-open').filter({ hasText: '故事大纲隔离验证' }).first().click(); await page.getByTestId('workspace-loading').waitFor({ state: 'hidden' })
+  await page.getByTestId('home-module-manuscript').click()
   const reopenedChapters = page.locator('[data-nav-leaf="chapters"]'); if (await reopenedChapters.isVisible()) await reopenedChapters.click()
   const openAssistant = page.getByRole('button', { name: '打开智能助笔侧栏', exact: true }); if (await openAssistant.isVisible()) await openAssistant.click()
   const reportPanel = page.locator('.agent-candidate-check').first()
   await reportPanel.waitFor({ timeout: 60000 })
   const reportOwner = await app.browserWindow(page)
   await reportOwner.evaluate(w => { w.setContentSize(1600, 1000); w.webContents.setZoomFactor(1) })
-  await reportPanel.getByText('人物与场景问题 · 1 项', { exact: true }).click()
-  await reportPanel.getByText('修改方向：' + literaryFinding.correction, { exact: true }).waitFor()
+  const findingsPanel = reportPanel.getByTestId('review-findings')
+  await findingsPanel.waitFor()
+  await findingsPanel.getByText(literaryFinding.correction, { exact: true }).waitFor()
   await reportPanel.scrollIntoViewIfNeeded()
   const reportGeometry = await reportPanel.evaluate(el => { const rect = el.getBoundingClientRect(); return { left: rect.left, right: rect.right, viewport: innerWidth, overflow: el.scrollWidth > el.clientWidth + 1 } })
   assert.ok(reportGeometry.left >= 0 && reportGeometry.right <= reportGeometry.viewport + 1 && !reportGeometry.overflow, JSON.stringify(reportGeometry))
   await writeFile(join(output, 'literary-report-geometry.json'), JSON.stringify(reportGeometry, null, 2))
-  assert.ok((await reportPanel.textContent()).includes('表达建议：动作可以更具体。'))
+  const reportText = await reportPanel.textContent(); assert.ok(reportText.includes('动作可以更具体。') && reportText.includes('表达建议'), reportText)
   assert.equal((await page.evaluate(() => window.novelDesktop.chapters.get(1))).content, '')
   await page.screenshot({ path: join(output, 'literary-report.png') })
   checks.push('Chinese composer input, formal event + confirmed story contract, normal IPC start and streamed candidate, new literary advice persists and renders visibly at 1600px/100% after reload; original prose remains empty')

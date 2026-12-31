@@ -206,3 +206,4 @@ test('pure writing-budget snapshot exposes no mutation port and leaves database 
   await f.authority.readProjectWritingConfigForGuard(f.project.path)
   assert.deepEqual(await readFile(path), before); assert.deepEqual(await readFile(mirror).catch(() => null), mirrorBefore); assert.equal(f.calls.length, 0)
 })
+

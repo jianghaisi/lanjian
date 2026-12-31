@@ -63,14 +63,14 @@ async function checkAudioInterruption() {
     let session = 0
     for (const name of ['status', 'configure', 'prepare', 'open', 'request', 'cancel', 'close', 'warmup', 'suspend']) ipcMain.removeHandler(`companion-voice:${name}`)
     const ok = value => ({ ok: true, value })
-    ipcMain.handle('companion-voice:status', () => ok({ installed: false, textInstalled: false, speechInstalled: true, profile: 'gpt-sovits-v2-fp16' }))
+    ipcMain.handle('companion-voice:status', () => ok({ installed: false, textInstalled: false, speechInstalled: true, profile: 'gpt-sovits-v5turbo-fp16' }))
     for (const name of ['configure', 'prepare', 'cancel', 'close', 'suspend']) ipcMain.handle(`companion-voice:${name}`, () => ok(true))
     ipcMain.handle('companion-voice:warmup', () => { throw new Error('fixture must never warm a model') })
     ipcMain.handle('companion-voice:open', () => ok({ sessionId: `audio-fixture-${++session}` }))
     ipcMain.handle('companion-voice:request', async (event, input) => {
       if (input.action !== 'preview') throw new Error('only fixed diagnostic preview is allowed')
       const base = { sessionId: input.sessionId, requestId: input.requestId }
-      event.sender.send('companion-voice:event', { ...base, sequence: 0, kind: 'audio', sampleRate: 24000, pcm: new Uint8Array(144000) })
+      event.sender.send('companion-voice:event', { ...base, sequence: 0, kind: 'audio', sampleRate: 48000, pcm: new Uint8Array(144000) })
       await new Promise(resolve => setTimeout(resolve, 300))
       return ok({ text: '隔离播放通道测试，非模型推理。' })
     })

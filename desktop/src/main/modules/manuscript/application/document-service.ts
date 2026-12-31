@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, stat, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import type { Chapter, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, DeletedChapterSummary, OutlineDocument, OutlineList, OutlineUpdateResult, OutlineVolume, StageOutlineUpdateResult } from '../../../../contracts/index'
+import type { Chapter, ChapterMirrorRecoveryPreview, ChapterMirrorRecoveryResult, ChapterOutlineDocument, ChapterRevision, ChapterRevisionReason, DeletedChapterSummary, OutlineDocument, OutlineList, OutlineUpdateResult, OutlineVolume } from '../../../../contracts/index'
 import { AppError } from '../../../core/errors/app-error'
 import { parseChapterFileName } from '../domain/chapter-file'
 import type {
@@ -77,9 +77,56 @@ export class DocumentService {
     return (await this.storedChapters()).map(withoutPath)
   }
 
+  /** Read legacy files for migration even when a stale SQLite database claims authority. */
+  async legacyChapters(): Promise<Chapter[]> {
+    return (await this.storedChapters()).map(withoutPath)
+  }
+
+  private async listBodyMarkdownEntries(root: string): Promise<Array<{ dir: string; file: string; rel: string }>> {
+    let entries: import('node:fs').Dirent[] = []
+    try { entries = await readdir(root, { withFileTypes: true }) } catch { return [] }
+    const found: Array<{ dir: string; file: string; rel: string }> = []
+    for (const entry of entries) {
+      if (entry.isFile() && parseChapterFileName(entry.name)) {
+        found.push({ dir: root, file: entry.name, rel: entry.name })
+      } else if (entry.isDirectory()) {
+        const subDir = contained(root, join(root, entry.name))
+        const subFiles = await readdir(subDir).catch(() => [])
+        for (const sub of subFiles) {
+          if (parseChapterFileName(sub)) found.push({ dir: subDir, file: sub, rel: `${entry.name}/${sub}` })
+        }
+      }
+    }
+    return found
+  }
+
+  async legacyManuscriptRevision(): Promise<string> {
+    const root = await this.root('正文')
+    const found = (await this.listBodyMarkdownEntries(root)).sort((a, b) => a.rel.localeCompare(b.rel, 'zh-CN'))
+    if (!found.length) return createHash('sha256').update('empty-manuscript').digest('hex')
+    const identities = found.map((item) => parseChapterFileName(item.file)!)
+    if (new Set(identities.map((item) => item.id)).size !== identities.length) {
+      throw new AppError('INVALID_PROJECT_STATE', '检测到重复的章节文件编号，请先处理同编号稿件', { recoverable: true })
+    }
+    const records: string[] = []
+    for (const item of found) {
+      const path = await this.existingPath(contained(root, join(item.dir, item.file)))
+      const metadata = await stat(path, { bigint: true })
+      if (metadata.isFile()) records.push(`${item.rel}\u0000${metadata.size}\u0000${metadata.mtimeNs}`)
+    }
+    let order = ''
+    try { order = await readFile(await this.chapterOrderFile(), 'utf8') }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    return createHash('sha256').update(records.join('\n')).update('\u0000order\u0000').update(order).digest('hex')
+  }
+
   async validateChapterOrderLedger(): Promise<void> {
     const formal = await this.formalManuscript()
     if (formal) return formal.authority.validate(formal.workItemId)
+    return this.legacyValidateChapterOrderLedger()
+  }
+
+  async legacyValidateChapterOrderLedger(): Promise<void> {
     let parsed: unknown
     try { parsed = JSON.parse(await readFile(await this.chapterOrderFile(), 'utf8')) }
     catch (error) {
@@ -93,9 +140,8 @@ export class DocumentService {
   async unsequencedChapters(): Promise<Chapter[]> {
     if (await this.formalManuscript()) return []
     const root = await this.root('正文')
-    let files: string[] = []
-    try { files = await readdir(root) } catch { return [] }
-    const chapters = await Promise.all(files.map((file) => this.chapterFromFile(root, file)))
+    const found = await this.listBodyMarkdownEntries(root)
+    const chapters = await Promise.all(found.map((item) => this.chapterFromFile(item.dir, item.file)))
     const physical = chapters.filter((item): item is StoredChapterFile => Boolean(item)).sort((a, b) => a.id - b.id)
     const ids = physical.map((item) => item.id)
     if (new Set(ids).size !== ids.length) {
@@ -131,9 +177,8 @@ export class DocumentService {
 
   private async storedChapters(): Promise<StoredChapter[]> {
     const root = await this.root('正文')
-    let files: string[] = []
-    try { files = await readdir(root) } catch { return [] }
-    const chapters = await Promise.all(files.map((file) => this.chapterFromFile(root, file)))
+    const found = await this.listBodyMarkdownEntries(root)
+    const chapters = await Promise.all(found.map((item) => this.chapterFromFile(item.dir, item.file)))
     const physical = chapters.filter((item): item is StoredChapterFile => Boolean(item)).sort((a, b) => a.id - b.id)
     const ids = physical.map((item) => item.id)
     if (new Set(ids).size !== ids.length) {
@@ -421,17 +466,45 @@ export class DocumentService {
     return this.fileOutlines()
   }
 
+  /** Read legacy outline files for migration without consulting formal SQLite authority. */
+  async legacyOutlines(): Promise<OutlineList> {
+    return this.fileOutlines()
+  }
+
   private async fileOutlines(): Promise<OutlineList> {
-    const root = await this.root('大纲')
-    let files: string[] = []
-    try { files = (await readdir(root)).filter((file) => file.endsWith('.md')) } catch { return { total: null, volumes: [] } }
-    const volumes = await Promise.all(files.filter((file) => /\d+/.test(file)).map(async (file) => ({
-      volume: Number(file.match(/\d+/)?.[0]),
-      title: file.replace(/\.md$/, ''),
-      content: await readFile(await this.existingPath(contained(root, join(root, file))), 'utf8')
-    })))
-    const totalFile = files.find((file) => /总纲/.test(file))
-    return { total: totalFile ? { content: await readFile(await this.existingPath(contained(root, join(root, totalFile))), 'utf8') } : null, volumes: volumes.sort((a, b) => a.volume - b.volume) }
+    const projectRoot = await this.projects.currentPath()
+    let totalContent: string | null = null
+    try {
+      totalContent = await readFile(await this.existingPath(join(projectRoot, '总纲.md')), 'utf8')
+    } catch { /* fall through to legacy 大纲/总纲.md */ }
+
+    const volumeMap = new Map<number, { volume: number; title: string; content: string }>()
+    const v3VolumeRoot = await projectDirectory(projectRoot, join(projectRoot, '卷纲'))
+    const v3VolumeFiles = await readdir(v3VolumeRoot).catch(() => [])
+    for (const file of v3VolumeFiles) {
+      if (!file.endsWith('.md') || !/\d+/.test(file)) continue
+      const volume = Number(file.match(/\d+/)?.[0])
+      const content = await readFile(await this.existingPath(join(v3VolumeRoot, file)), 'utf8')
+      volumeMap.set(volume, { volume, title: file.replace(/\.md$/, ''), content })
+    }
+
+    const legacyRoot = await this.root('大纲')
+    const legacyFiles = (await readdir(legacyRoot).catch(() => [])).filter((file) => file.endsWith('.md'))
+    if (totalContent === null) {
+      const totalFile = legacyFiles.find((file) => /总纲/.test(file))
+      if (totalFile) totalContent = await readFile(await this.existingPath(contained(legacyRoot, join(legacyRoot, totalFile))), 'utf8')
+    }
+    for (const file of legacyFiles) {
+      if (!/\d+/.test(file)) continue
+      const volume = Number(file.match(/\d+/)?.[0])
+      if (volumeMap.has(volume)) continue
+      const content = await readFile(await this.existingPath(contained(legacyRoot, join(legacyRoot, file))), 'utf8')
+      volumeMap.set(volume, { volume, title: file.replace(/\.md$/, ''), content })
+    }
+    return {
+      total: totalContent !== null ? { content: totalContent } : null,
+      volumes: [...volumeMap.values()].sort((a, b) => a.volume - b.volume)
+    }
   }
 
   async outline(volume: OutlineVolume): Promise<OutlineDocument> {
@@ -440,6 +513,39 @@ export class DocumentService {
     const all = formal ? await formal.authority.outlines(formal.workItemId) : await this.fileOutlines()
     if (volume === 'total') return all.total ?? { content: '' }
     return all.volumes.find((item) => item.volume === volume) ?? { volume, content: '' }
+  }
+
+  async stageOutlineAutosave(input: import('../../../core/ports/workspace-database').WorkspaceOutlineAutosaveStageInput) {
+    const formal = await this.formalOutline()
+    if (!formal?.authority.stageOutlineAutosave) throw new AppError('FEATURE_UNAVAILABLE', '仅正式 SQLite 大纲支持持久检查点。', { recoverable: true })
+    return formal.authority.stageOutlineAutosave(formal.workItemId, input)
+  }
+
+  async finalizeOutlineAutosave(id: string) {
+    const formal = await this.formalOutline()
+    if (!formal?.authority.finalizeOutlineAutosave) throw new AppError('FEATURE_UNAVAILABLE', '正式 SQLite 大纲不可用。', { recoverable: true })
+    return formal.authority.finalizeOutlineAutosave(formal.workItemId, id)
+  }
+
+  async outlineAutosaveRecoveries(key?: string) {
+    const formal = await this.formalOutline()
+    return formal?.authority.outlineAutosaveRecoveries?.(formal.workItemId, key) ?? []
+  }
+
+  async discardOutlineAutosaveRecovery(id: string) {
+    const formal = await this.formalOutline()
+    if (!formal?.authority.discardOutlineAutosaveRecovery) throw new AppError('FEATURE_UNAVAILABLE', '正式 SQLite 大纲不可用。', { recoverable: true })
+    return formal.authority.discardOutlineAutosaveRecovery(formal.workItemId, id)
+  }
+  async outlineHistory(key: string) {
+    const formal = await this.formalOutline()
+    return formal?.authority.outlineHistory?.(formal.workItemId, key) ?? []
+  }
+
+  async restoreOutlineHistory(key: string, versionId: string, expectedCurrentVersionId: string) {
+    const formal = await this.formalOutline()
+    if (!formal?.authority.restoreOutlineHistory) throw new AppError('FEATURE_UNAVAILABLE', '旧文件大纲暂无历史版本。', { recoverable: true })
+    return formal.authority.restoreOutlineHistory(formal.workItemId, key, versionId, expectedCurrentVersionId)
   }
 
   async updateOutline(volume: OutlineVolume, content: string): Promise<OutlineUpdateResult> {
@@ -452,11 +558,6 @@ export class DocumentService {
     return { success: true, volume, content, storageMode: 'files', mirrorStatus: 'synced' }
   }
 
-  async createStage(volume: number, title: string): Promise<StageOutlineUpdateResult> {
-    const formal = await this.formalOutline()
-    if (!formal) throw new AppError('FEATURE_UNAVAILABLE', '阶段纲将在作品切换为 SQLite 正式数据后启用。', { recoverable: true })
-    return formal.authority.createStage(formal.workItemId, volume, title)
-  }
 
   async getPlannedChapter(chapterId: number): Promise<PlannedChapterOutline> {
     const formal = await this.formalOutline()
@@ -477,17 +578,7 @@ export class DocumentService {
     return formal.authority.startPlannedChapter(formal.workItemId, input)
   }
 
-  async updateStage(stage: number, title: string, content: string): Promise<StageOutlineUpdateResult> {
-    const formal = await this.formalOutline()
-    if (!formal) throw new AppError('FEATURE_UNAVAILABLE', '阶段纲将在作品切换为 SQLite 正式数据后启用。', { recoverable: true })
-    return formal.authority.updateStage(formal.workItemId, stage, title, content)
-  }
 
-  async placeChapterInStage(chapterId: number, stage: number | null, volume: number | null): Promise<StageOutlineUpdateResult | { success: true; stage: null; storageMode: 'sqlite' }> {
-    const formal = await this.formalOutline()
-    if (!formal) throw new AppError('FEATURE_UNAVAILABLE', '章节阶段归属将在作品切换为 SQLite 正式数据后启用。', { recoverable: true })
-    return formal.authority.placeChapterInStage(formal.workItemId, chapterId, stage, volume)
-  }
 
   async outlineTree(): Promise<{ volumes: OutlineList['volumes'] }> {
     const all = await this.outlines()
@@ -500,15 +591,35 @@ export class DocumentService {
     return this.fileChapterOutlines()
   }
 
+  async legacyChapterOutlines(): Promise<ChapterOutlineDocument[]> {
+    return this.fileChapterOutlines()
+  }
+
   private async fileChapterOutlines(): Promise<ChapterOutlineDocument[]> {
+    const projectRoot = await this.projects.currentPath()
+    const byId = new Map<number, ChapterOutlineDocument>()
+    const v3Root = await projectDirectory(projectRoot, join(projectRoot, '章纲'))
+    const v3Dirs = await readdir(v3Root, { withFileTypes: true }).catch(() => [])
+    for (const dir of v3Dirs) {
+      if (!dir.isDirectory()) continue
+      const subPath = join(v3Root, dir.name)
+      const subFiles = await readdir(subPath).catch(() => [])
+      for (const file of subFiles) {
+        const parsed = parseChapterFileName(file)
+        if (!parsed) continue
+        const full = await this.existingPath(join(subPath, file))
+        byId.set(parsed.id, { chapterId: parsed.id, content: await readFile(full, 'utf8') })
+      }
+    }
     const root = await this.chapterOutlineRoot()
-    let files: string[] = []
-    try { files = (await readdir(root)).filter((file) => /^第\d+章\.md$/.test(file)) } catch { return [] }
-    const values = await Promise.all(files.map(async (file) => {
+    const legacyFiles = (await readdir(root).catch(() => [])).filter((file) => /^第\d+章\.md$/.test(file))
+    for (const file of legacyFiles) {
+      const chapterId = Number(file.match(/\d+/)?.[0])
+      if (byId.has(chapterId)) continue
       const path = await this.existingPath(contained(root, join(root, file)))
-      return { chapterId: Number(file.match(/\d+/)?.[0]), content: await readFile(path, 'utf8') }
-    }))
-    return values.sort((a, b) => a.chapterId - b.chapterId)
+      byId.set(chapterId, { chapterId, content: await readFile(path, 'utf8') })
+    }
+    return [...byId.values()].sort((a, b) => a.chapterId - b.chapterId)
   }
 
   async chapterOutline(chapterId: number): Promise<ChapterOutlineDocument> {

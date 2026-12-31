@@ -34,7 +34,10 @@ test('rejects malformed stream events instead of silently accepting an incomplet
 test('scales generation timeout for long contexts while keeping a finite ceiling', () => {
   assert.equal(generationTimeoutMs(0, 0), 120_000)
   assert.equal(generationTimeoutMs(108_000, 12_000), 264_000)
-  assert.equal(generationTimeoutMs(500_000, 128_000), 300_000)
+  // 长章生成是流式的，整章 3800 字在真实服务上常超过 5 分钟；上限放宽到 15 分钟，
+  // 仍保留有限天花板，避免请求真的挂死时无限等待。
+  assert.equal(generationTimeoutMs(500_000, 128_000), 900_000)
+  assert.equal(generationTimeoutMs(200_000, 32_000), 416_000)
 })
 
 test('retries an explicit HTTP 500 stream rejection once without streaming on the same frozen route', async t => {

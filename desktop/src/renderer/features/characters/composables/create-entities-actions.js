@@ -49,36 +49,6 @@ export function createCharactersEntitiesActions(ports) {
   // only once setup has completed; Vue owns disposal of the mounted watchers.
   if (getCurrentInstance()) onMounted(observeDrafts)
   else observeDrafts()
-  async function loadCharacterAliases() {
-    if (!ports.current.value || !ports.desktop?.workspace?.listCharacterAliases) return
-    try {
-      ports.characterAliases.value = await ports.desktop.workspace.listCharacterAliases()
-      ports.characterAliasesLoaded.value = true
-    } catch {
-      ports.characterAliases.value = []
-      ports.characterAliasesLoaded.value = false
-    }
-  }
-
-  function editCharacterAliases(item) {
-    ports.characterAliasDraft.value = { canonicalName: item.canonicalName, aliasesText: item.aliases.join('、') }
-  }
-
-  async function saveCharacterAliases() {
-    const canonicalName = ports.characterAliasDraft.value.canonicalName.trim()
-    if (!canonicalName) return ports.notice('请先填写人物本名')
-    const aliases = ports.characterAliasDraft.value.aliasesText
-      .split(/[、，,\n]/)
-      .map((item) => item.trim())
-      .filter(Boolean)
-    await ports.guard(
-      () => ports.desktop.workspace.replaceCharacterAliases({ canonicalName, aliases }),
-      `“${canonicalName}”的人物别名已保存`
-    )
-    ports.characterAliasDraft.value = { canonicalName: '', aliasesText: '' }
-    await loadCharacterAliases()
-  }
-
   async function loadStoryEntities() {
     if (!ports.current.value || !ports.desktop?.workspace?.listStoryEntities) return
     const path = ports.current.value.path, generation = ++loadGeneration
@@ -156,6 +126,24 @@ export function createCharactersEntitiesActions(ports) {
     await ports.refreshWorkflow()
   }
 
+  async function deleteStoryEntity(item) {
+    if (!item?.id) return ports.notice('请先在档案目录里选择要删除的对象')
+    const label = item.canonicalName || '未命名对象'
+    if (typeof globalThis.confirm === 'function' && !globalThis.confirm(`删除“${label}”？被事件、关系或账目引用的对象不能删除。`)) return
+    try {
+      await ports.desktop.workspace.deleteStoryEntity(item.id)
+    } catch (error) {
+      ports.notice(error?.message || '删除失败：该对象仍被引用。')
+      return
+    }
+    if (ports.storyEntityDraft.value.id === item.id) {
+      ports.storyEntityDraft.value = { id: '', entityType: 'character', canonicalName: '', profileJson: '{}', status: 'approved' }
+    }
+    ports.notice(`“${label}”已删除`)
+    await loadStoryEntities()
+    await ports.refreshWorkflow()
+  }
+
   async function saveStoryEntityRelation() {
     const draft = ports.storyRelationDraft.value
     if (!draft.subjectEntityId || !draft.objectEntityId || !draft.predicate.trim())
@@ -190,11 +178,9 @@ export function createCharactersEntitiesActions(ports) {
   }
 
   return {
-    loadCharacterAliases,
-    editCharacterAliases,
-    saveCharacterAliases,
     loadStoryEntities,
     editStoryEntity,
+    deleteStoryEntity,
     saveStoryEntity,
     saveStoryEntityRelation,
     appendResourceLedgerEntry

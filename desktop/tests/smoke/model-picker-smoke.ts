@@ -2,7 +2,7 @@ import type { BrowserWindow } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-/** Uses only the isolated question fixture. Leaves a manual route selected for a real UI send. */
+/** Verifies model selection lives in Settings and is absent from the assistant composer. */
 export async function runModelPickerSmoke(window: BrowserWindow): Promise<void> {
   const compact = process.env.LANJIAN_SMOKE_MODEL_PICKER_COMPACT === '1'
   if (compact) {
@@ -17,15 +17,13 @@ export async function runModelPickerSmoke(window: BrowserWindow): Promise<void> 
   }
   await js(`(async () => {
     const until = window.__questionUntil, click = window.__questionClick
-    window.__modelPickerSettings = JSON.stringify(await window.novelDesktop.ai.getSettings())
     await click('[data-activity="settings"]')
-    await click('[data-testid="settings-category-ai"]')
-    await click('[data-testid="settings-nav-routing"]')
+    await click('[data-floating-window=navigation] [data-window-tab="ai"]')
+    await click('[data-testid="settings-title-tab-routing"]')
     await until(() => document.querySelector('.model-catalog-status.ready') && !document.querySelector('.model-catalog-status.loading'))
-    await click('[data-activity="desk"]')
-    await until(() => document.querySelector('[aria-controls="assistant-drawer"]')?.checkVisibility())
-    if (document.querySelector('[aria-controls="assistant-drawer"]').getAttribute('aria-expanded') !== 'true') await click('[aria-controls="assistant-drawer"]')
-    await click('[data-testid="writing-agent-model"]')
+    const trigger = document.querySelector('[data-testid="routing-model-shared"]')
+    if (trigger?.tagName !== 'BUTTON' || trigger.getAttribute('aria-haspopup') !== 'dialog') throw new Error('settings model picker missing')
+    trigger.click()
     await until(() => document.querySelector('.model-family-tabs [data-family="other"]'))
     await until(() => getComputedStyle(document.querySelector('.model-catalog-panel')).opacity === '1')
     const panel = document.querySelector('.model-catalog-panel'), tabs = panel.querySelector('.model-family-tabs')
@@ -45,7 +43,7 @@ export async function runModelPickerSmoke(window: BrowserWindow): Promise<void> 
     search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true }))
     await until(() => panel.querySelectorAll('.model-choice-list > button').length >= 18)
   })()`)
-  await capture('model-picker-all-families.png')
+  await capture('model-picker-settings-all-families.png')
   await js(`(async () => {
     const until = window.__questionUntil, click = window.__questionClick
     document.querySelector('.model-family-tabs [data-family="other"]').click()
@@ -54,34 +52,22 @@ export async function runModelPickerSmoke(window: BrowserWindow): Promise<void> 
     if (!choices.every(e => e.dataset.model === 'local-writing-model' && e.textContent.includes('同名'))
       || !choices.some(e => e.textContent.includes('目录接口甲')) || !choices.some(e => e.textContent.includes('写作接口乙'))) throw new Error('unknown duplicate routes lost their API labels')
     choices.find(e => e.dataset.connectionId === 'manual').click()
-    await until(() => document.querySelector('[data-testid="writing-agent-model"]').dataset.connectionId === 'manual')
-    await click('[data-testid="writing-agent-model"]')
+    await until(() => document.querySelector('[data-testid="routing-model-shared"]').dataset.connectionId === 'manual')
+    await click('[data-testid="routing-model-shared"]')
     await click('.model-follow-choice')
-    await until(() => document.querySelector('[data-testid="writing-agent-model"]').dataset.model === '')
-    await click('[data-testid="writing-agent-model"]')
+    await until(() => document.querySelector('[data-testid="routing-model-shared"]').dataset.model === '')
+    await click('[data-testid="routing-model-shared"]')
     await click('.model-manual-entry > button')
     await until(() => document.querySelector('[aria-label="手动模型 ID"]'))
     const model = document.querySelector('[aria-label="手动模型 ID"]')
     model.value = 'private-novel-2026'; model.dispatchEvent(new Event('input', { bubbles: true }))
     const api = document.querySelector('[aria-label="手动模型所属接口"]')
     api.value = 'manual'; api.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
-  await capture('model-picker-manual-entry.png')
-  await js(`(async () => {
-    const until = window.__questionUntil, click = window.__questionClick
-    const panel = document.querySelector('.model-catalog-panel'), r = panel.getBoundingClientRect()
-    const controls = Array.from(panel.querySelectorAll('input, select, button'))
-    if (!controls.every(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.left >= r.left && b.right <= r.right + 1 && b.top >= r.top && b.bottom <= r.bottom + 1 && e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) })) throw new Error('manual model fields clipped')
     await click('.model-manual-entry > div > button')
-    await until(() => {
-      const trigger = document.querySelector('[data-testid="writing-agent-model"]')
-      return trigger.dataset.model === 'private-novel-2026' && trigger.dataset.connectionId === 'manual' && trigger.textContent.includes('写作接口乙')
-    })
-    await click('[data-testid="writing-agent-model"]')
-    await until(() => document.querySelector('.model-choice-list [data-model="private-novel-2026"][data-connection-id="manual"]'))
-    document.querySelector('.model-catalog-search input').focus()
+    await until(() => document.querySelector('[data-testid="routing-model-shared"]').dataset.model === 'private-novel-2026')
+    await click('[data-activity="desk"]')
+    await until(() => document.querySelector('[aria-controls="assistant-drawer"]')?.checkVisibility())
+    if (document.querySelector('[data-testid="writing-agent-model"]')) throw new Error('composer still exposes a model picker')
   })()`)
-  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
-  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
-  await js(`window.__questionUntil(() => !document.querySelector('.model-catalog-panel') && document.activeElement === document.querySelector('[data-testid="writing-agent-model"]'))`)
+  await capture('model-picker-settings-manual-entry.png')
 }

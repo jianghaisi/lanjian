@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { chapterCardFingerprint } from '../../../contracts/manuscript/chapter-card-fingerprint'
 import { measureManuscript, projectWordCountWithDraft } from '../../../contracts/manuscript/manuscript-metrics'
 import { groupForLocation, leafForLocation } from '../../features/library/services/workspace-navigation'
-import { settingsSections, categoryForSettingsSection, searchSettingsSections } from '../services/settings-navigation'
+import { settingsSections, categoryForSettingsSection, normalizeSettingsSectionId, searchSettingsSections } from '../services/settings-navigation'
 
 // Explicit live ports preserve the existing book/request scope and draft ownership.
 export function createAppState(ports) {
@@ -51,6 +51,7 @@ export function createAppState(ports) {
   const busy = ref(false)
 
   const toast = ref('')
+  const taskNotice = ref('')
 
   const current = ref(null)
 
@@ -99,7 +100,7 @@ export function createAppState(ports) {
   const hasDuplicateAiConnectionNames = computed(() => ports.duplicateAiConnectionNames.value.size > 0)
 
   const currentSettingsSection = computed(
-    () => settingsSections.find((item) => item.id === settingsSection.value) || settingsSections[0]
+    () => settingsSections.find((item) => item.id === normalizeSettingsSectionId(settingsSection.value)) || settingsSections[0]
   )
 
   const activeSettingsCategory = computed(() => categoryForSettingsSection(settingsSection.value))
@@ -108,11 +109,13 @@ export function createAppState(ports) {
     return searchSettingsSections(settingsSearch.value, activeSettingsCategory.value.id)
   })
 
+  // 设置分组下标题栏显示分类名（常用 / AI 与模型 / …），子页由内容区标签行切换；
+  // 其他分组仍显示叶子名或分组名。
   const activeTitle = computed(
     () =>
       activeWorkspaceLeaf.value?.label ||
       (activeWorkspaceGroup.value.id === 'settings'
-        ? currentSettingsSection.value.label
+        ? activeSettingsCategory.value.label
         : activeWorkspaceGroup.value.label)
   )
 
@@ -193,10 +196,12 @@ export function createAppState(ports) {
 
   const nextPlanningDetailVolume = computed(
     () =>
-      ports.planningDraft.value?.volumes.find((volume) => {
-        const status = ports.planningDetailStatuses.value.find((item) => item.volume === volume.order)
-        return !status?.exists || status.stale
-      }) || null
+      planningVolumesConfirmed.value
+        ? ports.planningDraft.value?.volumes.find((volume) => {
+            const status = ports.planningDetailStatuses.value.find((item) => item.volume === volume.order)
+            return !status?.exists || status.stale
+          }) || null
+        : null
   )
 
   const nextPlanningChapterDetailCandidate = computed(
@@ -213,19 +218,29 @@ export function createAppState(ports) {
     ports.foreshadowLedger.value.foreshadows.filter((item) => item.status === 'open')
   )
 
+  const isUserMaterialCard = (item) =>
+    item.provider !== 'idea' && item.provider !== 'foreshadow-relations-md'
+
   const manualSourceCount = computed(
-    () => ports.sourceCards.value.filter((item) => item.sourceType === 'manual').length
+    () => ports.sourceCards.value.filter((item) => item.sourceType === 'manual' && isUserMaterialCard(item)).length
   )
 
-  const webSourceCount = computed(() => ports.sourceCards.value.filter((item) => item.sourceType !== 'manual').length)
+  const webSourceCount = computed(
+    () => ports.sourceCards.value.filter((item) => item.sourceType !== 'manual' && isUserMaterialCard(item)).length
+  )
 
-  const manualSources = computed(() => ports.sourceCards.value.filter((item) => item.sourceType === 'manual'))
+  // 灵感登记与伏笔关系 .md 的影子卡各归其位，不混入自备资料目录。
+  const manualSources = computed(() =>
+    ports.sourceCards.value.filter((item) => item.sourceType === 'manual' && isUserMaterialCard(item))
+  )
 
-  const webSources = computed(() => ports.sourceCards.value.filter((item) => item.sourceType !== 'manual'))
+  const webSources = computed(() =>
+    ports.sourceCards.value.filter((item) => item.sourceType !== 'manual' && isUserMaterialCard(item))
+  )
 
-  const activeIdeas = computed(() => ports.ideas.value.filter((item) => item.status !== 'archived'))
+  const activeIdeas = computed(() => ports.ideas.value)
 
-  const candidateIdeaCount = computed(() => ports.ideas.value.filter((item) => item.status === 'candidate').length)
+  const candidateIdeaCount = computed(() => ports.ideas.value.length)
 
   const visibleMaterialSources = computed(() => {
     const sources = ports.materialSection.value === 'research' ? webSources.value : manualSources.value
@@ -285,20 +300,6 @@ export function createAppState(ports) {
       }))
   )
 
-  const groupedCharacterAliases = computed(() => {
-    const groups = new Map()
-    for (const item of ports.characterAliases.value) {
-      const group = groups.get(item.characterId) || {
-        characterId: item.characterId,
-        canonicalName: item.canonicalName,
-        aliases: []
-      }
-      group.aliases.push(item.alias)
-      groups.set(item.characterId, group)
-    }
-    return [...groups.values()]
-  })
-
   const approvedResourceEntities = computed(() =>
     ports.storyEntities.value.filter((item) => item.entityType === 'item' && item.status === 'approved')
   )
@@ -323,6 +324,7 @@ export function createAppState(ports) {
     loading,
     busy,
     toast,
+    taskNotice,
     current,
     showCreate,
     showTxtImport,
@@ -366,7 +368,6 @@ export function createAppState(ports) {
     pendingCharacterConflicts,
     literaryStyleFindings,
     visibleWritingAgentTurns,
-    groupedCharacterAliases,
     approvedResourceEntities
   }
 }

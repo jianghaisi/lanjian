@@ -1,6 +1,7 @@
 import type { IdeaGenerationInput, OutlineExpansionTaskInput, PlannedChapterOutlineUpdate } from '../index'
 import type { PlannedChapterStartInput } from '../index'
 import type { ChapterPlanningUpdate, IdeaSaveInput, PlanningPackageProposal } from '../index'
+import { ideaTargetTypes, type IdeaTargetType } from './types'
 import type { ArgsDecoder } from '../core/validation'
 import { decodeCreativePolicyRecords } from '../writing-plugins/creative-policy'
 import {
@@ -19,6 +20,47 @@ import { bookProfileLimits } from '../worldbuilding/validation'
 import { decodeChapterIdArgs } from '../manuscript/ipc'
 import { outlineVolume, planningLimits } from './validation'
 
+export const decodeOutlineAutosaveStageArgs: ArgsDecoder<[import('./outlines-api').OutlineAutosaveStageInput]> = args => {
+  exactArgs(args, 1)
+  const value = record(args[0], 'outlineAutosave')
+  rejectUnknown(value, 'outlineAutosave', ['legacyKey', 'baseVersionId', 'clientOperationId', 'title', 'content', 'mergeWindowMs'])
+  const legacyKey = boundedString(value.legacyKey, 'legacyKey', 100)
+  if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(legacyKey)) invalid('legacyKey', '仅支持正式总纲、卷纲与章纲')
+  return [{ legacyKey, baseVersionId: uuid(value.baseVersionId, 'baseVersionId'),
+    clientOperationId: uuid(value.clientOperationId, 'clientOperationId'),
+    title: boundedString(value.title, 'title', 200), content: boundedString(value.content, 'content', 2_000_000),
+    ...(value.mergeWindowMs === undefined ? {} : { mergeWindowMs: boundedInteger(value.mergeWindowMs, 'mergeWindowMs',
+      bookProfileLimits.minAutosaveMergeWindowMs, bookProfileLimits.maxAutosaveMergeWindowMs) }) }]
+}
+export const decodeOutlineHistoryKeyArgs: ArgsDecoder<[string]> = args => {
+  exactArgs(args, 1)
+  const key = boundedString(args[0], 'legacyKey', 100)
+  if (!/^(total|volume-[1-9]\d*|chapter-[1-9]\d*)$/.test(key)) invalid('legacyKey', '仅支持正式总纲、卷纲与章纲')
+  return [key]
+}
+export const decodeOutlineHistoryRestoreArgs: ArgsDecoder<[string, string, string]> = args => {
+  exactArgs(args, 3)
+  const [key] = decodeOutlineHistoryKeyArgs([args[0]])
+  return [key, uuid(args[1], 'versionId'), uuid(args[2], 'expectedCurrentVersionId')]
+}
+
+export const decodeVolumeGenerationArgs: ArgsDecoder<[string, number[], 'skip' | 'overwrite' | 'rewrite', string[] | null]> = args => {
+  exactArgs(args, 1)
+  const input = record(args[0], 'volumeGeneration')
+  rejectUnknown(input, 'volumeGeneration', ['proposalId', 'orders', 'mode', 'materialIds'])
+  if (!Array.isArray(input.orders) || !input.orders.length || input.orders.length > 100) invalid('orders', '须选择 1 至 100 卷')
+  const orders = input.orders.map(value => boundedInteger(value, 'order', 1, 100))
+  if (new Set(orders).size !== orders.length) invalid('orders', '卷号重复')
+  if (input.mode !== 'skip' && input.mode !== 'overwrite' && input.mode !== 'rewrite') invalid('mode', '须为 skip / overwrite / rewrite')
+  // undefined 表示“没有挑选”，按默认策略放入全部素材；空数组表示作者明确不发送任何素材。
+  let materialIds: string[] | null = null
+  if (input.materialIds !== undefined) {
+    if (!Array.isArray(input.materialIds) || input.materialIds.length > 1_000) invalid('materialIds', '须为资料编号数组')
+    materialIds = input.materialIds.map(value => requiredString(value, 'materialId', 512))
+    if (new Set(materialIds).size !== materialIds.length) invalid('materialIds', '资料编号重复')
+  }
+  return [requiredString(input.proposalId, 'proposalId', 200), orders, input.mode, materialIds]
+}
 export const decodeChapterPlanningUpdateArgs: ArgsDecoder<[number, ChapterPlanningUpdate]> = (args) => {
   exactArgs(args, 2)
   const id = chapterId(args[0])
@@ -79,10 +121,7 @@ export const decodeChapterPlanningUpdateArgs: ArgsDecoder<[number, ChapterPlanni
 export const decodeIdeaSaveArgs: ArgsDecoder<[IdeaSaveInput]> = (args) => {
   exactArgs(args, 1)
   const value = record(args[0], 'idea')
-  rejectUnknown(value, 'idea', ['id', 'title', 'content', 'status', 'generationSource'])
-  const status = value.status === undefined ? undefined : requiredString(value.status, 'idea.status', 32)
-  if (status !== undefined && !['candidate', 'approved', 'archived'].includes(status))
-    invalid('idea.status', '不是受支持的状态')
+  rejectUnknown(value, 'idea', ['id', 'title', 'content', 'generationSource', 'targetType'])
   const result: IdeaSaveInput = {
     title: requiredString(value.title, 'idea.title', 200),
     content: requiredString(value.content, 'idea.content', 50_000)
@@ -96,21 +135,26 @@ export const decodeIdeaSaveArgs: ArgsDecoder<[IdeaSaveInput]> = (args) => {
       optionIndex: boundedInteger(source.optionIndex, 'idea.generationSource.optionIndex', 0, 2)
     }
   }
-  if (status !== undefined) result.status = status as IdeaSaveInput['status']
+  if (value.targetType !== undefined) {
+    if (value.targetType === null || value.targetType === '') result.targetType = null
+    else {
+      const target = requiredString(value.targetType, 'idea.targetType', 32)
+      if (!ideaTargetTypes.includes(target as IdeaTargetType)) invalid('idea.targetType', '不是受支持的灵感类别')
+      result.targetType = target as IdeaTargetType
+    }
+  }
   return [result]
 }
 
-export const decodeIdeaPromotionArgs: ArgsDecoder<[string, string]> = (args) => {
-  exactArgs(args, 2)
-  const expectedUpdatedAt = requiredString(args[1], 'idea.expectedUpdatedAt', 80)
-  if (Number.isNaN(Date.parse(expectedUpdatedAt))) invalid('idea.expectedUpdatedAt', '不是有效时间')
-  return [uuid(args[0], 'idea.id'), expectedUpdatedAt]
+export const decodeIdeaDeleteArgs: ArgsDecoder<[string]> = (args) => {
+  exactArgs(args, 1)
+  return [uuid(args[0], 'idea.id')]
 }
 
 export const decodePlanningOutlineKeyArgs: ArgsDecoder<[string]> = (args) => {
   exactArgs(args, 1)
   const key = requiredString(args[0], 'parentKey', 80)
-  if (!/^(total|volume-[1-9]\d*|stage-[1-9]\d*)$/.test(key)) invalid('parentKey', '父级类型无效')
+  if (!/^(total|volume-[1-9]\d*)$/.test(key)) invalid('parentKey', '父级类型无效')
   return [key]
 }
 
@@ -136,7 +180,9 @@ export const decodeIdeaGenerationArgs: ArgsDecoder<[IdeaGenerationInput]> = (arg
   exactArgs(args, 1)
   const value = record(args[0], 'ideaGeneration')
   rejectUnknown(value, 'ideaGeneration', ['operationId', 'ideaId', 'expectedUpdatedAt', 'mode', 'instruction'])
-  const [ideaId, expectedUpdatedAt] = decodeIdeaPromotionArgs([value.ideaId, value.expectedUpdatedAt])
+  const ideaId = uuid(value.ideaId, 'ideaGeneration.ideaId')
+  const expectedUpdatedAt = requiredString(value.expectedUpdatedAt, 'ideaGeneration.expectedUpdatedAt', 80)
+  if (Number.isNaN(Date.parse(expectedUpdatedAt))) invalid('ideaGeneration.expectedUpdatedAt', '不是有效时间')
   if (value.mode !== 'diverge' && value.mode !== 'synopsis') invalid('ideaGeneration.mode', '不支持的生成类型')
   const instruction =
     value.instruction === '' ? '' : requiredString(value.instruction, 'ideaGeneration.instruction', 2_000)
@@ -155,7 +201,7 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
   exactArgs(args, 1)
   const requiredProposalFields = ['id', 'workItemId', 'createdAt', 'basedOn', 'blueprint', 'totalOutline', 'volumes']
   const value = record(args[0], 'proposal')
-  rejectUnknown(value, 'proposal', [...requiredProposalFields, 'chapterSkeleton', 'chapterDetails', 'adoption', 'creativePolicy'])
+  rejectUnknown(value, 'proposal', [...requiredProposalFields, 'chapterDetails', 'adoption', 'creativePolicy'])
   for (const key of requiredProposalFields) if (!(key in value)) invalid(`proposal.${key}`, '不能为空')
   const basedOn = exactRecord(value.basedOn, 'proposal.basedOn', [
     'inputFingerprint',
@@ -171,10 +217,10 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
     'rationale'
   ])
   const totalOutline = exactRecord(value.totalOutline, 'proposal.totalOutline', ['title', 'summary', 'content'])
-  if (!Array.isArray(blueprint.characters) || blueprint.characters.length < 1 || blueprint.characters.length > 50)
-    invalid('proposal.blueprint.characters', '必须包含 1 到 50 个人物种子')
-  if (!Array.isArray(value.volumes) || value.volumes.length < 1 || value.volumes.length > 100)
-    invalid('proposal.volumes', '必须包含 1 到 100 卷')
+  if (!Array.isArray(blueprint.characters) || blueprint.characters.length > 50)
+    invalid('proposal.blueprint.characters', '最多包含 50 个人物种子')
+  if (!Array.isArray(value.volumes) || value.volumes.length > 100)
+    invalid('proposal.volumes', '最多包含 100 卷')
   const characters = blueprint.characters.map((item, index) => {
     const character = exactRecord(item, `proposal.blueprint.characters[${index}]`, ['name', 'role', 'arcSeed'])
     return {
@@ -185,6 +231,8 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
   })
   const volumes = value.volumes.map((item, index) => {
     const volume = storyRecord(item, `proposal.volumes[${index}]`, ['order', 'title', 'goal', 'summary', 'ending'])
+    if (volume.outlinePending !== undefined && volume.outlinePending !== true)
+      invalid(`volumes[${index}].outlinePending`, '详细卷纲待生成标记无效')
     const order = boundedInteger(volume.order, `volumes[${index}].order`, 1, 100)
     if (order !== index + 1) invalid(`volumes[${index}].order`, '卷序必须从 1 连续排列')
     return {
@@ -193,97 +241,14 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
       goal: requiredString(volume.goal, `volumes[${index}].goal`, 10_000),
       summary: requiredString(volume.summary, `volumes[${index}].summary`, 100_000),
       ending: requiredString(volume.ending, `volumes[${index}].ending`, 20_000),
-      ...(volume.storyContent !== undefined ? { storyContent: requiredString(volume.storyContent, 'volume.storyContent', 100_000) } : {})
+      ...(volume.storyContent !== undefined ? { storyContent: requiredString(volume.storyContent, 'volume.storyContent', 100_000) } : {}),
+      ...(volume.outlinePending === true ? { outlinePending: true as const } : {})
     }
   })
   const digest = (input: unknown, field: string) => {
     const result = requiredString(input, field, 64)
     if (!/^[0-9a-f]{64}$/i.test(result)) invalid(field, '不是有效内容指纹')
     return result
-  }
-  let chapterSkeleton: PlanningPackageProposal['chapterSkeleton']
-  if (value.chapterSkeleton !== undefined) {
-    const skeletonRecord = record(value.chapterSkeleton, 'proposal.chapterSkeleton')
-    const skeleton = exactRecord(skeletonRecord, 'proposal.chapterSkeleton', [
-      'generatedAt',
-      'basedOn',
-      'targetWordsPerChapter',
-      'chapters', ...('creativePolicy' in skeletonRecord ? ['creativePolicy'] : [])
-    ])
-    const skeletonBasedOn = exactRecord(skeleton.basedOn, 'proposal.chapterSkeleton.basedOn', [
-      'totalOutlineFingerprint',
-      'volumePlanFingerprint'
-    ])
-    if (!Array.isArray(skeleton.chapters) || skeleton.chapters.length < 1 || skeleton.chapters.length > 50_000) {
-      invalid('proposal.chapterSkeleton.chapters', '必须包含 1 到 50000 章')
-    }
-    const chapters = skeleton.chapters.map((item, index) => {
-      const entry = exactRecord(item, `proposal.chapterSkeleton.chapters[${index}]`, [
-        'chapter',
-        'volume',
-        'volumeChapter',
-        'title',
-        'coreEvent',
-        'characters',
-        'location',
-        'result'
-      ])
-      const chapter = boundedInteger(entry.chapter, `proposal.chapterSkeleton.chapters[${index}].chapter`, 1, 50_000)
-      const volume = boundedInteger(entry.volume, `proposal.chapterSkeleton.chapters[${index}].volume`, 1, 100)
-      const volumeChapter = boundedInteger(
-        entry.volumeChapter,
-        `proposal.chapterSkeleton.chapters[${index}].volumeChapter`,
-        1,
-        500
-      )
-      if (chapter !== index + 1)
-        invalid(`proposal.chapterSkeleton.chapters[${index}].chapter`, '全书章序必须从 1 连续排列')
-      if (!volumes.some((candidate) => candidate.order === volume))
-        invalid(`proposal.chapterSkeleton.chapters[${index}].volume`, '引用了候选中不存在的篇卷')
-      if (!Array.isArray(entry.characters) || entry.characters.length < 1 || entry.characters.length > 50)
-        invalid(`proposal.chapterSkeleton.chapters[${index}].characters`, '必须包含 1 到 50 个人物')
-      const names = entry.characters.map((name, nameIndex) =>
-        requiredString(name, `proposal.chapterSkeleton.chapters[${index}].characters[${nameIndex}]`, 120)
-      )
-      if (new Set(names.map((name) => name.normalize('NFKC').toLocaleLowerCase('zh-CN'))).size !== names.length)
-        invalid(`proposal.chapterSkeleton.chapters[${index}].characters`, '不能包含重复人物')
-      return {
-        chapter,
-        volume,
-        volumeChapter,
-        title: requiredString(entry.title, `proposal.chapterSkeleton.chapters[${index}].title`, 200),
-        coreEvent: requiredString(entry.coreEvent, `proposal.chapterSkeleton.chapters[${index}].coreEvent`, 5_000),
-        characters: names,
-        location: requiredString(entry.location, `proposal.chapterSkeleton.chapters[${index}].location`, 500),
-        result: requiredString(entry.result, `proposal.chapterSkeleton.chapters[${index}].result`, 5_000)
-      }
-    })
-    for (const volume of volumes) {
-      const entries = chapters.filter((item) => item.volume === volume.order)
-      if (!entries.length || entries.some((item, index) => item.volumeChapter !== index + 1))
-        invalid('proposal.chapterSkeleton.chapters', `第 ${volume.order} 卷的卷内章序必须从 1 连续排列`)
-    }
-    chapterSkeleton = {
-      ...(skeleton.creativePolicy === undefined ? {} : { creativePolicy: decodeCreativePolicyRecords(skeleton.creativePolicy) }),
-      generatedAt: requiredString(skeleton.generatedAt, 'proposal.chapterSkeleton.generatedAt', 64),
-      basedOn: {
-        totalOutlineFingerprint: digest(
-          skeletonBasedOn.totalOutlineFingerprint,
-          'proposal.chapterSkeleton.basedOn.totalOutlineFingerprint'
-        ),
-        volumePlanFingerprint: digest(
-          skeletonBasedOn.volumePlanFingerprint,
-          'proposal.chapterSkeleton.basedOn.volumePlanFingerprint'
-        )
-      },
-      targetWordsPerChapter: boundedInteger(
-        skeleton.targetWordsPerChapter,
-        'proposal.chapterSkeleton.targetWordsPerChapter',
-        bookProfileLimits.minWordsPerChapter,
-        bookProfileLimits.maxWordsPerChapter
-      ),
-      chapters
-    }
   }
   let chapterDetails: PlanningPackageProposal['chapterDetails']
   if (value.chapterDetails !== undefined) {
@@ -302,15 +267,18 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
       rejectUnknown(basedOnDetail, `proposal.chapterDetails[${volumeIndex}].basedOn`, [
         'totalOutlineFingerprint',
         'volumeOutlineFingerprint',
-        'skeletonFingerprint',
-        'formalSkeletonFingerprint'
+        'bookProfileFingerprint'
       ])
       if (!Array.isArray(detail.chapters) || detail.chapters.length < 1 || detail.chapters.length > 500)
         invalid(`proposal.chapterDetails[${volumeIndex}].chapters`, '必须包含 1 到 500 章')
-      const expectedSkeleton = chapterSkeleton?.chapters.filter((chapter) => chapter.volume === volume) || []
-      if (!expectedSkeleton.length || expectedSkeleton.length !== detail.chapters.length)
-        invalid(`proposal.chapterDetails[${volumeIndex}].chapters`, '必须与当前章节骨架中的本卷章节一一对应')
-      const chapters = detail.chapters.map((raw, chapterIndex) => {
+      const rawChapters = detail.chapters as unknown[]
+      const firstChapter = boundedInteger(
+        record(rawChapters[0], `proposal.chapterDetails[${volumeIndex}].chapters[0]`).chapter,
+        `proposal.chapterDetails[${volumeIndex}].chapters[0].chapter`,
+        1,
+        50_000
+      )
+      const chapters = rawChapters.map((raw, chapterIndex) => {
         const entry = storyRecord(raw, `proposal.chapterDetails[${volumeIndex}].chapters[${chapterIndex}]`, [
           'chapter',
           'volume',
@@ -322,17 +290,13 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
           'allowedFacts',
           'forbiddenEvents',
           'foreshadowActions'
-        ])
-        const skeletonEntry = expectedSkeleton[chapterIndex]
+        ], ['plannedEvents'])
         const chapter = boundedInteger(entry.chapter, 'chapterDetail.chapter', 1, 50_000)
         const volumeChapter = boundedInteger(entry.volumeChapter, 'chapterDetail.volumeChapter', 1, 500)
-        if (
-          entry.volume !== volume ||
-          chapter !== skeletonEntry.chapter ||
-          volumeChapter !== skeletonEntry.volumeChapter ||
-          entry.title !== skeletonEntry.title
-        )
-          invalid('proposal.chapterDetails', '详细章纲必须保持骨架的卷章序与标题')
+        const title = requiredString(entry.title, `proposal.chapterDetails[${volumeIndex}].chapters[${chapterIndex}].title`, 200)
+        if (entry.volume !== volume || chapter !== firstChapter + chapterIndex || volumeChapter !== chapterIndex + 1) {
+          invalid('proposal.chapterDetails', '详细章纲必须保持本卷连续章序与卷内章序，不能跳号或重号')
+        }
         const strings = (input: unknown, field: string, min: number, max: number, limit: number) => {
           if (!Array.isArray(input) || input.length < min || input.length > max)
             invalid(field, `必须包含 ${min} 到 ${max} 项`)
@@ -340,6 +304,20 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
         }
         if (!Array.isArray(entry.foreshadowActions) || entry.foreshadowActions.length > 8)
           invalid('chapterDetail.foreshadowActions', '最多包含 8 项')
+        if (entry.plannedEvents !== undefined && !Array.isArray(entry.plannedEvents)) invalid('chapterDetail.plannedEvents', '必须是数组')
+        const plannedEvents = Array.isArray(entry.plannedEvents) ? entry.plannedEvents.map((rawEvent, eventIndex) => {
+          const event = exactRecord(rawEvent, `chapterDetail.plannedEvents[${eventIndex}]`, ['title', 'time', 'characters', 'location', 'event', 'result', 'phase'])
+          if (event.phase !== 'planned') invalid('chapterDetail.plannedEvents.phase', '计划事件必须是 planned 阶段')
+          const characters = strings(event.characters, 'chapterDetail.plannedEvents.characters', 1, 20, 200)
+          return {
+            ...(event.title === undefined ? {} : { title: requiredString(event.title, 'chapterDetail.plannedEvents.title', 200) }),
+            time: requiredString(event.time, 'chapterDetail.plannedEvents.time', 500), characters,
+            location: requiredString(event.location, 'chapterDetail.plannedEvents.location', 500),
+            event: requiredString(event.event, 'chapterDetail.plannedEvents.event', 20_000),
+            ...(event.result === undefined ? {} : { result: requiredString(event.result, 'chapterDetail.plannedEvents.result', 20_000) }), phase: 'planned' as const
+          }
+        }) : []
+        if (plannedEvents.length > 20) invalid('chapterDetail.plannedEvents', '最多包含 20 项')
         const foreshadowActions = entry.foreshadowActions.map((action, actionIndex) => {
           const value = exactRecord(action, `chapterDetail.foreshadowActions[${actionIndex}]`, [
             'action',
@@ -356,7 +334,8 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
           chapter,
           volume,
           volumeChapter,
-          title: skeletonEntry.title,
+          title,
+          ...(plannedEvents.length ? { plannedEvents } : {}),
           ...(entry.storyContent !== undefined ? { storyContent: requiredString(entry.storyContent, 'chapterDetail.storyContent', 100_000) } : {}),
           entryState: requiredString(entry.entryState, 'chapterDetail.entryState', 5_000),
           beats: strings(entry.beats, 'chapterDetail.beats', 2, 8, 5_000),
@@ -366,6 +345,9 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
           foreshadowActions
         }
       })
+      const titles = chapters.map((chapter) => chapter.title.normalize('NFKC').toLocaleLowerCase('zh-CN'))
+      if (new Set(titles).size !== titles.length)
+        invalid(`proposal.chapterDetails[${volumeIndex}].chapters`, '本卷章名不能重复')
       return {
         volume,
         ...(detail.creativePolicy === undefined ? {} : { creativePolicy: decodeCreativePolicyRecords(detail.creativePolicy) }),
@@ -379,16 +361,18 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
             basedOnDetail.volumeOutlineFingerprint,
             'chapterDetail.volumeOutlineFingerprint'
           ),
-          skeletonFingerprint: digest(basedOnDetail.skeletonFingerprint, 'chapterDetail.skeletonFingerprint'),
-          ...(basedOnDetail.formalSkeletonFingerprint === undefined ? {} : {
-            formalSkeletonFingerprint: digest(basedOnDetail.formalSkeletonFingerprint, 'chapterDetail.formalSkeletonFingerprint')
-          })
+          ...(basedOnDetail.bookProfileFingerprint === undefined
+            ? {}
+            : { bookProfileFingerprint: digest(basedOnDetail.bookProfileFingerprint, 'chapterDetail.bookProfileFingerprint') })
         },
         chapters
       }
     })
     if (new Set(chapterDetails.map((item) => item.volume)).size !== chapterDetails.length)
       invalid('proposal.chapterDetails', '不能包含重复卷号')
+    const assignedChapters = chapterDetails.flatMap((detail) => detail.chapters.map((chapter) => chapter.chapter))
+    if (new Set(assignedChapters).size !== assignedChapters.length)
+      invalid('proposal.chapterDetails', '不能包含重复章号')
   }
   let adoption: PlanningPackageProposal['adoption']
   if (value.adoption !== undefined) {
@@ -588,7 +572,6 @@ export const decodePlanningPackageArgs: ArgsDecoder<[PlanningPackageProposal]> =
         content: requiredString(totalOutline.content, 'proposal.totalOutline.content', 200_000)
       },
       volumes,
-      ...(chapterSkeleton ? { chapterSkeleton } : {}),
       ...(chapterDetails ? { chapterDetails } : {}),
       ...(adoption !== undefined ? { adoption } : {})
     }
@@ -600,9 +583,11 @@ export const decodePlanningProposalIdArgs: ArgsDecoder<[string]> = (args) => {
   return [requiredString(args[0], 'proposalId', 100)]
 }
 
-export const decodePlanningChapterDetailArgs: ArgsDecoder<[string, number]> = (args) => {
-  exactArgs(args, 2)
-  return [requiredString(args[0], 'proposalId', 100), boundedInteger(args[1], 'volume', 1, 100)]
+export const decodePlanningChapterDetailArgs: ArgsDecoder<[string, number, 'continue' | 'overwrite']> = (args) => {
+  exactArgs(args, 3)
+  const mode = args[2]
+  if (mode !== 'continue' && mode !== 'overwrite') invalid('mode', '须为 continue 或 overwrite')
+  return [requiredString(args[0], 'proposalId', 100), boundedInteger(args[1], 'volume', 1, 100), mode]
 }
 
 export const decodePlanningTotalAdoptionArgs: ArgsDecoder<
@@ -702,17 +687,22 @@ export const decodePlanningChapterDetailAdoptionArgs: ArgsDecoder<
       upstreamFingerprint: string
       candidateFingerprint: string
       currentFingerprint: string
+      reviewNote?: string
     }
   ]
 > = (args) => {
   exactArgs(args, 1)
+  // 先探测原始输入：exactRecord 的字段列表必须在解析前确定，且 args[0] 是 unknown。
+  const hasReviewNote = typeof args[0] === 'object' && args[0] !== null && 'reviewNote' in args[0]
   const value = exactRecord(args[0], 'chapterDetailAdoption', [
     'proposalId',
     'chapterId',
     'upstreamFingerprint',
     'candidateFingerprint',
-    'currentFingerprint'
+    'currentFingerprint',
+    ...(hasReviewNote ? ['reviewNote'] : [])
   ])
+
   const checkedDigest = (input: unknown, field: string) => {
     const result = requiredString(input, field, 64).toLowerCase()
     if (!/^[0-9a-f]{64}$/.test(result)) invalid(field, '不是有效内容指纹')
@@ -724,7 +714,8 @@ export const decodePlanningChapterDetailAdoptionArgs: ArgsDecoder<
       chapterId: boundedInteger(value.chapterId, 'chapterId', 1, 50_000),
       upstreamFingerprint: checkedDigest(value.upstreamFingerprint, 'upstreamFingerprint'),
       candidateFingerprint: checkedDigest(value.candidateFingerprint, 'candidateFingerprint'),
-      currentFingerprint: checkedDigest(value.currentFingerprint, 'currentFingerprint')
+      currentFingerprint: checkedDigest(value.currentFingerprint, 'currentFingerprint'),
+      ...(value.reviewNote === undefined ? {} : { reviewNote: requiredString(value.reviewNote, 'reviewNote', 1_000) })
     }
   ]
 }
@@ -855,43 +846,6 @@ export const decodePlannedChapterStartArgs: ArgsDecoder<[PlannedChapterStartInpu
   return [{ chapterId, expectedRevision }]
 }
 
-export const decodeOutlineStageCreateArgs: ArgsDecoder<[number, string]> = (args) => {
-  exactArgs(args, 2)
-  const volume = args[0]
-  if (!Number.isSafeInteger(volume) || Number(volume) < 1 || Number(volume) > planningLimits.maxOutlineVolume)
-    invalid('volume', `必须是 1 到 ${planningLimits.maxOutlineVolume} 的整数`)
-  return [Number(volume), requiredString(args[1], 'title', 120)]
-}
-
-export const decodeOutlineStageUpdateArgs: ArgsDecoder<[number, string, string]> = (args) => {
-  exactArgs(args, 3)
-  const stage = args[0]
-  if (!Number.isSafeInteger(stage) || Number(stage) < 1 || Number(stage) > planningLimits.maxOutlineVolume)
-    invalid('stage', `必须是 1 到 ${planningLimits.maxOutlineVolume} 的整数`)
-  return [
-    Number(stage),
-    requiredString(args[1], 'title', 120),
-    boundedString(args[2], 'content', planningLimits.maxOutlineLength)
-  ]
-}
-
-export const decodeOutlineChapterStagePlacementArgs: ArgsDecoder<[number, number | null, number | null]> = (args) => {
-  exactArgs(args, 3)
-  const stage = args[1]
-  const volume = args[2]
-  if (
-    stage !== null &&
-    (!Number.isSafeInteger(stage) || Number(stage) < 1 || Number(stage) > planningLimits.maxOutlineVolume)
-  )
-    invalid('stage', `必须是 1 到 ${planningLimits.maxOutlineVolume} 的整数或 null`)
-  if (
-    volume !== null &&
-    (!Number.isSafeInteger(volume) || Number(volume) < 1 || Number(volume) > planningLimits.maxOutlineVolume)
-  )
-    invalid('volume', `必须是 1 到 ${planningLimits.maxOutlineVolume} 的整数或 null`)
-  return [chapterId(args[0]), stage === null ? null : Number(stage), volume === null ? null : Number(volume)]
-}
-
 export const decodeOutlineEventPlacementArgs: ArgsDecoder<[string, number | null]> = (args) => {
   exactArgs(args, 2)
   const volume = args[1]
@@ -918,6 +872,14 @@ export const decodeOutlineVolumeArgs: ArgsDecoder<[number | 'total']> = (args) =
   return [outlineVolume(args[0])]
 }
 
+export const decodeOutlineVolumeNumberArgs: ArgsDecoder<[number]> = (args) => {
+  exactArgs(args, 1)
+  const volume = args[0]
+  if (!Number.isInteger(volume) || Number(volume) < 1 || Number(volume) > 1_000)
+    invalid('volume', '必须是 1 到 1000 的卷号')
+  return [Number(volume)]
+}
+
 export const decodeOutlineUpdateArgs: ArgsDecoder<[number | 'total', string]> = (args) => {
   exactArgs(args, 2)
   return [outlineVolume(args[0]), boundedString(args[1], 'content', planningLimits.maxOutlineLength)]
@@ -928,20 +890,9 @@ export const decodeChapterOutlineUpdateArgs: ArgsDecoder<[number, string]> = (ar
   return [chapterId(args[0]), boundedString(args[1], 'content', planningLimits.maxOutlineLength)]
 }
 
-export const decodeFormalSkeletonPreviewArgs: ArgsDecoder<[string, number]> = args => {
-  exactArgs(args, 2)
-  return [requiredString(args[0], 'proposalId', 200), boundedInteger(args[1], 'volume', 1, 1000)]
-}
-export const decodeFormalSkeletonTokenArgs: ArgsDecoder<[string]> = args => {
-  exactArgs(args, 1)
-  return [uuid(args[0], 'token')]
-}
-
-export { decodeChapterEventAdoptionArgs } from './chapter-event-contracts'
-
-function storyRecord(value: unknown, field: string, required: string[]) {
+function storyRecord(value: unknown, field: string, required: string[], optional: string[] = []) {
   const result = record(value, field)
-  rejectUnknown(result, field, [...required, 'storyContent'])
+  rejectUnknown(result, field, [...required, ...optional, 'storyContent', 'outlinePending'])
   for (const key of required) if (!(key in result)) invalid(`${field}.${key}`, '不能为空')
   return result
 }

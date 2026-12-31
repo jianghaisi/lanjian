@@ -2,17 +2,18 @@ import { conversationMessages } from './runs/prompt'
 import { AppError } from '../../../core/errors/app-error'
 import { WritingPluginDispatcher } from '../../writing-plugins/application/dispatcher'
 import type { WritingPluginRegistry } from '../../writing-plugins/application/registry'
-import type { AssistantConversationRequest, AssistantConversationResult, AssistantConversationProgress } from '../../../../contracts/assistant/assistant-conversation-contracts'
+import type { AssistantConversationRequest, AssistantConversationResult, AssistantConversationProgress, AssistantImageInput } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import type { FieldRequest, FieldTask, FieldTarget } from '../../../../contracts/assistant/field-assistant-contracts'
 import type { AiFunctionTool, AiToolMessage, AiToolStep } from '../../../../contracts/assistant/assistant-conversation-contracts'
 import { creativePolicyRun, type CreativePolicyRun } from '../../writing-plugins/domain/creative-policy'
 import type { CreativePolicySnapshot } from '../../writing-plugins/domain/creative-policy-snapshot'
 import { withCreativePolicyRun } from '../../writing-plugins/application/creative-policy-execution'
+import { withImageGuidance } from '../domain/image-send-guidance'
 
 export type AssistantConversationPorts={
   assertScope(scope:string|null):Promise<void>
   context(target:FieldTarget):Promise<string>
-  prepare(input:AssistantConversationRequest):Promise<{step(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal,onDelta?:(content:string)=>void):Promise<AiToolStep>}>
+  prepare(input:AssistantConversationRequest):Promise<{step(messages:AiToolMessage[],tools:AiFunctionTool[],signal:AbortSignal,onDelta?:(content:string)=>void,image?:AssistantImageInput):Promise<AiToolStep>}>
   startField(input:FieldRequest):Promise<FieldTask>
   cancelField(task:FieldTask):Promise<void>
   draftSample?(input:AssistantConversationRequest,instruction:string,signal:AbortSignal,progress:(message:string)=>void):Promise<string>
@@ -46,7 +47,7 @@ export class AssistantConversationService {
       if(signal.aborted)throw this.conflict()
       await assertFresh()
       this.report(input.operationId,'正在核对已有结果并选择下一步……')
-      const reply=await model.step(messages,dispatcher.definitions(),signal)
+      const reply=await model.step(messages,dispatcher.definitions(),signal,undefined,input.attachment).catch(error=>{throw withImageGuidance(error,input.attachment)})
       if(signal.aborted)throw this.conflict()
       await assertFresh()
       if(!reply.toolCalls.length)return {kind:'message',message:reply.content,tools:trace}

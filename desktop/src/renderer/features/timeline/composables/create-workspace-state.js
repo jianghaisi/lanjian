@@ -14,12 +14,6 @@ export function createTimelineState(ports) {
 
   const timelineAiGenerating = ref(false)
 
-  const timelineVolumeContent = ref('')
-
-  const timelineVolumeLoading = ref(false)
-
-  const timelineVolumeError = ref('')
-
   const canonicalEvents = ref([])
 
   const eventProjection = ref(null)
@@ -36,7 +30,7 @@ export function createTimelineState(ports) {
 
   const eventMigrationError = ref('')
 
-  const eventDraft = ref({ sourceId: '', time: '', characters: '', location: '', event: '', result: '' })
+  const eventDraft = ref({ sourceId: '', editingId: '', time: '', characters: '', location: '', event: '', result: '' })
 
   const unifiedEventMode = computed(() => eventProjection.value !== null)
 
@@ -48,23 +42,6 @@ export function createTimelineState(ports) {
     approvedEvents.value.length + (unifiedEventMode.value ? 0 : timeline.value.length)
   )
 
-  const timelineVolumeCards = computed(() =>
-    ports.outlinePlanning.value.volumes.map((volume) => {
-      const placements = ports.outlinePlanning.value.chapterPlacements
-        .filter((item) => item.volume === volume.volume)
-        .map((item) => ports.chapters.value.find((chapter) => chapter.id === item.chapterId))
-        .filter(Boolean)
-        .sort((left, right) => left.position - right.position)
-      return {
-        ...volume,
-        chapterCount: placements.length,
-        firstChapter: placements[0]?.position || null,
-        lastChapter: placements.at(-1)?.position || null,
-        eventCount: volume.eventIds.length
-      }
-    })
-  )
-
   return {
     timelineMode,
     chronicleMapLocation,
@@ -72,9 +49,6 @@ export function createTimelineState(ports) {
     expandedTimelineEntry,
     timelineAiCandidates,
     timelineAiGenerating,
-    timelineVolumeContent,
-    timelineVolumeLoading,
-    timelineVolumeError,
     canonicalEvents,
     eventProjection,
     unifiedEvents,
@@ -86,7 +60,6 @@ export function createTimelineState(ports) {
     unifiedEventMode,
     eventDraft,
     approvedEvents,
-    timelineEntryCount,
-    timelineVolumeCards
+    timelineEntryCount
   }
 }

@@ -29,7 +29,7 @@ async function atomicWrite(path: string, content: string | Uint8Array, encoding?
   }
 }
 
-async function replaceWithRetry(temp: string, target: string, beforeReplace?: () => Promise<void>, assertActive?: () => void): Promise<void> {
+export async function replaceWithRetry(temp: string, target: string, beforeReplace?: () => Promise<void>, assertActive?: () => void): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     // Recheck on every rename attempt, including Windows sharing-violation retries.
     if (beforeReplace) await beforeReplace()

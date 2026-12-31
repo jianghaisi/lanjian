@@ -161,21 +161,19 @@ try {
   await page.locator('.create-book-modal button[type="submit"], .create-book-modal footer .control-button.primary').click()
   assert.equal(await page.locator('#create-name-error').isVisible(), true)
   assert.equal(await page.locator('#create-path-error').isVisible(), true)
-  assert.equal(await page.locator('input[placeholder="例如：灯火照长安"]').evaluate(node => node === document.activeElement), true)
+  assert.equal(await page.locator('input[placeholder="作品名"]').evaluate(node => node === document.activeElement), true)
   await assertReadableActions('create dialog')
   await capture('02-create-inline-validation')
 
-  await page.locator('input[placeholder="例如：灯火照长安"]').fill('导航验收书稿')
+  await page.locator('input[placeholder="作品名"]').fill('导航验收书稿')
   await setInput('input[placeholder="选择本地文件夹"]', projectParent)
   await page.locator('.create-book-modal footer .control-button.primary').click()
-  await page.locator('[data-testid="new-project-guide"]').waitFor()
+  await page.getByTestId('book-home').waitFor()
   const persistedProjects = await page.evaluate(() => window.novelDesktop.projects.list())
   assert.equal(persistedProjects.projects.some(project => project.title === '导航验收书稿' && project.path.endsWith('导航验收书稿')), true)
-  assert.equal(await page.locator('[data-nav-parent="definition"]').getAttribute('aria-current'), 'step')
-  assert.equal(await page.locator('[data-testid="workspace-parent-heading"]').textContent().then(text => text.includes('定义') && text.includes('作品定义')), true)
-  assert.equal(await page.locator('[data-nav-leaf="profile"]').count(), 0, 'single-leaf definition must not repeat the page')
-  await assertReadableActions('new project guidance')
-  await capture('03-created-definition-guidance')
+  assert.equal(await page.getByTestId('book-home').isVisible(), true)
+  await assertReadableActions('created book home')
+  await capture('03-created-book-home')
 
   const expectedParents = ['定义', '素材', '设定', '总纲', '纪事', '谋篇', '书稿', '设置']
   assert.deepEqual(await visibleText('.activitybar > button span'), expectedParents)
@@ -192,7 +190,7 @@ try {
     materials: ['ideas', 'manual-sources', 'web-research', 'event-extraction'],
     foundation: ['characters', 'world', 'realms', 'system-template'],
     chronicle: ['event-timeline', 'world-map', 'foreshadows', 'character-lines'],
-    planning: ['total-outline', 'volume-lines', 'chapter-skeleton', 'preparation'],
+    planning: ['total-outline', 'volume-outline', 'chapter-outline'],
     manuscript: ['chapters', 'review']
   }
 

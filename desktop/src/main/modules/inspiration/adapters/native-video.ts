@@ -41,7 +41,9 @@ export class NativeVideoAcquisition implements VideoAcquisition {
   }
   async cancelPreparation(){this.preparingController?.abort();await this.preparing?.catch(()=>{});this.checked=0;return this.capabilities()}
   async acquire(url:string,signal:AbortSignal,progress:Parameters<VideoAcquisition['acquire']>[2],operationId?:string){
-    url=safeInspirationUrl(url);if(!(await this.capabilities()).asr)throw this.unavailable()
+    url=safeInspirationUrl(url)
+    const platform=new URL(url).hostname.endsWith('bilibili.com')?'bilibili' as const:'douyin' as const
+    if(!(await this.capabilities()).asr)throw this.unavailable(platform)
     await this.assertRoot();await progress('audio',10)
     const jobId=operationId??randomUUID(),controller=new AbortController();this.controllers.add(controller)
     try{
@@ -65,7 +67,7 @@ export class NativeVideoAcquisition implements VideoAcquisition {
       return sourceDocument({...metadata,timed,format:'yt-dlp/faster-whisper',method:'asr',partial:true})
     }catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT'||error instanceof SyntaxError)return null;throw error}
   }
-  private async run(request:Record<string,unknown>,signal:AbortSignal,progress:(frame:Record<string,unknown>)=>void|Promise<void>):Promise<Record<string,unknown>>{
+  private async run(request:Record<string,unknown>,signal:AbortSignal,progress:(frame:Record<string,unknown>)=>void|Promise<void>,platform?:'bilibili'|'douyin'):Promise<Record<string,unknown>>{
     await access(this.worker);await this.assertRoot();signal.throwIfAborted()
     let python:string|undefined
     try{python=(await resolvePortablePython(this.portableRoot,join(this.portableRoot,'venv'))).python}catch{}
@@ -82,15 +84,15 @@ export class NativeVideoAcquisition implements VideoAcquisition {
       child.stdout.on('data',(chunk:Buffer)=>{bytes+=chunk.length;if(bytes>24*1024*1024)return fail(this.unavailable());buffer+=decoder.write(chunk);let end:number;while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end);buffer=buffer.slice(end+1);try{const frame=JSON.parse(line) as Record<string,unknown>;if(typeof frame.ok==='boolean')result=frame;else pending=pending.then(()=>progress(frame)).catch(fail)}catch{return fail(this.unavailable())}}})
       child.stderr.resume();child.once('error',()=>fail(this.unavailable()))
       child.stdin.on('error',()=>fail(this.unavailable()))
-      child.once('close',()=>{closed=true;clearTimeout(timer);signal.removeEventListener('abort',abort);void pending.then(()=>{if(failure)return reject(failure);if(result?.ok===true)resolveValue(result);else reject(request.action==='acquire'?videoAcquisitionError(result?.code):this.unavailable())})})
+      child.once('close',()=>{closed=true;clearTimeout(timer);signal.removeEventListener('abort',abort);void pending.then(()=>{if(failure)return reject(failure);if(result?.ok===true)resolveValue(result);else reject(request.action==='acquire'?videoAcquisitionError(result?.code,platform):this.unavailable(platform))})})
       child.stdin.end(`${JSON.stringify(request)}\n`)
     })
   }
-  private unavailable(){return new AppError('FEATURE_UNAVAILABLE','视频音频/转写尚不可用，请主动准备视频转写组件，或使用可公开读取字幕的B站视频。',{recoverable:true})}
+  private unavailable(platform?:'bilibili'|'douyin'){return new AppError('FEATURE_UNAVAILABLE',platform==='douyin'?'视频转写组件尚未准备：抖音没有可公开读取的字幕，必须先准备本地转写组件（约700MB，一次性）。请点“准备视频转写”，完成后再提取。':'视频转写组件尚未准备：这条视频没有可公开读取的字幕，需要先准备本地转写组件（约700MB，一次性）。请点“准备视频转写”，完成后再提取；也可以改用有字幕的B站视频。',{recoverable:true})}
   shutdown(){for(const controller of this.controllers)controller.abort()}
 }
 
-export function videoAcquisitionError(code:unknown){
+export function videoAcquisitionError(code:unknown,platform?:'bilibili'|'douyin'){
   const notices:Record<string,string>={
     RUNTIME_NOT_READY:'转写组件或模型不完整，请重新准备视频转写。',
     MEDIA_SIZE:'视频音频超过128MB，请使用更短的视频或分P。',
@@ -102,5 +104,8 @@ export function videoAcquisitionError(code:unknown){
     MEDIA_ADDRESS_UNSUPPORTED:'平台返回了当前不支持的媒体地址，请使用其他公开链接或字幕文本。',
     VIDEO_READ_FAILED:'平台视频读取或语音识别失败，请核对原链接；已完成的转写片段保留，可查看后导入。'
   }
-  return new AppError('FEATURE_UNAVAILABLE',notices[String(code)]??notices.VIDEO_READ_FAILED!,{recoverable:true})
+  const message=notices[String(code)]??notices.VIDEO_READ_FAILED!
+  // 抖音没有公开字幕接口，且下载经常需要登录态或签名；失败时给出可执行的替代路径。
+  const hint=platform==='douyin'?' 抖音链接常需要登录态或签名，失败率较高：可改用B站链接，或把字幕/文案文本直接导入知识库。':''
+  return new AppError('FEATURE_UNAVAILABLE',message+hint,{recoverable:true})
 }

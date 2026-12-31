@@ -30,6 +30,15 @@ test('preview is zero-write; candidate remains non-canon until explicit, single-
   const writes=f.writes();assert.deepEqual(await f.service.acknowledge(permit.token,'applied'),applied);assert.equal(f.writes(),writes)
   assert.equal((await f.service.acknowledge(permit.token,'undone')).status,'undone')
 })
+test('outline field tasks expose generation, review and completion progress',async()=>{
+  const f=fixture(),r=request();r.target={...r.target,fieldId:'AppShell.totalOutline'}
+  const outputs=['{"value":"新总纲"}','{"issues":[]}']
+  f.ports.prepareModel=async()=>({model:'fixture-model',connectionId:'fixture',async complete(){return {content:outputs.shift()||'{"issues":[]}'}}})
+  const started=await f.service.start(r);assert.equal(started.progress?.phase,'preparing')
+  const task=await settled(f)
+  assert.equal(task.status,'completed');assert.equal(task.progress?.phase,'completed');assert.match(task.progress?.message||'',/等待你核对/)
+  assert.ok((task.progress?.modelCalls||0)>=1);assert.ok(new Date(task.progress!.updatedAt).getTime()>=new Date(task.createdAt).getTime())
+})
 test('unknown target and hidden side effects never cross the argument boundary',()=>{
   assert.throws(()=>decodeFieldRequest({...request(),target:{...request().target,fieldId:'settings.apiKey'}}))
   assert.throws(()=>decodeFieldRequest({...request(),target:{...request().target,path:'config.json'}}))
@@ -67,7 +76,8 @@ test('application forms work with no book and never inherit book context',async(
 
 test('interrupted field tasks recover as interrupted without a second model request or write',async()=>{
   const f=fixture(),r=request();f.tasks.set(r.operationId,{id:r.operationId,target:r.target,status:'running',createdAt:'2026-09-11',updatedAt:'2026-09-11'})
-  assert.equal((await f.service.recent('book-a'))[0].status,'failed');assert.equal((await f.service.task(r.operationId,'book-a')).status,'failed')
+  const recovered=await f.service.recent('book-a');assert.equal(recovered[0].status,'failed');assert.equal(recovered[0].progress?.phase,'interrupted');assert.match(recovered[0].progress?.message||'',/中断/)
+  assert.equal((await f.service.task(r.operationId,'book-a')).status,'failed')
   assert.equal(f.tasks.get(r.operationId)?.status,'running');assert.equal(f.calls.length,0)
 })
 
@@ -178,7 +188,7 @@ test('changed outline background or cancellation during review cannot publish la
 })
 
 test('ordinary prose, setting templates and numeric fields do not inherit outline name review',async()=>{
-  for(const fieldId of ['AppShell.systemTemplate','AppShell.foundation.sourceNotes','definition.bookProfile.coreIdea']){
+  for(const fieldId of ['AppShell.systemTemplate','AppShell.foundation.worldView','definition.bookProfile.coreIdea']){
     const f=fixture(),r=request();r.target={...r.target,fieldId};f.output('{"value":"她走进门，其他人弹吉他。"}')
     await f.service.start(r);assert.equal((await settled(f)).candidate?.after,'她走进门，其他人弹吉他。');assert.equal(f.calls.length,1)
   }

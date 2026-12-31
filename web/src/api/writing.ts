@@ -5,7 +5,7 @@ import type { EventProjectionDto, EventOperationPreviewDto } from '../../../desk
 import type { TxtImportPreview, TxtImportRequest, TxtImportResult } from '../../../desktop/src/contracts/library/import-types'
 import type { StoryEntityView } from '../../../desktop/src/contracts/characters/types'
 import type { SourceCard, SourceCardCreateInput } from '../../../desktop/src/contracts/worldbuilding/types'
-import type { PlanningPackageProposal, PlanningTotalAdoptionPreview, PlanningCharacterSeedPreview, PlanningWorldSeedPreview, PlanningPowerSystemPreview, PlanningCheatSystemPreview, PlanningVolumeStructurePreview, PlanningVolumeOutlinePreview, FormalSkeletonPreview, ChapterEventPreview, ChapterEventAdoptionPreview, ChapterEventDraft } from '../../../desktop/src/contracts/planning/types'
+import type { PlanningPackageProposal, PlanningTotalAdoptionPreview, PlanningCharacterSeedPreview, PlanningWorldSeedPreview, PlanningPowerSystemPreview, PlanningCheatSystemPreview, PlanningVolumeStructurePreview, PlanningVolumeOutlinePreview, PlanningChapterDetailAdoptionPreview } from '../../../desktop/src/contracts/planning/types'
 import type { DocumentLocator, DocumentSnapshot } from '../../../desktop/src/contracts/document-review/types'
 import type { AnnotationPage, AnnotationCreateInput, AnnotationChangeInput, DocumentAnnotation } from '../../../desktop/src/contracts/document-review/annotations'
 import { http, type Http } from './http'
@@ -72,11 +72,8 @@ export class BookApi {
   async adoptVolumes(p: PlanningVolumeStructurePreview) { await this.call('/planning/volumes/adopt', 'POST', { proposalId: p.proposalId, candidateFingerprint: p.candidateFingerprint, currentFingerprint: p.currentFingerprint, totalFingerprint: p.totalFingerprint }) }
   async previewVolume(proposalId: string, volume: number) { return decode<PlanningVolumeOutlinePreview>('planning:preview-volume-outline-adoption', await this.call('/planning/volume-outline/preview', 'POST', { proposalId, volume })) }
   async adoptVolume(p: PlanningVolumeOutlinePreview) { await this.call('/planning/volume-outline/adopt', 'POST', { proposalId: p.proposalId, order: p.order, parentFingerprint: p.parentFingerprint, candidateFingerprint: p.candidateFingerprint, currentFingerprint: p.currentFingerprint }) }
-  async previewSkeleton(proposalId: string, volume: number) { return decode<FormalSkeletonPreview>('planning:preview-formal-skeleton', await this.call('/planning/skeleton/preview', 'POST', { proposalId, volume })) }
-  async adoptSkeleton(token: string) { await this.call('/planning/skeleton/adopt', 'POST', { token }) }
-  async previewChapterEvents(proposalId: string, chapterId: number) { return decode<ChapterEventPreview>('planning:preview-chapter-events', await this.call('/planning/chapter/preview', 'POST', { proposalId, chapterId })) }
-  async previewChapterAdoption(proposalId: string, chapterId: number, events: ChapterEventDraft[]) { return decode<ChapterEventAdoptionPreview>('planning:preview-chapter-event-adoption', await this.call('/planning/chapter-event/preview', 'POST', { proposalId, chapterId, events })) }
-  async adoptChapterEvents(token: string) { await this.call('/planning/chapter-event/adopt', 'POST', { token }) }
+  async previewChapterDetail(proposalId: string, chapterId: number) { return decode<PlanningChapterDetailAdoptionPreview>('planning:preview-chapter-detail-adoption', await this.call('/planning/chapter/preview', 'POST', { proposalId, chapterId })) }
+  async adoptChapterDetail(p: PlanningChapterDetailAdoptionPreview) { await this.call('/planning/chapter/adopt', 'POST', { proposalId: p.proposalId, chapterId: p.chapterId, upstreamFingerprint: p.upstreamFingerprint, candidateFingerprint: p.candidateFingerprint, currentFingerprint: p.currentFingerprint }) }
   async snapshot(target: DocumentLocator) { return decode<DocumentSnapshot>('document-review:snapshot', await this.call('/documents/snapshot', 'POST', target)) }
   async annotations(document: DocumentSnapshot['ref'], cursor?: number) { return decode<AnnotationPage>('document-annotations:list', await this.call('/annotations/list', 'POST', { document, cursor })) }
   async annotate(input: AnnotationCreateInput) { return decode<DocumentAnnotation>('document-annotations:create', await this.call('/annotations', 'POST', input)) }

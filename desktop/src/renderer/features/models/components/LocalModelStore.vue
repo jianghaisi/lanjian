@@ -1,174 +1,758 @@
 <script setup lang="ts">
-import ArchivePageHeader from '../../../ui/ArchivePageHeader.vue'
 import LocalModelCard from './LocalModelCard.vue'
-import { computed, ref, watch } from 'vue'
+import WorkbenchIcon from '../../../ui/WorkbenchIcon.vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { AiSettings, AiTask } from '../../../../contracts/index'
-import type { LocalModelsApi, LocalModelView } from '../../../../contracts/models/local-model-contracts'
+import type {
+  LocalModelHubSort,
+  LocalModelMirrorId,
+  LocalModelsApi,
+  LocalModelView
+} from '../../../../contracts/models/local-model-contracts'
 import { LOCAL_CONNECTION_ID } from '../../../../contracts/models/local-model-contracts'
 import { useLocalModels } from '../composables/use-local-models'
+
 const props = defineProps<{ api: LocalModelsApi; settings: AiSettings; busy?: boolean }>()
 const emit = defineEmits<{ use: [model: LocalModelView, target: 'shared' | AiTask]; changed: [] }>()
-const { models, loading, checking, stopping, activeOperation, error, actionError, refresh, inspect, install, cancel, dismissActionError } = useLocalModels(props.api)
+const {
+  models,
+  loading,
+  checking,
+  stopping,
+  activeOperation,
+  error,
+  actionError,
+  feed,
+  feedBusy,
+  feedNotice,
+  hubSort,
+  refresh,
+  inspect,
+  install,
+  cancel,
+  updateFeedConfig,
+  syncRemoteFeed,
+  searchLiveHub,
+  dismissActionError
+} = useLocalModels(props.api)
+
+const feedDrawerOpen = ref(false)
+const draftFeedUrl = ref('')
+const draftAutoUpdate = ref(true)
+const draftMirror = ref<LocalModelMirrorId>('hf-mirror')
+const draftCustomMirror = ref('')
+let hubSearchTimer: ReturnType<typeof setTimeout> | undefined
+
+onBeforeUnmount(() => {
+  clearTimeout(hubSearchTimer)
+})
+
+watch(
+  feed,
+  next => {
+    if (!feedDrawerOpen.value) {
+      draftFeedUrl.value = next.feedUrl
+      draftAutoUpdate.value = next.autoUpdate
+      draftMirror.value = next.mirror
+      draftCustomMirror.value = next.customMirrorOrigin
+    }
+  },
+  { immediate: true }
+)
+
+const hubHostName = computed(() =>
+  feed.value.mirror === 'hf-mirror'
+    ? 'hf-mirror.com 国内直连站'
+    : feed.value.mirror === 'custom' && feed.value.customMirrorOrigin
+      ? feed.value.customMirrorOrigin
+      : 'huggingface.co 官方站'
+)
+
+const feedSourceLabel = computed(() => {
+  if (feedBusy.value) return `正在从 ${hubHostName.value} 实时拉取 GGUF 模型…`
+  if (feed.value.source === 'live-feed') return `网站实时同步 · ${feed.value.remoteModelCount} 款在线模型`
+  if (feed.value.source === 'cached-feed') return `网站缓存目录 · ${feed.value.remoteModelCount} 款在线模型`
+  return `本地基础目录 · 点击右侧立即拉取全站模型`
+})
+
+const lastSyncedText = computed(() => {
+  if (!feed.value.lastSyncedAt) return hubHostName.value
+  const date = new Date(feed.value.lastSyncedAt)
+  return Number.isNaN(date.getTime())
+    ? hubHostName.value
+    : `${hubHostName.value} · 更新于 ${date.toLocaleTimeString('zh-CN', { hour12: false })}`
+})
+
+async function handleQuickMirrorChange(nextMirror: LocalModelMirrorId) {
+  draftMirror.value = nextMirror
+  if (nextMirror === 'custom' && !feed.value.customMirrorOrigin) {
+    feedDrawerOpen.value = true
+    return
+  }
+  await updateFeedConfig({
+    feedUrl: feed.value.feedUrl,
+    autoUpdate: feed.value.autoUpdate,
+    mirror: nextMirror,
+    customMirrorOrigin: feed.value.customMirrorOrigin
+  })
+  if (!feed.value.feedUrl) {
+    await searchLiveHub(query.value, hubSort.value)
+  }
+}
+
+async function handleHubSortChange(nextSort: LocalModelHubSort) {
+  await searchLiveHub(query.value, nextSort)
+}
+
+async function saveFeedDrawer() {
+  await updateFeedConfig({
+    feedUrl: draftFeedUrl.value.trim(),
+    autoUpdate: draftAutoUpdate.value,
+    mirror: draftMirror.value,
+    customMirrorOrigin: draftCustomMirror.value.trim()
+  })
+  if (!actionError.value) {
+    feedDrawerOpen.value = false
+    await syncRemoteFeed()
+  }
+}
+
 let lastAvailability: string | undefined
 watch([models, error], () => {
-  const ready = models.value.filter(m => m.state === 'ready').map(m => [m.id, m.revision]).sort(([a], [b]) => a.localeCompare(b))
+  const ready = models.value
+    .filter(m => m.state === 'ready')
+    .map(m => [m.id, m.revision])
+    .sort(([a], [b]) => a!.localeCompare(b!))
   const availability = JSON.stringify([Boolean(error.value), ready])
   if (availability === lastAvailability) return
   lastAvailability = availability
-  // Background preparation and resource loss must also refresh writing availability.
   emit('changed')
 })
-const scopes = [{ value: 'all', label: '全部模型' }, { value: 'ready', label: '本机可用' }, { value: 'attention', label: '待处理' }] as const
-const query = ref(''), scope = ref<(typeof scopes)[number]['value']>('all'), family = ref(''), order = ref('catalog')
+
+const scopes = [
+  { value: 'all', label: '在线模型广场' },
+  { value: 'ready', label: '本机已就绪' },
+  { value: 'attention', label: '下载/待处理' }
+] as const
+
+const quickHubTags = ['Qwen3', 'DeepSeek', 'GLM', 'Gemma', 'Llama', 'Mistral', 'Phi']
+
+const query = ref('')
+const scope = ref<(typeof scopes)[number]['value']>('all')
+const family = ref('')
+const order = ref('catalog')
 const searchInput = ref<HTMLInputElement | null>(null)
-const activeFilters = computed(() => [
-  scope.value === 'all' ? '' : scopes.find(item => item.value === scope.value)!.label,
-  family.value ? '系列：' + family.value : '',
-  query.value.trim() ? '关键词：' + query.value.trim() : ''
-].filter(Boolean))
+
+function triggerLiveWebsiteSearch(immediate = false) {
+  clearTimeout(hubSearchTimer)
+  if (feed.value.feedUrl) return
+  if (immediate) {
+    void searchLiveHub(query.value, hubSort.value)
+    return
+  }
+  const q = query.value.trim()
+  if (q.length >= 2) {
+    hubSearchTimer = setTimeout(() => {
+      void searchLiveHub(q, hubSort.value)
+    }, 420)
+  }
+}
+
+function pickQuickTag(tag: string) {
+  query.value = query.value === tag ? '' : tag
+  scope.value = 'all'
+  void searchLiveHub(query.value, hubSort.value)
+}
+
+const activeFilters = computed(() =>
+  [
+    scope.value === 'all' ? '' : scopes.find(item => item.value === scope.value)!.label,
+    family.value ? '系列：' + family.value : '',
+    query.value.trim() ? '搜索：' + query.value.trim() : ''
+  ].filter(Boolean)
+)
+
 const targets = ref<Record<string, 'shared' | AiTask>>({})
 const families = computed(() => [...new Set(models.value.map(m => m.family))])
 const modelsByScope = computed(() => ({
   all: models.value,
   ready: models.value.filter(m => m.state === 'ready'),
-  attention: models.value.filter(m => ['detected', 'failed', 'cancelled', 'interrupted'].includes(m.state))
+  attention: models.value.filter(m =>
+    ['detected', 'downloading', 'verifying', 'installing', 'checking', 'failed', 'cancelled', 'interrupted'].includes(m.state)
+  )
 }))
 const countsKnown = computed(() => !loading.value && !error.value)
 const activeModel = computed(() => models.value.find(m => m.id === checking.value))
-const activePreparation = computed(() => activeOperation.value?.id === checking.value ? activeOperation.value : activeModel.value)
+const activePreparation = computed(() =>
+  activeOperation.value?.id === checking.value ? activeOperation.value : activeModel.value
+)
 const visible = computed(() => {
   const needle = query.value.trim().toLowerCase()
-  const rows = modelsByScope.value[scope.value].filter(m => (!family.value || m.family === family.value) && (!needle || [m.name, m.id, m.family, m.description, m.publisher].join(' ').toLowerCase().includes(needle)))
+  const rows = modelsByScope.value[scope.value]
+    .filter(
+      m =>
+        (!family.value || m.family === family.value) &&
+        (!needle ||
+          [m.name, m.id, m.family, m.description, m.publisher, m.repoId, m.quantization]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(needle))
+    )
+    .slice()
   if (order.value === 'size') rows.sort((a, b) => a.bytes - b.bytes)
+  else if (order.value === 'downloads') rows.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0))
   else if (order.value === 'name') rows.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
   return rows
 })
-const assignments = (id: string) => props.settings.routingMode === 'shared'
-  ? props.settings.shared.connectionId === LOCAL_CONNECTION_ID && props.settings.shared.model === id ? '全部写作任务' : ''
-  : Object.entries(props.settings.tasks).filter(([, p]) => p.connectionId === LOCAL_CONNECTION_ID && p.model === id).map(([key]) => ({ outline: '总纲', chapterOutline: '章纲', prose: '正文', review: '审校' }[key])).join('、')
+
+const assignments = (id: string) =>
+  props.settings.routingMode === 'shared'
+    ? props.settings.shared.connectionId === LOCAL_CONNECTION_ID && props.settings.shared.model === id
+      ? '全部写作任务'
+      : ''
+    : Object.entries(props.settings.tasks)
+        .filter(([, p]) => p.connectionId === LOCAL_CONNECTION_ID && p.model === id)
+        .map(([key]) => ({ outline: '总纲', chapterOutline: '章纲', prose: '正文', review: '审校' })[key])
+        .join('、')
+
 function resetFilters() {
-  query.value = ''; family.value = ''; scope.value = 'all'
+  query.value = ''
+  family.value = ''
+  scope.value = 'all'
   searchInput.value?.focus()
 }
 </script>
+
 <template>
-  <section class="local-model-store" data-testid="local-model-store">
-    <ArchivePageHeader variant="display" class="store-heading" eyebrow="MODEL MARKET / 模型资源 · BETA" title="模型超市" description="为总纲、章纲、正文与审校，选择合适的本机助手。">
-      <div class="store-count" data-testid="model-store-count"><strong>{{ countsKnown ? models.length : '—' }}</strong><span>{{ countsKnown ? '个型号可选' : loading ? '正在读取' : '目录暂不可用' }}</span><small v-if="countsKnown">{{ modelsByScope.ready.length }} 个本机可用</small></div>
-    </ArchivePageHeader>
-    <div class="store-intro">
-      <ol aria-label="模型使用步骤"><li><b>01</b>按需下载</li><li><b>02</b>本机检测</li><li><b>03</b>选用写作</li></ol>
-      <p>新增型号尚未开发实测，安装后会在你的设备上检测；生成效果以实际使用为准。</p>
-    </div>
-    <div class="store-tabs" role="group" aria-label="模型范围">
-      <button v-for="item in scopes" :key="item.value" type="button" :aria-pressed="scope === item.value" :class="{ active: scope === item.value }" :data-testid="'model-scope-' + item.value" @click="scope = item.value">{{ item.label }} <span>{{ countsKnown ? modelsByScope[item.value].length : '—' }}</span></button>
-    </div>
-    <p v-if="scope === 'attention'" class="store-scope-note">包含待检测、准备失败、已停止或中断的型号。</p>
-    <div class="store-toolbar">
-      <label class="store-search"><span>搜索模型</span><span class="store-search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg><input ref="searchInput" v-model="query" aria-label="搜索模型" placeholder="搜索名称、系列或用途" type="search"></span></label>
-      <label><span>模型系列</span><select v-model="family" aria-label="筛选模型系列"><option value="">全部系列</option><option v-for="item in families" :key="item" :value="item">{{ item }}</option></select></label>
-      <label><span>排列方式</span><select v-model="order" aria-label="模型排列方式"><option value="catalog">目录顺序</option><option value="size">体积从小到大</option><option value="name">按名称</option></select></label>
-    </div>
-    <div v-if="activeFilters.length" class="store-filter-summary" role="group" aria-label="当前筛选" data-testid="model-filter-summary">
-      <span>筛选中</span>
-      <ul><li v-for="filter in activeFilters" :key="filter" :title="filter">{{ filter }}</li></ul>
-      <button type="button" data-testid="clear-model-filters" @click="resetFilters">重置筛选<span aria-hidden="true"> ↺</span></button>
-    </div>
-    <div v-if="activePreparation" class="store-active" role="status"><div><strong>{{ activePreparation.name }}</strong><span v-if="error">状态暂时无法读取，仍可尝试停止本次准备。</span><span v-else-if="activeModel?.operationId && activeModel.operationId === activePreparation.operationId">{{ activeModel.message }} · {{ activeModel.progress }}%</span><span v-else>正在确认准备状态…</span></div><button type="button" :disabled="stopping || !activePreparation.operationId" @click="cancel">{{ stopping ? '正在停止…' : !activePreparation.operationId ? '等待状态…' : activePreparation.operation === 'install' ? '停止安装' : '停止检测' }}</button></div>
-    <p v-if="error" role="alert" class="store-error">{{ error }} <button type="button" @click="refresh">重新读取</button></p>
-    <p v-if="actionError" role="alert" class="store-error" data-testid="local-model-action-error">{{ actionError }} <button type="button" @click="dismissActionError">关闭提示</button></p>
-    <p v-if="loading" role="status" class="store-empty">正在读取模型目录……</p>
-    <div v-else-if="!error && !visible.length" class="store-empty"><strong>{{ scope === 'ready' ? '还没有匹配的可用模型' : scope === 'attention' ? '没有匹配的待处理模型' : '没有找到匹配的模型' }}</strong><p>可以调整关键词或查看全部型号。</p><button type="button" data-testid="reset-model-filters" @click="resetFilters">查看全部模型</button></div>
-    <template v-else-if="!error">
-      <div class="store-result"><span><i aria-hidden="true" />型号目录 <small>CATALOG</small> <b>{{ visible.length }}</b> 个型号</span><span>Windows x64 · CPU 运行</span></div>
-      <div class="model-grid">
-        <LocalModelCard v-for="model in visible" :key="model.id" :model="model" :active="checking === model.id" :preparing="!!checking" :stopping="stopping" :stop-operation="activeOperation?.id === model.id ? activeOperation : undefined" :busy="busy" :assigned="assignments(model.id)" :target="targets[model.id] || 'shared'"
-          @update:target="targets[model.id] = $event" @install="install(model.id)" @inspect="inspect(model.id)" @cancel="cancel" @use="emit('use', model, targets[model.id] || 'shared')" />
+  <section class="local-model-store settings-card vsc-model-hub" data-testid="local-model-store">
+    <!-- Top VS Code Hub Header & Website Sync Controls -->
+    <header class="vsc-hub-header" data-testid="local-model-feed-bar">
+      <div class="vsc-hub-title-block">
+        <div class="vsc-hub-title-row">
+          <h3>在线模型商店（自动同步 GGUF 权重网站）</h3>
+          <span class="vsc-hub-badge" :class="{ syncing: feedBusy }">{{ feedSourceLabel }}</span>
+        </div>
+        <p>{{ lastSyncedText }} · 全部权重均自动拉取官方/社区量化文件并校验 64 位 SHA-256</p>
       </div>
-    </template>
-    <footer class="store-note"><strong>模型留在本机，选择由你决定。</strong><p>下载和选用是两个独立步骤，安装不会更改已有写作分配。停止后可继续下载，已有资源优先复用。</p></footer>
+
+      <div class="vsc-hub-controls">
+        <label class="vsc-hub-select">
+          <span>模型网站源</span>
+          <select
+            :value="feed.mirror"
+            :disabled="feedBusy"
+            aria-label="模型下载镜像通道"
+            data-testid="local-model-mirror-select"
+            @change="handleQuickMirrorChange(($event.target as HTMLSelectElement).value as LocalModelMirrorId)"
+          >
+            <option value="hf-mirror">HF-Mirror 国内直连（推荐）</option>
+            <option value="huggingface">HuggingFace 官方站</option>
+            <option value="custom">自定义镜像源</option>
+          </select>
+        </label>
+
+        <label v-if="!feed.feedUrl" class="vsc-hub-select">
+          <span>网站榜单</span>
+          <select
+            :value="hubSort"
+            :disabled="feedBusy"
+            aria-label="网站模型榜单排序"
+            data-testid="local-model-hub-sort"
+            @change="handleHubSortChange(($event.target as HTMLSelectElement).value as LocalModelHubSort)"
+          >
+            <option value="trending">全站热门趋势</option>
+            <option value="downloads">累计最多下载</option>
+            <option value="recent">最新上架更新</option>
+          </select>
+        </label>
+
+        <button
+          type="button"
+          class="vsc-hub-btn primary"
+          :disabled="feedBusy"
+          data-testid="local-model-feed-refresh"
+          @click="feed.feedUrl ? syncRemoteFeed() : searchLiveHub(query, hubSort)"
+        >
+          <WorkbenchIcon name="refresh" :size="13" />
+          <span>{{ feedBusy ? '同步网站中…' : '同步最新模型' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="vsc-hub-btn"
+          :aria-expanded="feedDrawerOpen"
+          data-testid="local-model-feed-config-toggle"
+          @click="feedDrawerOpen = !feedDrawerOpen"
+        >
+          <WorkbenchIcon name="settings" :size="13" />
+          <span>高级源</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Optional Custom Enterprise Feed / Custom Mirror Drawer -->
+    <form v-if="feedDrawerOpen" class="vsc-hub-drawer" data-testid="local-model-feed-drawer" @submit.prevent="saveFeedDrawer">
+      <div class="vsc-hub-drawer-grid">
+        <label>
+          <span>私有模型清单 JSON URL（留空则自动直连上方模型网站实时抓取与搜索全站 GGUF 模型）</span>
+          <input
+            v-model="draftFeedUrl"
+            type="url"
+            placeholder="默认留空自动从模型网站同步；仅在使用自建清单时填写 https://..."
+            data-testid="local-model-feed-url-input"
+          />
+        </label>
+        <label v-if="draftMirror === 'custom'">
+          <span>自定义网站镜像前缀（替代 https://huggingface.co）</span>
+          <input
+            v-model="draftCustomMirror"
+            type="url"
+            placeholder="https://hf-mirror.com"
+            data-testid="local-model-custom-mirror-input"
+          />
+        </label>
+      </div>
+      <div class="vsc-hub-drawer-footer">
+        <label class="vsc-hub-check">
+          <input v-model="draftAutoUpdate" type="checkbox" data-testid="local-model-feed-autoupdate" />
+          <span>打开模型商店时自动连接模型网站同步最新型号与下载链接</span>
+        </label>
+        <div class="vsc-hub-drawer-actions">
+          <button type="button" class="vsc-hub-btn" :disabled="feedBusy" @click="feedDrawerOpen = false">取消</button>
+          <button type="submit" class="vsc-hub-btn primary" :disabled="feedBusy" data-testid="local-model-feed-save">保存配置</button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Live Website Search Bar & Quick Family Chips -->
+    <div class="vsc-hub-search-bar">
+      <div class="vsc-hub-search-input-wrap">
+        <WorkbenchIcon name="search" :size="13" />
+        <input
+          ref="searchInput"
+          v-model="query"
+          type="text"
+          class="vsc-bare-search-input"
+          aria-label="搜索模型"
+          data-testid="local-model-hub-search-input"
+          placeholder="输入任意模型名实时检索网站（如 Qwen3、DeepSeek-R1、GLM-4、Gemma-3、Llama）并回车…"
+          @input="triggerLiveWebsiteSearch(false)"
+          @keydown.enter.prevent="triggerLiveWebsiteSearch(true)"
+          @keydown.escape="query && ($event.stopPropagation(), (query = ''))"
+        />
+        <button
+          v-if="!feed.feedUrl"
+          type="button"
+          class="vsc-hub-inline-search-btn"
+          :disabled="feedBusy"
+          data-testid="local-model-hub-search-btn"
+          @click="triggerLiveWebsiteSearch(true)"
+        >
+          全站搜索
+        </button>
+      </div>
+
+      <div class="vsc-hub-quick-tags" aria-label="热门开源大模型系列快捷检索">
+        <button
+          v-for="tag in quickHubTags"
+          :key="tag"
+          type="button"
+          class="vsc-hub-tag"
+          :class="{ active: query.toLowerCase() === tag.toLowerCase() }"
+          @click="pickQuickTag(tag)"
+        >
+          {{ tag }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Scope Tabs + Family/Order Filters -->
+    <div class="vsc-hub-filter-row">
+      <div class="vsc-hub-scope-tabs" role="group" aria-label="模型范围">
+        <button
+          v-for="item in scopes"
+          :key="item.value"
+          type="button"
+          :aria-pressed="scope === item.value"
+          class="vsc-hub-scope-tab"
+          :class="{ active: scope === item.value }"
+          :data-testid="'model-scope-' + item.value"
+          @click="scope = item.value"
+        >
+          <span>{{ item.label }}</span>
+          <em>{{ countsKnown ? modelsByScope[item.value].length : '—' }}</em>
+        </button>
+      </div>
+
+      <div class="vsc-hub-subfilters">
+        <select v-model="family" aria-label="筛选模型系列">
+          <option value="">全部系列</option>
+          <option v-for="item in families" :key="item" :value="item">{{ item }}</option>
+        </select>
+        <select v-model="order" aria-label="模型排列方式">
+          <option value="catalog">网站推荐排序</option>
+          <option value="downloads">下载热度从高到低</option>
+          <option value="size">文件体积从小到大</option>
+          <option value="name">按名称排序</option>
+        </select>
+        <span class="vsc-hub-count" data-testid="model-store-count">
+          共 <b>{{ countsKnown ? models.length : '—' }}</b> 款 · 本机可用 <b>{{ countsKnown ? modelsByScope.ready.length : 0 }}</b> 款
+        </span>
+      </div>
+    </div>
+
+    <div v-if="activeFilters.length" class="vsc-hub-active-filters" role="group" aria-label="当前筛选" data-testid="model-filter-summary">
+      <span>当前筛选：{{ activeFilters.join(' / ') }}</span>
+      <button type="button" class="vsc-hub-link-btn" data-testid="clear-model-filters" @click="resetFilters">清除筛选</button>
+    </div>
+
+    <p v-if="feedNotice" role="status" class="vsc-hub-notice" data-testid="local-model-feed-notice">
+      <span>{{ feedNotice }}</span>
+      <button type="button" class="vsc-hub-link-btn" @click="dismissActionError">关闭</button>
+    </p>
+
+    <div v-if="activePreparation" class="vsc-hub-active-job" role="status">
+      <div>
+        <b>{{ activePreparation.name }}</b>
+        <span v-if="error">状态暂时无法读取，仍可停止本次操作。</span>
+        <span v-else-if="activeModel?.operationId && activeModel.operationId === activePreparation.operationId">
+          {{ activeModel.message }} · {{ activeModel.progress }}%
+        </span>
+        <span v-else>正在初始化准备任务…</span>
+      </div>
+      <button type="button" class="vsc-hub-btn" :disabled="stopping || !activePreparation.operationId" @click="cancel">
+        {{ stopping ? '正在停止…' : !activePreparation.operationId ? '等待状态…' : activePreparation.operation === 'install' ? '停止下载安装' : '停止检测' }}
+      </button>
+    </div>
+
+    <p v-if="error" role="alert" class="vsc-hub-error">
+      <span>{{ error }}</span>
+      <button type="button" class="vsc-hub-btn" @click="refresh">重新读取</button>
+    </p>
+    <p v-if="actionError" role="alert" class="vsc-hub-error" data-testid="local-model-action-error">
+      <span>{{ actionError }}</span>
+      <button type="button" class="vsc-hub-link-btn" @click="dismissActionError">关闭</button>
+    </p>
+
+    <div v-if="loading" role="status" class="vsc-hub-empty">正在读取本机与在线模型目录…</div>
+    <div v-else-if="!error && !visible.length" class="vsc-hub-empty">
+      <b>{{ scope === 'ready' ? '本机还没有已安装就绪的本地模型' : '当前筛选下没有匹配的模型' }}</b>
+      <p>{{ scope === 'ready' ? '切换到「在线模型广场」即可从模型网站一键下载安装任意 GGUF 模型。' : '点击「全站搜索」可直接在模型网站检索更多开源模型。' }}</p>
+      <div class="vsc-hub-empty-actions">
+        <button type="button" class="vsc-hub-btn" data-testid="reset-model-filters" @click="resetFilters">查看全部模型</button>
+        <button v-if="query.trim() && !feed.feedUrl" type="button" class="vsc-hub-btn primary" :disabled="feedBusy" @click="triggerLiveWebsiteSearch(true)">
+          在网站检索“{{ query.trim() }}”
+        </button>
+      </div>
+    </div>
+
+    <div v-else-if="!error" class="vsc-model-grid">
+      <LocalModelCard
+        v-for="model in visible"
+        :key="model.id"
+        :model="model"
+        :active="checking === model.id"
+        :preparing="!!checking"
+        :stopping="stopping"
+        :stop-operation="activeOperation?.id === model.id ? activeOperation : undefined"
+        :busy="busy"
+        :assigned="assignments(model.id)"
+        :target="targets[model.id] || 'shared'"
+        @update:target="targets[model.id] = $event"
+        @install="install(model.id)"
+        @inspect="inspect(model.id)"
+        @cancel="cancel"
+        @use="emit('use', model, targets[model.id] || 'shared')"
+      />
+    </div>
   </section>
 </template>
+
 <style scoped>
-.local-model-store {
-  --market-accent: var(--folio-action, #efa348);
-  --market-dark: var(--dark, #222b25);
-  --market-light: var(--dark-text, #f3f3ec);
-  container-type: inline-size;
-  max-width: 76rem;
-  margin: 0 auto;
-  padding-bottom: 1rem;
-  color: var(--ink);
+.vsc-model-hub {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem !important;
+  border: 1px solid var(--vsc-border, var(--line)) !important;
+  border-radius: var(--radius-panel, 0.375rem) !important;
+  background: var(--vsc-bg-editor, var(--surface)) !important;
+  color: var(--vsc-fg, var(--ink));
+  font: 400 var(--form-text, 0.8125rem) / 1.5 var(--sans);
 }
-.narrative-terminal.redesigned-studio.archive-workspace .local-model-store > .store-heading {
-  flex-wrap: nowrap;
-  min-height: 0;
+.vsc-hub-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--vsc-border, var(--line));
+}
+.vsc-hub-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.vsc-hub-title-row h3 {
   margin: 0;
-  padding-bottom: 1.2rem;
-  gap: 1.4rem;
+  font: 600 var(--form-heading, 0.875rem) / 1.4 var(--sans);
+  color: var(--vsc-fg, var(--ink));
 }
-.narrative-terminal.redesigned-studio.archive-workspace .local-model-store .store-heading :deep(h2) {
-  font: 600 var(--page-heading-size)/1.3 var(--serif);
-  letter-spacing: .025em;
+.vsc-hub-title-block p {
+  margin: 0.2rem 0 0;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 400 var(--form-help, 0.75rem) / 1.5 var(--sans);
 }
-.narrative-terminal.redesigned-studio.archive-workspace .local-model-store .store-heading :deep(.archive-page-heading-copy) {
-  border-left-width: 3px;
-  padding-left: 1rem;
+.vsc-hub-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.375rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-control, 0.25rem);
+  border: 1px solid color-mix(in srgb, var(--jade) 32%, var(--vsc-border, var(--line)));
+  background: color-mix(in srgb, var(--jade) 10%, transparent);
+  color: var(--vsc-accent, var(--jade));
+  font: 600 var(--form-help, 0.75rem) / 1.3 var(--sans);
 }
-.store-count { display: grid; text-align: right; gap: .3rem; padding-left: 1.2rem; border-left: 1px solid var(--line); white-space: nowrap; }
-.store-count strong { color: var(--muted); font: 700 clamp(3rem, 7cqi, 4.8rem)/.9 "Bahnschrift Condensed", "Arial Narrow", var(--sans); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.store-count span { font-size: .62rem; color: var(--muted); }
-.store-count small { font-size: .64rem; color: var(--jade); margin-top: .2rem; }
-.store-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1.5rem; margin: 1rem 0 .6rem; padding: .8rem 1rem; background: var(--market-dark); color: var(--market-light); border: 1px solid var(--line-strong); }
-.store-intro ol { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; margin: 0; padding: 0; }
-.store-intro li { display: flex; align-items: center; gap: .4rem; font: 500 .78rem/1.5 var(--serif); white-space: nowrap; }
-.store-intro b { color: var(--market-accent); font: 500 .56rem/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: .05em; }
-.store-intro p { border-left: 1px solid color-mix(in srgb, var(--market-light) 25%, transparent); padding-left: 1.2rem; margin: 0; color: color-mix(in srgb, var(--market-light) 82%, transparent); font-size: .64rem; line-height: 1.65; }
-.store-tabs { display: flex; flex-wrap: wrap; gap: 0 1.5rem; border-bottom: 1px solid var(--line-strong); }
-.store-tabs button { position: relative; min-height: 2.75rem; min-width: 4rem; padding: .65rem 0; border: 0; border-radius: 0; background: none; color: var(--muted); font: 500 .85rem/1.5 var(--serif); cursor: pointer; }
-.store-tabs button.active { color: var(--ink); }
-.store-tabs button.active::after { content: ''; position: absolute; inset-inline: 0; bottom: -1px; height: 3px; background: var(--market-accent); }
-.store-tabs span { color: var(--muted); margin-left: .4rem; font: .6rem/1 var(--sans); font-variant-numeric: tabular-nums; }
-.store-scope-note { margin: .6rem 0; color: var(--muted); font-size: .7rem; line-height: 1.7; }
-.store-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem 9rem; gap: 1rem; margin: .85rem 0; }
-.store-toolbar label { display: grid; gap: .3rem; min-width: 0; }
-.store-toolbar label > span:first-child { color: var(--muted); font-size: .59rem; }
-.store-toolbar input, .store-toolbar select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 2.25rem; padding: .4rem .5rem; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--ink); font: .73rem/1.5 var(--sans); }
-.store-search-field { display: flex; align-items: center; position: relative; }
-.store-search-field svg { position: absolute; left: .55rem; width: .95rem; height: .95rem; color: var(--muted); pointer-events: none; }
-.store-search input { padding-left: 2rem; }
-.store-search input::placeholder { color: var(--muted); }
-.store-filter-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .7rem; margin: -.15rem 0 .85rem; padding: .45rem .65rem; border-left: 2px solid var(--market-accent); background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--muted); font-size: .64rem; }
-.store-filter-summary > span { flex: none; }
-.store-filter-summary ul { display: flex; flex-wrap: wrap; gap: .4rem; flex: 1 1 10rem; min-width: 0; list-style: none; padding: 0; margin: 0; }
-.store-filter-summary li { min-width: 0; max-width: min(100%, 17rem); padding: .15rem .4rem; border: 1px solid var(--line); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
-.store-filter-summary button { flex: none; min-height: 2rem; padding: .3rem .4rem; border: 0; border-radius: 0; background: transparent; color: var(--jade); font: inherit; cursor: pointer; }
-.store-filter-summary button:hover { background: var(--jade-wash); }
-.store-result { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.1rem 0 .7rem; color: var(--muted); font-size: .62rem; }
-.store-result > span:first-child { display: flex; align-items: center; gap: .4rem; }
-.store-result i { height: .85rem; width: 3px; background: var(--market-accent); }
-.store-result small { font-size: .48rem; letter-spacing: .1em; margin-right: .4rem; }
-.store-result b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .8rem; }
-.store-active { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1rem; border: 1px solid var(--line-strong); border-left: 3px solid var(--jade); background: var(--jade-wash); color: var(--ink); font-size: .74rem; }
-.store-active > div { display: grid; gap: .3rem; min-width: 0; overflow-wrap: anywhere; }
-.store-active strong { font: 600 .88rem/1.5 var(--serif); }
-.store-active span { font-size: .68rem; }
-.store-active button { white-space: nowrap; }
-.store-active button, .store-empty button, .store-error button { min-height: 2rem; padding: .4rem .7rem; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font: .73rem/1.5 var(--sans); cursor: pointer; }
-.store-active button:disabled { opacity: .5; cursor: not-allowed; }
-.store-empty { padding: 3rem 1rem; margin: .8rem 0; border: 1px dashed var(--line-strong); text-align: center; color: var(--muted); font-size: .75rem; line-height: 1.8; }
-.store-empty strong { color: var(--ink); font: 600 1.1rem/1.6 var(--serif); }
-.store-error { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding: .65rem .8rem; border: 1px solid color-mix(in srgb, var(--danger, #a64c3c) 38%, var(--line)); background: var(--surface); color: var(--danger, #a64c3c); font-size: .73rem; line-height: 1.7; }
-.store-error button { flex: none; }
-.store-note { display: flex; justify-content: space-between; gap: 1.5rem; margin-top: 1.4rem; padding-top: .8rem; border-top: 1px solid var(--line-strong); color: var(--muted); font-size: .63rem; line-height: 1.8; }
-.store-note strong { flex: none; color: var(--ink); font: 500 .78rem/1.7 var(--serif); }
-.store-note p { margin: 0; max-width: 40rem; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus, var(--jade)); outline-offset: 3px; }
-.narrative-terminal.redesigned-studio.archive-workspace .local-model-store .store-toolbar .store-search .store-search-field input:focus { outline: none; box-shadow: none; border-bottom-color: var(--market-accent); }
-@container (min-width: 980px) { .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 760px) { .store-intro { grid-template-columns: 1fr; gap: .45rem; } .store-intro p { padding: 0; border: 0; } .store-note { display: block; } .store-note p { margin-top: .3rem; } }
-@container (max-width: 680px) { .model-grid { grid-template-columns: 1fr; } .store-toolbar { grid-template-columns: minmax(0, 1fr) 7.5rem 8rem; gap: .65rem; } }
-@container (max-width: 520px) { .store-toolbar { grid-template-columns: 1fr 1fr; } .store-search { grid-column: 1 / -1; } .store-count { padding-left: .7rem; } .store-count strong { font-size: 3rem; } .store-result small { display: none; } }
-@container (max-width: 390px) { .store-count { display: none; } .store-toolbar { grid-template-columns: 1fr; } .store-result, .store-error { flex-wrap: wrap; } .store-active { align-items: start; } }
+.vsc-hub-badge.syncing {
+  opacity: 0.85;
+}
+.vsc-hub-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.vsc-hub-select {
+  display: grid;
+  gap: 0.2rem;
+}
+.vsc-hub-select span {
+  font: 500 var(--form-help, 0.75rem) / 1.35 var(--sans);
+  color: var(--vsc-fg-muted, var(--muted));
+}
+.vsc-hub-select select,
+.vsc-hub-subfilters select,
+.vsc-hub-drawer input {
+  min-height: var(--form-control-height, 2rem);
+  padding: 0 0.5rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: var(--vsc-bg-input, var(--surface));
+  color: var(--vsc-fg, var(--ink));
+  font: 400 var(--form-text, 0.8125rem) / 1.4 var(--sans);
+}
+.vsc-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: var(--form-control-height, 2rem);
+  padding: 0 0.625rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: var(--vsc-bg-sidebar, var(--surface-raised));
+  color: var(--vsc-fg, var(--ink));
+  font: 500 var(--form-text, 0.8125rem) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.vsc-hub-btn:hover:not(:disabled) {
+  border-color: var(--vsc-accent, var(--jade));
+}
+.vsc-hub-btn.primary {
+  background: var(--vsc-accent, var(--jade));
+  border-color: var(--vsc-accent, var(--jade));
+  color: var(--color-surface);
+}
+.vsc-hub-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.vsc-hub-drawer {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-panel, 0.375rem);
+  background: var(--vsc-bg-sidebar, var(--surface-raised));
+}
+.vsc-hub-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.625rem;
+}
+.vsc-hub-drawer-grid label {
+  display: grid;
+  gap: 0.25rem;
+  font: 500 var(--form-help, 0.75rem) / 1.4 var(--sans);
+  color: var(--vsc-fg-muted, var(--muted));
+}
+.vsc-hub-drawer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.vsc-hub-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font: 400 var(--form-help, 0.75rem) / 1.4 var(--sans);
+}
+.vsc-hub-drawer-actions {
+  display: flex;
+  gap: 0.375rem;
+}
+.vsc-hub-search-bar {
+  display: grid;
+  gap: 0.5rem;
+}
+.vsc-hub-search-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--form-control-height, 2rem);
+  padding: 0 0.375rem 0 0.625rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: var(--vsc-bg-input, var(--surface));
+}
+.vsc-hub-search-input-wrap:focus-within {
+  border-color: var(--vsc-accent, var(--jade));
+}
+.vsc-hub-search-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  color: var(--vsc-fg, var(--ink));
+  font: 400 var(--form-text, 0.8125rem) / 1.4 var(--sans);
+}
+.vsc-hub-inline-search-btn {
+  min-height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--jade) 35%, var(--vsc-border, var(--line)));
+  border-radius: var(--radius-control, 0.25rem);
+  background: color-mix(in srgb, var(--jade) 12%, transparent);
+  color: var(--vsc-accent, var(--jade));
+  font: 600 var(--form-help, 0.75rem) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.vsc-hub-quick-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.vsc-hub-tag {
+  min-height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 500 var(--form-help, 0.75rem) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.vsc-hub-tag:hover,
+.vsc-hub-tag.active {
+  color: var(--vsc-accent, var(--jade));
+  border-color: var(--vsc-accent, var(--jade));
+  background: color-mix(in srgb, var(--jade) 10%, transparent);
+}
+.vsc-hub-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+.vsc-hub-scope-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.vsc-hub-scope-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--form-control-height, 2rem);
+  padding: 0 0.625rem;
+  border: 1px solid var(--vsc-border, var(--line));
+  border-radius: var(--radius-control, 0.25rem);
+  background: transparent;
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 500 var(--form-help, 0.75rem) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.vsc-hub-scope-tab.active {
+  color: var(--vsc-fg, var(--ink));
+  font-weight: 600;
+  border-color: var(--vsc-accent, var(--jade));
+  background: color-mix(in srgb, var(--jade) 10%, transparent);
+}
+.vsc-hub-scope-tab em {
+  font-style: normal;
+  font-size: var(--form-help, 0.75rem);
+  opacity: 0.85;
+}
+.vsc-hub-subfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.vsc-hub-count {
+  font: 400 var(--form-help, 0.75rem) / 1.4 var(--sans);
+  color: var(--vsc-fg-muted, var(--muted));
+}
+.vsc-hub-active-filters,
+.vsc-hub-notice,
+.vsc-hub-active-job,
+.vsc-hub-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-control, 0.25rem);
+  border: 1px solid var(--vsc-border, var(--line));
+  background: var(--vsc-bg-sidebar, var(--surface-raised));
+  font: 400 var(--form-help, 0.75rem) / 1.5 var(--sans);
+}
+.vsc-hub-error {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--vsc-border, var(--line)));
+  color: var(--color-danger);
+}
+.vsc-hub-link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--vsc-accent, var(--jade));
+  font: 500 var(--form-help, 0.75rem) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.vsc-hub-empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  border: 1px dashed var(--vsc-border, var(--line));
+  border-radius: var(--radius-panel, 0.375rem);
+  color: var(--vsc-fg-muted, var(--muted));
+  font: 400 var(--form-help, 0.75rem) / 1.5 var(--sans);
+}
+.vsc-hub-empty b {
+  font: 600 var(--form-text, 0.8125rem) / 1.4 var(--sans);
+  color: var(--vsc-fg, var(--ink));
+}
+.vsc-hub-empty-actions {
+  margin-top: 0.625rem;
+  display: inline-flex;
+  gap: 0.5rem;
+}
+.vsc-model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 0.625rem;
+}
 </style>

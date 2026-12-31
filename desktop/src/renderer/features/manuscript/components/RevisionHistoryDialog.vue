@@ -1,8 +1,9 @@
 <script setup>
 import StudioIcon from '../../../ui/StudioIcon.vue'
 import { onBeforeUnmount, onMounted, ref, toRefs } from 'vue'
+import { useWorkspace } from '../../../app/workspace-context'
 
-const props = defineProps({ scope: { type: Object, required: true } })
+const workspace = useWorkspace()
 const {
   busy,
   chapterOrderIssue,
@@ -22,7 +23,7 @@ const {
   selectedRevisionDiff,
   selectedRevisionId,
   showRevisions
-} = toRefs(props.scope)
+} = toRefs(workspace)
 
 const ledger = ref(null)
 const returnTarget = document.activeElement

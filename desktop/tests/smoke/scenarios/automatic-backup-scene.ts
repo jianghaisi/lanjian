@@ -10,8 +10,8 @@ export function runAutomaticBackupSceneScenario({ window }: { window: BrowserWin
                 element.dispatchEvent(new Event('change', { bubbles: true }))
               }
               document.querySelector('[aria-label="设置"]')?.click()
-              for (let index = 0; index < 60 && !document.querySelector('[data-testid="settings-nav-project"]'); index += 1) await wait(100)
-              document.querySelector('[data-testid="settings-nav-project"]')?.click()
+              for (let index = 0; index < 60 && !document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]'); index += 1) await wait(100)
+              document.querySelector('[data-floating-window=navigation] [data-window-tab="data"]')?.click()
               for (let index = 0; index < 60 && !document.querySelector('[data-testid="auto-backup-card"]'); index += 1) await wait(100)
               let card = document.querySelector('[data-testid="auto-backup-card"]')
               let enabled = document.querySelector('[data-testid="auto-backup-enabled"]')
